@@ -1760,6 +1760,7 @@ bool InitializeAndRun(GlassInstance* glass) {
         glass->frameMs[bucket].fetch_add(1, std::memory_order_relaxed);
       }
       lastPresentAt = presentedAt;
+    }
     if (frameTiming) {
       // Absolute steady-clock milliseconds, comparable with a probe's own samples.
       const auto absolute = [](std::chrono::steady_clock::time_point at) {
