@@ -113,6 +113,22 @@ jobs:
         shell: pwsh
         run: |
           $VerbosePreference = 'Continue'
+          # package-remake.ps1 re-runs CMake configure/build, so load the MSVC
+          # toolchain (cl.exe, VS CMake and Ninja) just like Build.cmd does.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+          if (!$vsroot) { throw 'Visual Studio C++ toolchain not found.' }
+          $vcvars = Join-Path $vsroot 'VC\Auxiliary\Build\vcvars64.bat'
+          foreach ($line in (cmd /c "`"$vcvars`" >nul && set")) {
+            if ($line -match '^([^=]+)=(.*)$' -and !$Matches[1].StartsWith('=')) {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2])
+            }
+          }
+          $env:PATH = (Join-Path $vsroot 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin') + ';' +
+                      (Join-Path $vsroot 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja') + ';' + $env:PATH
+          $env:CC = 'cl.exe'
+          $env:CXX = 'cl.exe'
+          if (!$env:CMAKE_BUILD_PARALLEL_LEVEL) { $env:CMAKE_BUILD_PARALLEL_LEVEL = '6' }
           .\Prepare-Runtime.ps1 -Installer $env:LUME_OFFICIAL_INSTALLER -InnoUnp $env:LUME_INNOUNP
           .\Prepare-Taskbar.ps1 -Installer $env:LUME_OFFICIAL_INSTALLER
           .\native-rebuild\tests\scripts\package-remake.ps1 | Select-Object installer,bytes,sha256,payloadFiles,signature,notificationIdentity | Format-List
