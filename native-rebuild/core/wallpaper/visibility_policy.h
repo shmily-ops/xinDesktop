@@ -8,8 +8,13 @@ namespace lume::wallpaper {
 template<class Rect, class Windows>
 bool FullyCovered(const Rect& display, const Windows& windows, bool desktopForeground) {
     if (desktopForeground || display.left >= display.right || display.top >= display.bottom) return false;
-    std::vector<Rect> visible, next;
-    for (const auto& window : windows) {
+  // Reuse thread-local scratch buffers: this check runs on every occlusion
+  // polling tick and window change, so per-call vector allocations are avoidable.
+  thread_local std::vector<Rect> visible;
+  thread_local std::vector<Rect> next;
+  visible.clear();
+  next.clear();
+  for (const auto& window : windows) {
         if (window.shellOverlay) continue;
         const auto& b = window.bounds;
         if (b.left >= display.right || b.right <= display.left || b.top >= display.bottom || b.bottom <= display.top) continue;

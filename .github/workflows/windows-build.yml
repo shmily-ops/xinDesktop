@@ -18,6 +18,13 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Cache CMake build artifacts
+        uses: actions/cache@v5
+        with:
+          path: build-artifacts
+          key: ${{ runner.os }}-cmake-${{ hashFiles('native-rebuild/CMakeLists.txt', 'native-rebuild/CMakePresets.json', 'native-rebuild/cmake/**', 'Build.cmd', 'Build.ps1', 'native-rebuild/platform/windows/material/build-material.ps1') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-cmake-
       - name: Compile native client and icon host
         shell: cmd
         run: call Build.cmd
@@ -27,8 +34,8 @@ jobs:
         run: |
           for /f "usebackq tokens=*" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cmake --build --preset settings-shell --parallel 4 --target lume-local-visibility-test lume-wallpaper-session-test lume-local-idle-test lume-remake-wallpaper-test lume-wallpaper-favorites-test lume-wallpaper-playlist-test || exit /b 1
-          ctest --preset settings-shell --no-tests=error -R "^(lume-local-visibility|lume-wallpaper-visibility-session|lume-local-idle|lume-remake-wallpaper|lume-wallpaper-favorites-test|lume-wallpaper-playlist)$"
+          cmake --build --preset settings-shell --parallel 4 --target lume-local-visibility-test lume-wallpaper-session-test lume-local-idle-test lume-remake-wallpaper-test lume-wallpaper-favorites-test lume-wallpaper-playlist-test lume-local-settings-file-store-test lume-wallpaper-panel-index-test lume-wallpaper-screen-picker-test lume-wallpaper-settings-page-test || exit /b 1
+          ctest --preset settings-shell --no-tests=error --output-on-failure -R "^(lume-local-visibility|lume-wallpaper-visibility-session|lume-local-idle|lume-remake-wallpaper|lume-wallpaper-favorites-test|lume-wallpaper-playlist|lume-local-settings-file-store-test|lume-wallpaper-panel-index|lume-wallpaper-screen-picker|lume-wallpaper-settings-page)$"
       - name: Stage client files (external runtimes not included)
         shell: pwsh
         run: |
@@ -52,9 +59,15 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path Measure-Desktop.ps1).Path, [ref]$tokens, [ref]$parseErrors)
           if ($parseErrors) { throw ($parseErrors -join "`n") }
           Copy-Item LICENSE,THIRD-PARTY.md,Measure-Desktop.ps1 client
+      - name: Package client archive
+        shell: pwsh
+        run: |
+          $zip = "win11-x64-client-only-${{ github.run_number }}.zip"
+          if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+          Compress-Archive -Path client/* -DestinationPath $zip -CompressionLevel Optimal
       - uses: actions/upload-artifact@v6
         with:
           name: win11-x64-client-only-${{ github.run_number }}
-          path: client/
+          path: win11-x64-client-only-${{ github.run_number }}.zip
           if-no-files-found: error
           retention-days: 7
