@@ -132,7 +132,10 @@ fs::path Upgrade(const fs::path& old, const fs::path& directory, const Release& 
 
 // Package deployment is authoritative for WindowsApps. Never enumerate that
 // directory or infer an installed package from a similarly named folder.
-fs::path RegisteredPackage(const fs::path& old, const fs::path& directory) {
+// An MSIX update removes the old versioned folder, and a repair or rollback
+// can leave the current registration at the same or an older version, so the
+// highest registered package with the same relative executable wins.
+fs::path RegisteredPackageExecutable(const fs::path& old, const fs::path& directory) {
     const auto name = directory.filename().native();
     wchar_t family[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]{};
     UINT32 capacity = ARRAYSIZE(family);
@@ -146,49 +149,38 @@ fs::path RegisteredPackage(const fs::path& old, const fs::path& directory) {
         return {};
     const auto first = name.find(L'_'), last = name.find(L'_', first + 1);
     if (first == std::wstring::npos || last == std::wstring::npos) return {};
-    const auto before = ParseRelease(name.substr(first + 1, last - first - 1));
-    if (!before) return {};
+    const auto architecture = name.substr(last + 1);
+    const auto relative = old.lexically_relative(directory);
+    if (relative.empty() || relative.is_absolute()) return {};
     fs::path selected;
+    Version latest{};
+    bool found = false, ambiguous = false;
     for (UINT32 i = 0; i < count; ++i) {
         const std::wstring full(packages[i]);
-        const auto second = full.find(L'_', first + 1);
-        if (second == std::wstring::npos || !Equal(full.substr(second), name.substr(last))) continue;
-        const auto after = ParseRelease(full.substr(first + 1, second - first - 1));
-        if (!after || after->number <= before->number) continue;
+        const auto versionStart = full.find(L'_');
+        if (versionStart == std::wstring::npos) continue;
+        const auto versionEnd = full.find(L'_', versionStart + 1);
+        if (versionEnd == std::wstring::npos || !Equal(full.substr(versionEnd + 1), architecture)) continue;
+        const auto version = ParseRelease(full.substr(versionStart + 1, versionEnd - versionStart - 1));
+        if (!version) continue;
         wchar_t root[32768]{};
         UINT32 length = ARRAYSIZE(root);
         if (GetPackagePathByFullName(packages[i], &length, root) != ERROR_SUCCESS) continue;
-        const auto candidate = fs::path(root) / old.lexically_relative(directory);
+        const auto candidate = fs::path(root) / relative;
         if (!Installed(candidate)) continue;
-        if (!selected.empty()) return {};
+        if (found && version->number < latest) continue;
+        if (found && version->number == latest) { ambiguous = true; continue; }
+        found = true;
+        ambiguous = false;
+        latest = version->number;
         selected = candidate;
     }
-    return selected;
+    return ambiguous ? fs::path{} : selected;
 }
-
-fs::path Replacement(const fs::path& old) {
-    if (!FixedPath(old) || GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES) return {};
-    const auto error = GetLastError();
-    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return {};
-    for (const auto* host : {L"update", L"updater", L"setup", L"uninstall", L"cmd", L"rundll32",
-                             L"powershell", L"explorer", L"chrome", L"msedge", L"firefox", L"brave"})
-        if (Equal(old.stem(), host)) return {};
-    for (auto dir = old.parent_path(); dir != old.root_path(); dir = dir.parent_path())
-        if (Equal(dir.parent_path().filename(), L"WindowsApps")) return RegisteredPackage(old, dir);
-    auto dir = old.parent_path();
-    for (int depth = 0; depth < 3 && dir != old.root_path(); ++depth, dir = dir.parent_path()) {
-        if (const auto release = ParseRelease(dir.filename())) return Upgrade(old, dir, *release);
-    }
-    return RegisteredLocation(old);
+fs::path RegisteredPackage(const fs::path& old, const fs::path& directory) {
+    return RegisteredPackageExecutable(old, directory);
 }
-}
-
-std::string RepairDockTarget(const std::string& pinnedPath) {
-    const auto candidate = Replacement(OrganizerWide(pinnedPath));
-    if (candidate.empty()) return pinnedPath;
-    const auto utf8 = OrganizerUtf8(candidate.native());
-    return utf8.empty() ? pinnedPath : utf8;
-}
+}  // namespace
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -264,6 +256,49 @@ std::vector<RegisteredApp> RegisteredApps() {
     }
     return {};
 }
+
+// A bare versioned WindowsApps EXE is not a durable activation target for an
+// MSIX app: launching it directly can fail and its windows carry an AUMID that
+// never matches the pin, creating a duplicate running entry. Resolve the
+// current package to its single visible AppsFolder AUMID when unambiguous.
+std::wstring RegisteredPackageAppId(const fs::path& old, const fs::path& directory) {
+    const auto executable = RegisteredPackageExecutable(old, directory);
+    if (executable.empty()) return {};
+    std::wstring selected;
+    for (const auto& app : RegisteredApps()) {
+        if (!ValidId(app.appId) || app.executable.empty() || !Equal(app.executable, executable)) continue;
+        if (!selected.empty() && !Equal(selected, app.appId)) return {};
+        selected = app.appId;
+    }
+    return selected;
+}
+
+std::wstring Replacement(const fs::path& old) {
+    if (!FixedPath(old) || GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES) return {};
+    const auto error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return {};
+    for (const auto* host : {L"update", L"updater", L"setup", L"uninstall", L"cmd", L"rundll32",
+                             L"powershell", L"explorer", L"chrome", L"msedge", L"firefox", L"brave"})
+        if (Equal(old.stem(), host)) return {};
+    for (auto dir = old.parent_path(); dir != old.root_path(); dir = dir.parent_path())
+        if (Equal(dir.parent_path().filename(), L"WindowsApps")) {
+            if (const auto id = RegisteredPackageAppId(old, dir); !id.empty())
+                return L"shell:AppsFolder\\" + id;
+            return RegisteredPackage(old, dir).native();
+        }
+    auto dir = old.parent_path();
+    for (int depth = 0; depth < 3 && dir != old.root_path(); ++depth, dir = dir.parent_path()) {
+        if (const auto release = ParseRelease(dir.filename())) return Upgrade(old, dir, *release).native();
+    }
+    return RegisteredLocation(old).native();
+}
+}  // namespace
+
+std::string RepairDockTarget(const std::string& pinnedPath) {
+    const auto candidate = Replacement(OrganizerWide(pinnedPath));
+    if (candidate.empty()) return pinnedPath;
+    const auto utf8 = OrganizerUtf8(candidate);
+    return utf8.empty() ? pinnedPath : utf8;
 }
 
 DockShortcutCache::DockShortcutCache() : catalog_(RegisteredApps) {}

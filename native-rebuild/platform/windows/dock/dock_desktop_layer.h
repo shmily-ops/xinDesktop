@@ -14,6 +14,7 @@ public:
     DockDesktopLayer& operator=(const DockDesktopLayer&) = delete;
     ~DockDesktopLayer() { Stop(); }
     void Start(HWND icons, HWND bar);
+    void SetAlwaysOnTop(bool enabled);
     void Stop();
     void Place();
     bool Summon(bool allowFullscreen = true);
@@ -32,6 +33,7 @@ private:
     HWND icons_ = nullptr, bar_ = nullptr;
     ULONGLONG lowerDeadline_ = 0;
     std::array<HWINEVENTHOOK, 4> hooks_{};
-    bool pending_ = false, covered_ = false, fallback_ = false, summoned_ = false, summonFullscreenBypass_ = false;
+    bool pending_ = false, covered_ = false, fallback_ = false, summoned_ = false, summonFullscreenBypass_ = false,
+         alwaysOnTop_ = false;
 };
 }  // namespace lume::platform::windows

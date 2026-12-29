@@ -641,6 +641,7 @@ struct DockSession::Impl {
         look.bottomOffset = value.bottomOffset;
         look.edge = value.edge;
         look.iconSpacing = value.iconSpacing;
+        look.alwaysOnTop = value.alwaysOnTop;
         return look;
     }
     void ResetLook(dock::Preferences& value) const {
@@ -648,6 +649,7 @@ struct DockSession::Impl {
         value.reflectionRatio = dock::DefaultReflectionRatio;
         value.reflectionTransparency = dock::DefaultReflectionTransparency;
         value.showRunning = true;
+        value.alwaysOnTop = false;
         value.animation = options.defaultAnimation;
         value.animateRestore = value.animateLaunch = value.animateClose = true;
         value.animationDuration = dock::DefaultAnimationDurationMs;
@@ -687,6 +689,7 @@ struct DockSession::Impl {
             {"missingIcons",missingIcons}, {"iconCachePaths",icons.CachedPaths()},
             {"material", prefs.transparent ? "none" : prefs.acrylic ? "acrylic" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
             {"reflection", prefs.reflection}, {"showRunning", prefs.showRunning}, {"runningPreview", prefs.runningPreview},
+            {"alwaysOnTop", prefs.alwaysOnTop},
             {"animation",prefs.animation},{"animateRestore",prefs.animateRestore},{"animateLaunch",prefs.animateLaunch},
             {"animateClose",prefs.animateClose},{"animationDuration",prefs.animationDuration}, {"iconScale", prefs.iconScale},
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
@@ -808,7 +811,14 @@ struct DockSession::Impl {
         for (const auto& path : prefs.pinned) {
             std::string id;
             const auto original = dock_sources::ShortcutTarget(path, &id);
-            targets.push_back(dock_sources::RepairDockTarget(original));
+            const auto repaired = dock_sources::RepairDockTarget(original);
+            constexpr std::string_view appsFolder = "shell:AppsFolder\\";
+            // A stale WindowsApps EXE pin resolved to a package AUMID. Keep
+            // that identity so its running window merges with the pin instead
+            // of appearing as a second running entry.
+            if (id.empty() && repaired.compare(0, appsFolder.size(), appsFolder) == 0)
+                id = OrganizerPathKey(repaired.substr(appsFolder.size()));
+            targets.push_back(repaired);
             pinIds.push_back(std::move(id));
         }
         collectionTargets.clear();

@@ -25,6 +25,7 @@ using remake::DockController;
 void Check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
+void PinnedRunningPreview();
 
 class Files final : public settings::IFileStore {
 public:
@@ -557,7 +558,29 @@ void Scenario() {
     if (IsWindow(manager)) DestroyWindow(manager);
     CheckLaunchpadReturnFrame(false);
     CheckLaunchpadReturnFrame(true);
+    PinnedRunningPreview();
     platform::windows::dock_ui::SetLanguage("zh-CN");
+}
+
+// Upstream #268: hover previews on pinned running icons must not depend on
+// the separate running-app section being visible.
+void PinnedRunningPreview() {
+    dock::Preferences prefs;
+    prefs.showRunning = false;
+    prefs.runningPreview = false;
+    const std::string pin = "C:\\Apps\\Editor.lnk";
+    const auto identity = [](const std::string& value) { return value; };
+    std::vector<dock::RunningApp> running{{"C:\\Apps\\Editor.exe", "Editor", false, 42, {42}}};
+    running.front().appId = "editor.profile";
+    const auto items = dock::DockItemsFor(prefs, {pin}, running, identity, {}, false, {}, {"editor.profile"});
+    const auto found = std::find_if(items.begin(), items.end(), [&](const dock::Item& item) {
+        return item.kind == dock::Kind::Pinned && item.path == pin;
+    });
+    Check(found != items.end() && found->running,
+          "running pinned icon keeps its running state when the running section is hidden (#268)");
+    Check(std::none_of(items.begin(), items.end(), [](const dock::Item& item) {
+        return item.kind == dock::Kind::Running;
+    }), "hiding the running section still omits extra running icons");
 }
 } // namespace
 

@@ -58,6 +58,7 @@ constexpr Text Running{L"运行区", L"執行中應用程式", L"Running apps"};
 constexpr Text RunningStyle{L"运行区显示方式", L"執行區顯示方式", L"Running app display"};
 constexpr Text Icons{L"图标", L"圖示", L"Icons"};
 constexpr Text Previews{L"窗口预览", L"視窗預覽", L"Window previews"};
+constexpr Text AlwaysOnTop{L"Dock 栏常驻置顶（液态玻璃折射前景窗口）", L"Dock 列常駐置頂（液態玻璃折射前景視窗）", L"Keep Dock on top (glass refracts foreground windows)"};
 constexpr Text ControlCenter{L"控制中心", L"控制中心", L"Control center"};
 constexpr Text StatusIcons{L"桌面右上角状态图标", L"桌面右上角狀態圖示", L"Status icons at top right"};
 constexpr Text NotificationArea{L"系统托盘", L"系統匣", L"System tray"};
@@ -331,12 +332,13 @@ void DockPage::Build() {
         rows_.Action(OpenLaunchpad, [this](int) { return dock_.ToggleLaunchpad(); });
     }
     rows_.Group(Visibility, reset(&Preferences::showStartMenu, &Preferences::showRunning,
-        &Preferences::runningPreview, &Preferences::controlCenter, &Preferences::showNotificationArea,
-        &Preferences::statusIcons));
+        &Preferences::runningPreview, &Preferences::alwaysOnTop, &Preferences::controlCenter,
+        &Preferences::showNotificationArea, &Preferences::statusIcons));
     flag(Start, &Preferences::showStartMenu);
     flag(Running, &Preferences::showRunning);
     if (p.showRunning) rows_.Choice(RunningStyle, {tr(Icons), tr(Previews)}, p.runningPreview ? 1 : 0,
         edit([](Preferences& next, int choice) { next.runningPreview = choice == 1; }));
+    flag(AlwaysOnTop, &Preferences::alwaysOnTop);
     flag(ControlCenter, &Preferences::controlCenter);
     flag(NotificationArea, &Preferences::showNotificationArea);
     flag(StatusIcons, &Preferences::statusIcons);

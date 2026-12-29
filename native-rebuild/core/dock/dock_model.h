@@ -69,6 +69,7 @@ struct Preferences {
     bool showNotificationArea = true;
     bool showRunning = true;   // separate running-app section; pinned running state is retained
     bool runningPreview = false;
+    bool alwaysOnTop = false;  // keep the Dock above normal apps so liquid glass always samples foreground windows
     bool animation = false, animateRestore = true, animateLaunch = true, animateClose = true;
     int animationDuration = DefaultAnimationDurationMs;
     bool showStartMenu = true;

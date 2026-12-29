@@ -750,6 +750,7 @@ struct DockWindow::Impl {
             return false;
         }
         if (previewIndex != None) RefreshPreview(true);
+        desktopLayer.SetAlwaysOnTop(look.alwaysOnTop);
         RestackVisible();
         Animate();
         return true;

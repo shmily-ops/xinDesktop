@@ -64,6 +64,7 @@ namespace fs=std::filesystem;
 using Action=ui::WallpaperAction;
 using PerformanceSettings=application_settings::Preferences::PerformanceSettings;
 constexpr UINT NotifyMessage=WM_APP+111;
+const UINT TaskbarCreatedMessage=RegisterWindowMessageW(L"TaskbarCreated");
 constexpr std::size_t MaxImportFiles=32;
 constexpr std::size_t MaxQueuedDownloads=32;
 constexpr char LegacyStorageError[]="WALLPAPER_LEGACY_STORAGE_UNAVAILABLE";
@@ -357,7 +358,9 @@ struct WallpaperSession::Impl {
     // attach to. Until this tick that case is retried every DesktopRetryMs and
     // does not count as one of the three retries for a failing player.
     ULONGLONG desktopWaitUntil=0;
-    static constexpr ULONGLONG DesktopRetryMs=500,DesktopWaitMs=60000;
+    std::atomic<bool> desktopRestored{false};
+    bool desktopMissingLogged=false;
+    static constexpr ULONGLONG DesktopRetryMs=500,DesktopWaitMs=60000,DesktopAbsentCooldownMs=15000;
     static constexpr ULONGLONG RecoveryRetryMs=5000,RecoveryCooldownMs=30000,RecoveryHealthyMs=60000,
         ResumeCoalesceMs=3000;
     static constexpr std::uint64_t MpvSoftMemoryLimit=1024ull<<20,MpvHardMemoryLimit=2048ull<<20;
@@ -454,10 +457,15 @@ struct WallpaperSession::Impl {
         retryAfter[id]=now+Interval(count>=3?RecoveryCooldownMs:RecoveryRetryMs);
         healthySince.erase(id);
     }
+    // A missing Explorer desktop is cheap to poll (no mpv process is started)
+    // and must stay responsive until WM_TASKBARCREATED or Progman returns.
     bool WaitingForDesktop()const{
-        if(GetTickCount64()>=desktopWaitUntil)return false;
         for(const auto& [id,failure]:errors)if(failure=="MPV_DESKTOP_NOT_READY")return true;
         return false;
+    }
+    bool DesktopShellReady()const{
+        if(options.verification)return true;
+        return FindWindowW(L"Progman",nullptr)!=nullptr;
     }
     std::set<std::uint64_t> automaticPause;
     std::map<std::string,std::string> mediaUrls;
@@ -658,6 +666,12 @@ struct WallpaperSession::Impl {
             SetEvent(self->wake);return TRUE;
         }
         if(message==WM_DISPLAYCHANGE){++self->gpuRefreshGeneration;++self->resumeGeneration;SetEvent(self->wake);return 0;}
+        if(message==TaskbarCreatedMessage){
+            // Explorer was restarted after a crash: wake the wallpaper actor
+            // immediately instead of waiting out a recovery cooldown.
+            self->desktopRestored.store(true,std::memory_order_release);
+            SetEvent(self->wake);return 0;
+        }
         return DefWindowProcW(window,message,w,l);
     }
     bool Enqueue(std::function<void()> job) {
@@ -1832,6 +1846,16 @@ struct WallpaperSession::Impl {
     void Poll() {
         PausePass pass;
         const auto now=GetTickCount64();
+        if(desktopMissingLogged&&DesktopShellReady())desktopMissingLogged=false;
+        if(desktopRestored.exchange(false,std::memory_order_acq_rel)){
+            desktopWaitUntil=now+DesktopWaitMs;
+            desktopMissingLogged=false;
+            for(const auto& pref:preferences.displays){
+                ResetRecovery(pref.display,now);
+                retryAfter[pref.display]=now;
+            }
+            diag::Log("wallpaper","Explorer desktop restored; resuming wallpaper immediately");
+        }
         const auto generation=resumeGeneration.load();
         const bool unlocked=unlockedPending.exchange(false);
         const bool resumed=generation!=observedResumeGeneration;
@@ -1907,9 +1931,24 @@ struct WallpaperSession::Impl {
                     diag::Log("wallpaper","display "+std::to_string(pref.display)+" player exited, code "+
                         (code?diag::ExitCodeText(*code):std::string("unknown"))+", last private "+std::to_string(lastPrivate[pref.display]>>20)+" MB");
                 }
-                const bool desktop=errors[pref.display]=="MPV_DESKTOP_NOT_READY"&&GetTickCount64()<desktopWaitUntil;
+                const bool desktop=errors[pref.display]=="MPV_DESKTOP_NOT_READY";
+                if(desktop&&!DesktopShellReady()){
+                    // With Explorer gone there is no desktop to attach to.
+                    // Stop spawning mpv processes in a tight loop, publish the
+                    // error state and wait for WM_TASKBARCREATED / Progman.
+                    if(!desktopMissingLogged){
+                        desktopMissingLogged=true;
+                        diag::Log("wallpaper","Explorer desktop is not running; wallpaper will resume automatically when it returns");
+                    }
+                    if(now>=retryAfter[pref.display]){
+                        retryAfter[pref.display]=now+(now<desktopWaitUntil?DesktopRetryMs:DesktopAbsentCooldownMs);
+                        changed=true;
+                    }
+                    continue;
+                }
                 if(GetTickCount64()>=retryAfter[pref.display]) {
-                    if(desktop)retryAfter[pref.display]=GetTickCount64()+DesktopRetryMs;
+                    if(desktop&&GetTickCount64()<desktopWaitUntil)
+                        retryAfter[pref.display]=GetTickCount64()+DesktopRetryMs;
                     else RecoveryAttempt(pref.display,GetTickCount64());
                     StartPlayback(pref);changed=true;
                 }
@@ -2243,6 +2282,13 @@ struct WallpaperSession::Impl {
         for(const auto& pref:preferences.displays) {
             if(stopping)break;
             if(std::any_of(displays.begin(),displays.end(),[&](const auto& d){return d.id==pref.display;})) {
+                if(!DesktopShellReady()){
+                    errors[pref.display]="MPV_DESKTOP_NOT_READY";
+                    desktopMissingLogged=true;
+                    retryAfter[pref.display]=GetTickCount64()+DesktopRetryMs;
+                    diag::Log("wallpaper","Explorer desktop is not running; wallpaper will resume automatically when it returns");
+                    continue;
+                }
                 StartPlayback(pref);
                 retryAfter[pref.display]=GetTickCount64()+(errors[pref.display]=="MPV_DESKTOP_NOT_READY"?DesktopRetryMs:5000);
             }

@@ -363,19 +363,21 @@ std::vector<dock::RunningApp> RunningApps() {
             sequence = firstSeen.emplace(group, nextSequence++).first;
         }
         const auto frontWindow = reinterpret_cast<std::uint64_t>(window.handle);
-        if (!window.name.empty()) {
-            ordered.push_back({sequence->second, {window.target, window.name, false, frontWindow, {frontWindow}}});
-            continue;
+        std::string name = window.name;
+        if (name.empty()) {
+            // Version resources are file reads; the Dock refreshes every few seconds.
+            static std::map<std::string, std::wstring> descriptions;
+            auto cached = descriptions.find(window.target);
+            if (cached == descriptions.end()) {
+                if (descriptions.size() > 512) descriptions.clear();
+                cached = descriptions.emplace(window.target, Description(OrganizerWide(window.target))).first;
+            }
+            name = cached->second.empty() ? dock::EntryName(window.target) : OrganizerUtf8(cached->second);
         }
-        // Version resources are file reads; the Dock refreshes every few seconds.
-        static std::map<std::string, std::wstring> descriptions;
-        auto cached = descriptions.find(window.target);
-        if (cached == descriptions.end()) {
-            if (descriptions.size() > 512) descriptions.clear();
-            cached = descriptions.emplace(window.target, Description(OrganizerWide(window.target))).first;
-        }
-        const auto& name = cached->second;
-        dock::RunningApp app{window.target, name.empty() ? dock::EntryName(window.target) : OrganizerUtf8(name), false, frontWindow, {frontWindow}};
+        // Always keep the window identity and shared-host flag. Dropping them
+        // for titled windows broke pinned-to-running matching (and therefore
+        // hover thumbnail previews) when the separate running section is off.
+        dock::RunningApp app{window.target, std::move(name), false, frontWindow, {frontWindow}};
         app.appId = window.appId;
         app.sharedHost = dock_identity::SharedHost(OrganizerWide(window.target));
         ordered.push_back({sequence->second, std::move(app)});

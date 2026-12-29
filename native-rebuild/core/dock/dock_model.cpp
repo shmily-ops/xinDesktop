@@ -202,6 +202,7 @@ bool Encode(const Preferences& value, std::string& output) {
                          {"transparent", value.transparent}, {"acrylic", value.acrylic}, {"reflection", value.reflection},
                          {"reflectionRatio", value.reflectionRatio}, {"reflectionTransparency", value.reflectionTransparency},
                          {"systemTray", value.systemTray}, {"controlCenter", value.controlCenter}, {"showRunning", value.showRunning}, {"runningPreview", value.runningPreview},
+                         {"alwaysOnTop", value.alwaysOnTop},
                          {"animation",value.animation},{"animateRestore",value.animateRestore},{"animateLaunch",value.animateLaunch},
                          {"animateClose",value.animateClose},{"animationDuration",value.animationDuration},
                          {"screen", value.screen}, {"summonEnabled", value.summonEnabled}, {"summonShortcutCode", value.summonShortcutCode},
@@ -251,6 +252,7 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         optional += json.contains("showNotificationArea") ? 1 : 0;
         optional += json.contains("customTray") ? 1 : 0;
         optional += json.contains("statusIcons") ? 1 : 0;
+        optional += json.contains("alwaysOnTop") ? 1 : 0;
         for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled", "summonShortcutCode", "iconScale", "position", "positionMode", "positionOffset", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
                                 "screen", "screenIdentity", "lumeVisible", "lumePosition", "reflectionRatio", "reflectionTransparency"})
             optional += json.contains(key) ? 1 : 0;
@@ -259,7 +261,7 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         Preferences value;
         value.enabled = json.at("enabled").get<bool>();
         value.frosted = json.at("frosted").get<bool>();
-        for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled"})
+        for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "alwaysOnTop", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled"})
             if (json.contains(key) && !json.at(key).is_boolean()) return false;
         if (json.contains("transparent")) value.transparent = json.at("transparent").get<bool>();
         if (json.contains("acrylic")) value.acrylic = json.at("acrylic").get<bool>();
@@ -287,6 +289,7 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         }
         if (json.contains("runningPreview")) value.runningPreview = json.at("runningPreview").get<bool>();
         if (json.contains("showRunning")) value.showRunning = json.at("showRunning").get<bool>();
+        if (json.contains("alwaysOnTop")) value.alwaysOnTop = json.at("alwaysOnTop").get<bool>();
         if (json.contains("launchpadEnabled")) value.launchpadEnabled = json.at("launchpadEnabled").get<bool>();
         if (json.contains("showStartMenu")) {
             if (!json.at("showStartMenu").is_boolean()) return false;

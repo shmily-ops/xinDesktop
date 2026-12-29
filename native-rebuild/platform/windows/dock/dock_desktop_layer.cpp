@@ -88,6 +88,7 @@ void DockDesktopLayer::Start(HWND icons, HWND bar) {
     icons_ = icons;
     bar_ = bar;
     watchers.push_back(this);
+    if (alwaysOnTop_) Request();
     constexpr DWORD ranges[][2]{{EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND},
         {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
         {EVENT_OBJECT_DESTROY, EVENT_OBJECT_REORDER},
@@ -98,6 +99,11 @@ void DockDesktopLayer::Start(HWND icons, HWND bar) {
     // Keep a bounded fallback only if Windows could not install every hook.
     fallback_ = std::find(hooks_.begin(), hooks_.end(), nullptr) != hooks_.end();
     if (fallback_) SetTimer(icons_, FallbackTimer, 1500, nullptr);
+}
+void DockDesktopLayer::SetAlwaysOnTop(bool enabled) {
+    if (alwaysOnTop_ == enabled) return;
+    alwaysOnTop_ = enabled;
+    Request();
 }
 void DockDesktopLayer::Stop() {
     if (summoned_) Restore(false);
@@ -220,6 +226,20 @@ void DockDesktopLayer::Place() {
         SetWindowPos(window, nullptr, 0, 0, 0, 0, Flags | SWP_NOZORDER | (covered_ ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     }
     if (covered_) return;
+    // Upstream #233: below normal applications the Dock can only sample the
+    // wallpaper, so its liquid glass changes as soon as the Lume manager
+    // window closes. Opting into always-on-top keeps the pair above normal
+    // windows and gives the glass a stable foreground source.
+    if (alwaysOnTop_) {
+        EndLowering();
+        KillTimer(icons_, FallbackTimer);
+        for (const HWND window : {bar_, icons_}) {
+            desktop_level::PlacementScope placement(window);
+            SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
+        }
+        desktop_level::KeepOwnedGlassBelow(bar_);
+        return;
+    }
     Demote(bar_);
     // A raised/rebuilding Explorer host may be above applications. In that
     // inconsistent state prefer being covered by the desktop over covering an
