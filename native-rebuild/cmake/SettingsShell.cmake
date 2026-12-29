@@ -131,6 +131,7 @@ add_executable(LumeSettingsShell WIN32 apps/settings-shell/main.cpp
   apps/settings-shell/performance/performance_page.cpp
   apps/settings-shell/dock/dock_page.cpp
   apps/settings-shell/dock/dock_quick_editor.cpp
+  apps/settings-shell/desktop_icons/desktop_icons_page.cpp
   apps/settings-shell/taskbar/taskbar_page.cpp
   apps/settings-shell/widgets/desktop_widget_catalog_page.cpp
   apps/settings-shell/widgets/widget_gallery.cpp
@@ -160,7 +161,7 @@ endif()
 if(LUME_BUILD_SETTINGS_SHELL_ONLY)
   include(cmake/SettingsShellNotificationIdentity.cmake)
 endif()
-target_link_libraries(LumeSettingsShell PRIVATE psapi lume-user-storage lume-application-settings-session lume-desktop-icons-core lume-menu-bar-core lume-settings-island
+target_link_libraries(LumeSettingsShell PRIVATE psapi lume-user-storage lume-application-settings-session lume-desktop-icons-core lume-desktop-icons-session lume-menu-bar-core lume-settings-island
   lume-settings-materials lume-settings-wallpaper lume-settings-dock lume-settings-taskbar lume-settings-time-widget lume-offscreen-liquid-glass
   lume-settings-desktop-widgets lume-wallpaper-thumbnails d2d1 dwrite dwmapi comctl32 comdlg32
   shell32 windowscodecs ole32 crypt32 ws2_32 user32 gdi32 advapi32 winhttp bcrypt)

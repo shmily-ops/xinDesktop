@@ -15,6 +15,7 @@
 #include "apps/settings-shell/island/island_widgets_page.h"
 #include "apps/settings-shell/dock/dock_page.h"
 #include "apps/settings-shell/dock/dock_quick_editor.h"
+#include "apps/settings-shell/desktop_icons/desktop_icons_page.h"
 #include "apps/settings-shell/taskbar/taskbar_page.h"
 #include "apps/settings-shell/material/material_page.h"
 #include "apps/settings-shell/performance/performance_page.h"
@@ -118,6 +119,7 @@ constexpr UINT ShowIntroductionMessage = WM_APP + 0x34f;
 constexpr UINT IslandMediaMessage = WM_APP + 0x350;
 constexpr UINT WidgetMediaMessage = WM_APP + 0x351;
 constexpr UINT FitMaximizedMessage = WM_APP + 0x353;
+constexpr UINT DesktopIconsChangedMessage = WM_APP + 0x354;
 constexpr UINT_PTR AnimationTimer = 0x7462;
 static_assert([] {
     constexpr std::array<UINT_PTR, 7> timers{SettingsTray::Retry, AnimationTimer, lume::remake::LocalProbe::Timer,
@@ -232,6 +234,8 @@ class SettingsShell final {
 public:
     explicit SettingsShell(HINSTANCE instance) : instance_(instance) {}
     ~SettingsShell() {
+        // Restore Explorer's icon visibility before the settings shell goes away.
+        if (desktopIcons_) desktopIcons_->Shutdown();
         if (applicationSettings_) {
             applicationSettings_->Shutdown();
             applicationSettings_->FlushPreferences();
@@ -739,6 +743,12 @@ private:
                 RefreshPage();
             }
             return 0;
+        case DesktopIconsChangedMessage:
+            if (activePage_ && activePage_ == desktopIconsPage_.get()) {
+                activePage_->Refresh(textRenderingLanguage_);
+                RefreshPage();
+            }
+            return 0;
         case WallpaperChangedMessage:
             wallpaperPlaylist_.DataChanged();
             wallpaper_.ReleaseIdle();
@@ -996,6 +1006,7 @@ private:
 
         materialSettings_.Initialize(RemakeSettingsPreferencesPath(L"materials.json"));
         InitializeDesktopAppearance();
+        InitializeDesktopIcons();
         InitializeWidgets();
         const bool restored = upgradeProfile.CanRestore(L"dynamic-island.json") &&
             upgradeProfile.CanRestore(L"dynamic-island-display.json") &&
@@ -1066,6 +1077,23 @@ private:
         dock_.SetNotificationAreaReveal([this] { taskbar_.RevealForTray(); });
         dockPage_.SetError(!restored);
         RefreshDesktopLevelWatcher();
+    }
+
+    void InitializeDesktopIcons() {
+        const auto path = RemakeSettingsPreferencesPath(L"desktop-icons.json");
+        if (path.empty()) return;
+        desktopIcons_ = std::make_unique<lume::shell::DesktopIconsSession>(
+            instance_, path,
+            [this](const std::wstring&, bool) {
+                if (hwnd_) PostMessageW(hwnd_, DesktopIconsChangedMessage, 0, 0);
+            });
+        desktopIconsPage_ = std::make_unique<lume::remake::DesktopIconsPage>(*desktopIcons_);
+        // A fresh profile stays inactive: the session's global input hook is only
+        // installed once the user enables icon hiding on the restored page. This
+        // keeps the fullscreen-game cursor path untouched by default.
+        const bool restored = upgradeProfile.CanRestore(L"desktop-icons.json") &&
+            desktopIcons_->Restore(false);
+        desktopIconsPage_->SetError(!restored);
     }
 
     void InitializeWidgets() {
@@ -2485,6 +2513,8 @@ private:
         if (navigation_.Current() == Page::Performance) activePage_ = &performancePage_;
         if (navigation_.Current() == Page::Taskbar) activePage_ = &taskbarPage_;
         if (navigation_.Current() == Page::Dock) activePage_ = &dockPage_;
+        if (navigation_.Current() == Page::DesktopIcons && desktopIconsPage_)
+            activePage_ = desktopIconsPage_.get();
         if (navigation_.Current() == Page::DesktopWidgets) activePage_ = &desktopWidgetCatalogPage_;
         if (navigation_.Current() == Page::Todos) {
             activePage_ = &todoPage_;
@@ -2613,6 +2643,9 @@ private:
     std::string textRenderingLanguage_ = "zh-CN";
     bool noticeOpen_ = false;
     std::unique_ptr<lume::shell::ApplicationSettingsSession> applicationSettings_;
+    // Declared in this order so the page (which holds a session reference) dies first.
+    std::unique_ptr<lume::shell::DesktopIconsSession> desktopIcons_;
+    std::unique_ptr<lume::remake::DesktopIconsPage> desktopIconsPage_;
     lume::application_settings::Preferences applicationSettingsPreferences_;
     std::wstring applicationSettingsState_;
     std::string applicationSettingsError_;

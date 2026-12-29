@@ -40,7 +40,7 @@ struct SideItem {
     unsigned color;
 };
 
-inline constexpr std::array<SideItem, 9> SideItems{{
+inline constexpr std::array<SideItem, 10> SideItems{{
     {Page::General, labels::General, labels::GeneralTerms, 0x85858B},
     {Page::Performance, labels::Performance, labels::PerformanceTerms, 0xF08A32},
     {Page::Wallpaper, labels::Wallpaper, labels::WallpaperTerms, 0x179B89},
@@ -50,6 +50,8 @@ inline constexpr std::array<SideItem, 9> SideItems{{
     {Page::Taskbar, labels::Taskbar, labels::TaskbarTerms, 0x4678CF},
     {Page::DesktopWidgets, labels::DesktopWidgets, labels::DesktopWidgetsTerms, 0x4A72B8},
     {Page::Todos, labels::WidgetTodayTodo, labels::TodoTerms, 0x6463D8},
+    // Restored personal-build page: double-click to hide desktop icons.
+    {Page::DesktopIcons, labels::DesktopIcons, labels::DesktopIconsTerms, 0x22A37D},
 }};
 inline constexpr std::array<Page, 1> GeneralPages{Page::About};
 inline constexpr SideItem UserDataResult{Page::UserData, labels::UserData, labels::UserDataTerms, 0x85858B};
@@ -104,7 +106,7 @@ public:
     }
     bool Visit(Page page) {
         if (page == Page::Account || page == Page::Updates || page == Page::News ||
-            page == Page::Guide || page == Page::MenuBar || page == Page::DesktopIcons ||
+            page == Page::Guide || page == Page::MenuBar ||
             page == Page::MouseAppearance) return false;
         if (page == current_) return false;
         // Sidebar sections are roots. Only their own detail pages can go back.

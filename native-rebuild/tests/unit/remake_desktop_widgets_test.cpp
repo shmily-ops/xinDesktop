@@ -35,10 +35,22 @@ void CheckNavigation() {
     nav.Filter(L"");
     Check(nav.Current() == Page::General, "start without an account");
     for (const auto page : {Page::Account, Page::Updates, Page::News, Page::MenuBar,
-             Page::MouseAppearance, Page::DesktopIcons, Page::Guide}) {
+             Page::MouseAppearance, Page::Guide}) {
         Check(!nav.Visit(page) && nav.Current() == Page::General, "retired pages cannot be opened");
         for (const auto* item : nav.Visible()) Check(item->page != page, "retired sidebar entry");
     }
+    // Restored personal-build page: double-click to hide desktop icons must be
+    // reachable from both the sidebar and search, unlike the retired pages above.
+    Check(nav.Visit(Page::DesktopIcons) && nav.Current() == Page::DesktopIcons,
+        "desktop icon hiding page can be opened again");
+    bool sidebarEntry = false;
+    for (const auto* item : nav.Visible()) sidebarEntry |= item->page == Page::DesktopIcons;
+    Check(sidebarEntry, "desktop icon hiding has a sidebar entry");
+    nav.Filter(L"双击隐藏");
+    Check(nav.Visible().size() == 1 && nav.Visible().front()->page == Page::DesktopIcons,
+        "double-click hiding is searchable");
+    nav.Filter(L"");
+    Check(nav.Visit(Page::General) && !nav.CanGoForward(), "desktop icon page is independent");
     nav.Visit(Page::DesktopWidgets);
     for (const auto kind : {Widget::Time, Widget::Calendar, Widget::Weather, Widget::TodayTodo,
              Widget::Almanac, Widget::Performance, Widget::Music, Widget::Spectrum, Widget::Pomodoro,
