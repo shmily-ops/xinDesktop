@@ -3,6 +3,7 @@
 #include "platform/windows/organizer/menu_style.h"
 #include <windows.h>
 #include <memory>
+#include <string>
 
 namespace lume::platform::windows {
 
@@ -14,7 +15,7 @@ public:
     // accentCommand is the menu item id of "End task" when the user opted into
     // the red warning accent; 0 disables it. The host owns the command base.
     ShellMenuAppearance(HWND owner, POINT point, MenuStyleOptions style = DefaultMenuStyle,
-                        UINT accentCommand = 0);
+                        UINT accentCommand = 0, std::wstring title = {});
     ~ShellMenuAppearance();
     ShellMenuAppearance(const ShellMenuAppearance&) = delete;
     ShellMenuAppearance& operator=(const ShellMenuAppearance&) = delete;

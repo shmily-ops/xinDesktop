@@ -2,6 +2,7 @@
 #include "platform/windows/organizer/menu_style.h"
 #include <windows.h>
 #include <cstdint>
+#include <string>
 
 namespace lume::platform::windows {
 enum class DockShellMenuAction : unsigned {
@@ -21,6 +22,8 @@ struct DockShellMenuOptions {
     bool runningApp=false;
     // Appearance is decided by the settings page and forwarded to the host.
     MenuStyleOptions style = DefaultMenuStyle;
+    // App display name shown as a muted header on the streamlined running-app menu.
+    std::wstring title;
 };
 
 inline constexpr UINT DockShellMenuResultMessage=WM_APP+0x6c4;
@@ -52,10 +55,16 @@ inline bool AppendDockShellMenu(HMENU root,DockShellMenuOptions options,UINT com
                         commandBase+static_cast<UINT>(action),text(zh,traditional,en));
     };
     if(options.runningApp){
-        // Taskbar-style flat menu for a running app: no file verbs on its exe.
-        return add(root,A::Pin,L"固定到 Dock",L"固定至 Dock",L"Pin to Dock")&&
-            add(root,A::Unpin,L"从 Dock 移除",L"從 Dock 移除",L"Remove from Dock")&&
-            add(root,A::CloseWindow,L"关闭窗口",L"關閉視窗",L"Close window")&&
+        // Taskbar-style flat menu for a running app: a muted app-name header,
+        // pin state, a divider, then close and end task. No file verbs on its exe.
+        bool ok=true;
+        if(!options.title.empty())
+            ok=AppendMenuW(root,MF_STRING|MF_DISABLED|MF_GRAYED,0,options.title.c_str())!=0;
+        ok=ok&&add(root,A::Pin,L"固定到 Dock",L"固定至 Dock",L"Pin to Dock")&&
+            add(root,A::Unpin,L"从 Dock 移除",L"從 Dock 移除",L"Remove from Dock");
+        if(options.actions&(DockShellMenuBit(A::Pin)|DockShellMenuBit(A::Unpin)))
+            ok=ok&&AppendMenuW(root,MF_SEPARATOR,0,nullptr)!=0;
+        return ok&&add(root,A::CloseWindow,L"关闭窗口",L"關閉視窗",L"Close window")&&
             add(root,A::EndTask,L"结束任务",L"結束工作",L"End task");
     }
     bool ok=add(menu,A::Open,L"打开",L"開啟",L"Open")&&

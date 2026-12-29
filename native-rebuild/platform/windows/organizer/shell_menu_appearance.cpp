@@ -6,12 +6,11 @@
 #include <cwctype>
 #include <list>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lume::platform::windows {
 namespace {
-constexpr COLORREF WarningRed = RGB(255, 105, 97);
-
 bool HighContrast() {
     HIGHCONTRASTW contrast{sizeof(contrast)};
     return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
@@ -60,6 +59,14 @@ void Fill(HDC dc, const RECT& bounds, COLORREF color) {
     FillRect(dc, &bounds, brush);
     DeleteObject(brush);
 }
+COLORREF Blend(COLORREF foreground, COLORREF background, int percentForeground) {
+    const auto mix = [percentForeground](int front, int back) {
+        return (front * percentForeground + back * (100 - percentForeground) + 50) / 100;
+    };
+    return RGB(mix(GetRValue(foreground), GetRValue(background)),
+               mix(GetGValue(foreground), GetGValue(background)),
+               mix(GetBValue(foreground), GetBValue(background)));
+}
 }
 
 struct ShellMenuAppearance::State {
@@ -70,6 +77,7 @@ struct ShellMenuAppearance::State {
         UINT position = 0;
         MENUITEMINFOW original{sizeof(MENUITEMINFOW)};
         std::wstring text;
+        bool title = false;
     };
     struct Menu {
         HMENU handle = nullptr;
@@ -81,21 +89,22 @@ struct ShellMenuAppearance::State {
     int maximumWidth = 600;
     bool enabled = false;
     bool transparency = true;
-    HFONT font = nullptr, boldFont = nullptr;
+    HFONT font = nullptr, boldFont = nullptr, titleFont = nullptr;
     HBRUSH background = nullptr;
     HHOOK hook = nullptr;
     MenuStyleOptions style = DefaultMenuStyle;
     MenuStylePalette palette = MenuStylePaletteFor(DefaultMenuStyle);
     UINT accentCommand = 0;
+    std::wstring title;
     std::list<Item> items;
     std::vector<Menu> menus;
     std::vector<HWND> windows;
     static thread_local State* active;
 
     int Px(int value) const { return MulDiv(value, static_cast<int>(dpi), 96); }
-    State(HWND window, POINT point, MenuStyleOptions requested, UINT accent)
+    State(HWND window, POINT point, MenuStyleOptions requested, UINT accent, std::wstring requestedTitle)
         : owner(window), dpi(PointDpi(window, point)), style(SanitizeMenuStyle(requested)),
-          palette(MenuStylePaletteFor(style)), accentCommand(accent) {
+          palette(MenuStylePaletteFor(style)), accentCommand(accent), title(std::move(requestedTitle)) {
         if (HighContrast()) return;
         DWORD transparent = 1, bytes = sizeof(transparent);
         if (RegGetValueW(HKEY_CURRENT_USER,
@@ -115,8 +124,10 @@ struct ShellMenuAppearance::State {
         font = CreateFontIndirectW(&descriptor);
         descriptor.lfWeight = FW_SEMIBOLD;
         boldFont = CreateFontIndirectW(&descriptor);
+        descriptor.lfHeight = -Px(11);
+        titleFont = CreateFontIndirectW(&descriptor);
         background = CreateSolidBrush(palette.background);
-        enabled = font && boldFont && background && !active;
+        enabled = font && boldFont && titleFont && background && !active;
         if (enabled) {
             active = this;
             hook = SetWindowsHookExW(WH_CALLWNDPROC, WindowMessage, nullptr, GetCurrentThreadId());
@@ -128,6 +139,7 @@ struct ShellMenuAppearance::State {
         if (active == this) active = nullptr;
         if (font) DeleteObject(font);
         if (boldFont) DeleteObject(boldFont);
+        if (titleFont) DeleteObject(titleFont);
         if (background) DeleteObject(background);
     }
     static LRESULT CALLBACK WindowMessage(int code, WPARAM wparam, LPARAM lparam) {
@@ -145,15 +157,23 @@ struct ShellMenuAppearance::State {
         windows.push_back(window);
         // DWM attributes are optional. Windows 10 uses the rounded region,
         // and unsupported compositor attributes leave menu behavior intact.
+        const BOOL dark = MenuStyleIsDark(style) ? TRUE : FALSE;
+        DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(20), &dark, sizeof(dark));
+        DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(19), &dark, sizeof(dark));
         const DWORD corner = 2;
         const COLORREF border = palette.border;
         DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(33), &corner, sizeof(corner));
         DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(34), &border, sizeof(border));
         RECT bounds{};
         if (GetWindowRect(window, &bounds)) {
-            const auto region = CreateRoundRectRgn(0, 0, bounds.right - bounds.left + 1,
-                bounds.bottom - bounds.top + 1, Px(static_cast<int>(style.corner)),
-                Px(static_cast<int>(style.corner)));
+            // Clip the themed outer frame: the glass background and item pills
+            // are painted inside this region, so no bright system border can
+            // leak around our dark menu. RoundRect takes the diameter, not radius.
+            const int inset = std::max(1, Px(1));
+            const int radius = Px(2 * std::max(1, static_cast<int>(style.corner)));
+            const auto region = CreateRoundRectRgn(inset, inset,
+                bounds.right - bounds.left + 1 - 2 * inset,
+                bounds.bottom - bounds.top + 1 - 2 * inset, radius, radius);
             if (region && !SetWindowRgn(window, region, FALSE)) DeleteObject(region);
         }
     }
@@ -332,12 +352,15 @@ struct ShellMenuAppearance::State {
             // An extension without public text retains its own measurement
             // and drawing. Readable items share the menu's typography.
             if (text.empty() && !(info.fType & MFT_SEPARATOR)) continue;
+            const bool header = !title.empty() && index == 0 && info.wID == 0 &&
+                (info.fState & MFS_DISABLED) && text == title;
             items.emplace_back();
             auto& item = items.back();
             item.menu = popup;
             item.position = static_cast<UINT>(index);
             item.original = info;
             item.text = std::move(text);
+            item.title = header;
             item.accessible.dwMSAASignature = MSAA_MENU_SIG;
             item.accessible.cchWText = static_cast<DWORD>(item.text.size());
             item.accessible.pszWText = item.text.data();
@@ -363,15 +386,16 @@ struct ShellMenuAppearance::State {
             return true;
         }
         const auto dc = GetDC(owner);
-        const auto previous = SelectObject(dc, boldFont);
+        const auto previous = SelectObject(dc, item->title ? titleFont : boldFont);
         RECT text{};
         DrawTextW(dc, item->text.c_str(), static_cast<int>(item->text.size()), &text,
-            DT_CALCRECT | DT_SINGLELINE | DT_EXPANDTABS);
+            DT_CALCRECT | DT_SINGLELINE | DT_EXPANDTABS | DT_NOPREFIX);
         SelectObject(dc, previous);
         ReleaseDC(owner, dc);
+        const int chrome = item->title ? Px(34) : Px(44);
         measure.itemWidth = static_cast<UINT>(std::min(maximumWidth,
-            std::max(Px(190), static_cast<int>(text.right - text.left) + Px(61))));
-        measure.itemHeight = static_cast<UINT>(Px(28));
+            std::max(Px(214), static_cast<int>(text.right - text.left) + chrome)));
+        measure.itemHeight = static_cast<UINT>(Px(item->title ? 26 : 28));
         return true;
     }
     bool Draw(DRAWITEMSTRUCT& draw) {
@@ -381,10 +405,23 @@ struct ShellMenuAppearance::State {
         const auto dc = draw.hDC;
         const auto saved = SaveDC(dc);
         FillRect(dc, &draw.rcItem, Material(item->menu));
+        if (item->title) {
+            // Muted app-name header above the running-app actions.
+            SetTextColor(dc, palette.caption);
+            SetBkMode(dc, TRANSPARENT);
+            SelectObject(dc, titleFont);
+            auto bounds = draw.rcItem;
+            bounds.left += Px(20);
+            bounds.right -= Px(14);
+            DrawTextW(dc, item->text.c_str(), static_cast<int>(item->text.size()), &bounds,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            RestoreDC(dc, saved);
+            return true;
+        }
         if (item->original.fType & MFT_SEPARATOR) {
             auto bounds = draw.rcItem;
-            bounds.left += Px(12);
-            bounds.right -= Px(12);
+            bounds.left += Px(14);
+            bounds.right -= Px(14);
             bounds.top = (bounds.top + bounds.bottom) / 2;
             bounds.bottom = bounds.top + std::max(1, Px(1));
             Fill(dc, bounds, palette.separator);
@@ -393,12 +430,15 @@ struct ShellMenuAppearance::State {
         }
         const bool disabled = (draw.itemState & (ODS_DISABLED | ODS_GRAYED)) != 0;
         if ((draw.itemState & ODS_SELECTED) && !disabled) {
+            // A 6px outer inset and a pill radius of corner-7 reproduce the
+            // preview's rounded highlight. RoundRect takes diameters.
             auto bounds = draw.rcItem;
-            InflateRect(&bounds, -Px(4), -Px(1));
+            bounds.left += Px(6);
+            bounds.right -= Px(6);
             const auto brush = CreateSolidBrush(palette.hover);
             const auto previousBrush = SelectObject(dc, brush);
             const auto previousPen = SelectObject(dc, GetStockObject(NULL_PEN));
-            const int round = Px(std::max(1, static_cast<int>(style.corner) / 2));
+            const int round = Px(2 * std::max(1, static_cast<int>(style.corner) - 7));
             RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, round, round);
             SelectObject(dc, previousPen);
             SelectObject(dc, previousBrush);
@@ -406,13 +446,13 @@ struct ShellMenuAppearance::State {
         }
         const bool accent = style.endTaskAccent != 0 && accentCommand != 0 &&
                             item->original.wID == accentCommand;
-        const auto color = disabled ? palette.disabled : accent ? WarningRed : palette.foreground;
-        SetTextColor(dc, color);
+        const auto color = disabled ? palette.disabled : accent ? palette.danger : palette.foreground;
         SetBkMode(dc, TRANSPARENT);
         SelectObject(dc, (draw.itemState & ODS_DEFAULT) ? boldFont : font);
+        const bool checked = (draw.itemState & ODS_CHECKED) != 0;
         auto textBounds = draw.rcItem;
-        textBounds.left += Px(37);
-        textBounds.right -= Px(24);
+        textBounds.left += Px(checked ? 30 : 20);
+        textBounds.right -= Px(14);
         auto flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
         if (draw.itemState & ODS_NOACCEL) flags |= DT_HIDEPREFIX;
         const auto tab = item->text.find(L'\t');
@@ -424,47 +464,20 @@ struct ShellMenuAppearance::State {
                 DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
             auto shortcutBounds = textBounds;
             shortcutBounds.left = std::max(textBounds.left, textBounds.right - shortcutMeasure.right);
+            SetTextColor(dc, disabled ? palette.disabled : Blend(palette.foreground, palette.background, 55));
             DrawTextW(dc, shortcut.c_str(), static_cast<int>(shortcut.size()), &shortcutBounds,
                 DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             textBounds.right = shortcutBounds.left - Px(24);
         }
+        SetTextColor(dc, color);
         DrawTextW(dc, item->text.c_str(), static_cast<int>(labelLength), &textBounds, flags);
         const auto middle = (draw.rcItem.top + draw.rcItem.bottom) / 2;
-        if (item->original.wID == ShellMenuAddToDock || item->original.wID == ShellMenuAddToLaunchpad) {
-            const auto pen = CreatePen(PS_SOLID, std::max(1, Px(1)), color);
-            const auto oldPen = SelectObject(dc, pen);
-            const auto oldBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-            const int x = draw.rcItem.left + Px(20);
-            if (item->original.wID == ShellMenuAddToDock) {
-                const POINT pin[] = {
-                    {x, middle - Px(6)}, {x + Px(6), middle}, {x + Px(4), middle + Px(2)},
-                    {x + Px(2), middle}, {x, middle + Px(2)}, {x, middle + Px(4)},
-                    {x - Px(4), middle}, {x - Px(2), middle}, {x, middle - Px(2)},
-                    {x - Px(2), middle - Px(4)}, {x, middle - Px(6)}};
-                Polyline(dc, pin, _countof(pin));
-                MoveToEx(dc, x - Px(2), middle + Px(2), nullptr);
-                LineTo(dc, x - Px(6), middle + Px(6));
-            } else {
-                const int left = x - Px(6), top = middle - Px(6);
-                const int right = x + Px(6), bottom = middle + Px(6);
-                Rectangle(dc, left, top, right + 1, bottom + 1);
-                for (int division = -2; division <= 2; division += 4) {
-                    MoveToEx(dc, x + Px(division), top, nullptr);
-                    LineTo(dc, x + Px(division), bottom);
-                    MoveToEx(dc, left, middle + Px(division), nullptr);
-                    LineTo(dc, right, middle + Px(division));
-                }
-            }
-            SelectObject(dc, oldBrush);
-            SelectObject(dc, oldPen);
-            DeleteObject(pen);
-        }
-        if (draw.itemState & ODS_CHECKED) {
+        if (checked) {
             if (item->original.fType & MFT_RADIOCHECK) {
                 const auto brush = CreateSolidBrush(color);
                 const auto oldBrush = SelectObject(dc, brush);
                 const auto oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
-                const int x = draw.rcItem.left + Px(15);
+                const int x = draw.rcItem.left + Px(14);
                 Ellipse(dc, x - Px(3), middle - Px(3), x + Px(3), middle + Px(3));
                 SelectObject(dc, oldPen);
                 SelectObject(dc, oldBrush);
@@ -474,7 +487,7 @@ struct ShellMenuAppearance::State {
             }
             const auto pen = CreatePen(PS_SOLID, std::max(1, Px(2)), color);
             const auto previous = SelectObject(dc, pen);
-            const int x = draw.rcItem.left + Px(15);
+            const int x = draw.rcItem.left + Px(14);
             MoveToEx(dc, x - Px(5), middle, nullptr);
             LineTo(dc, x - Px(1), middle + Px(4));
             LineTo(dc, x + Px(6), middle - Px(4));
@@ -519,8 +532,9 @@ struct ShellMenuAppearance::State {
 };
 thread_local ShellMenuAppearance::State* ShellMenuAppearance::State::active = nullptr;
 
-ShellMenuAppearance::ShellMenuAppearance(HWND owner, POINT point, MenuStyleOptions style, UINT accentCommand)
-    : state_(std::make_unique<State>(owner, point, style, accentCommand)) {}
+ShellMenuAppearance::ShellMenuAppearance(HWND owner, POINT point, MenuStyleOptions style, UINT accentCommand,
+                                         std::wstring title)
+    : state_(std::make_unique<State>(owner, point, style, accentCommand, std::move(title))) {}
 ShellMenuAppearance::~ShellMenuAppearance() = default;
 void ShellMenuAppearance::BeforeInitialize(HMENU popup) { state_->RestoreItems(popup); }
 void ShellMenuAppearance::AfterInitialize(HMENU popup) { state_->AfterInitialize(popup); }

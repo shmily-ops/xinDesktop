@@ -15,7 +15,7 @@ inline std::intptr_t PathToken(std::wstring_view path) {
 }
 constexpr long DockPreparing=0,DockShowing=1,DockCanceled=2;
 constexpr std::uint32_t Magic=0x4c554943;
-constexpr std::uint32_t Version=8;
+constexpr std::uint32_t Version=9;
 constexpr std::size_t MaxShellContextPaths=256;
 constexpr std::size_t MaxPath=32768,MaxSide=256,MaxPixels=MaxSide*MaxSide;
 enum class Operation:std::uint32_t { Extract,ShellContextMenu,DockContextMenu };
@@ -32,6 +32,8 @@ struct Message {
     std::uint32_t dockActions=0,dockMaterial=0,dockLanguage=0,dockSelected=0,dockRunningApp=0;
     // User-tunable Shell menu appearance, mirrored from MenuStyleOptions.
     std::uint32_t menuTheme=0,menuCorner=14,menuBlur=28,menuOpacity=72,menuEndTaskAccent=0,menuStreamline=1;
+    // App title drawn as the muted header of the streamlined running-app menu.
+    wchar_t menuTitle[160]{};
     long dockPhase=0; // Atomically claimed when ready to display, or canceled by the client.
     wchar_t path[MaxPath]{};
     wchar_t menuPaths[MaxPath]{};

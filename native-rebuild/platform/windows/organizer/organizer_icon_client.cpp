@@ -138,6 +138,10 @@ public:
             message_->menuOpacity=style.opacity;
             message_->menuEndTaskAccent=style.endTaskAccent;
             message_->menuStreamline=style.streamline;
+            constexpr auto titleCapacity=sizeof(message_->menuTitle)/sizeof(message_->menuTitle[0]);
+            std::fill(message_->menuTitle,message_->menuTitle+titleCapacity,L'\0');
+            const auto title=std::min(dock.title.size(),titleCapacity-1);
+            std::copy_n(dock.title.begin(),title,message_->menuTitle);
             InterlockedExchange(&message_->dockPhase,DockPreparing);
         }
         ResetEvent(reply_.value);

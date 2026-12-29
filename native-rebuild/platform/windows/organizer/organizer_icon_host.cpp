@@ -387,7 +387,7 @@ bool ShowShellContextMenu(HWND parent,POINT point,const std::vector<std::wstring
     SetLayeredWindowAttributes(menuOwner,0,0,LWA_ALPHA);
     const auto accentCommand=DockCommandBase+static_cast<UINT>(DockShellMenuAction::EndTask);
     auto appearance=std::make_unique<ShellMenuAppearance>(menuOwner,point,
-        SanitizeMenuStyle(dock.style),accentCommand);
+        SanitizeMenuStyle(dock.style),accentCommand,runningApp?dock.title:std::wstring{});
     ShellMenuOwner ownerState{context.value,appearance.get(),content.get()};
     SetWindowLongPtrW(menuOwner,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&ownerState));
     ShowWindow(menuOwner,SW_SHOWNOACTIVATE);
@@ -488,7 +488,8 @@ int ServeShellContextMenuRequests(HANDLE mapping,HANDLE request,HANDLE reply,HAN
                 message->menuCorner,message->menuBlur,message->menuOpacity,message->menuEndTaskAccent,
                 message->menuStreamline});
             const DockShellMenuOptions options{message->dockActions,static_cast<DockShellMenuAction>(message->dockMaterial),
-                                               message->dockLanguage==1,message->dockLanguage==2,message->dockRunningApp!=0,style};
+                                               message->dockLanguage==1,message->dockLanguage==2,message->dockRunningApp!=0,style,
+                                               std::wstring(message->menuTitle)};
             bool shown=false;
             if(valid&&(!dock||(paths.size()==1&&ValidDockShellMenuOptions(options))))
                 shown=ShowShellContextMenu(owner,point,paths,false,dock?options:DockShellMenuOptions{},

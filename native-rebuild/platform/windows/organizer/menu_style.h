@@ -37,26 +37,37 @@ inline MenuStyleOptions SanitizeMenuStyle(MenuStyleOptions value) {
     return value;
 }
 
+// Colors mirror the approved preview palette. Caption and danger are the
+// blended equivalents of the translucent CSS colors, because GDI drawing is
+// opaque and cannot express an alpha channel.
 struct MenuStylePalette {
-    COLORREF background, foreground, disabled, hover, border, separator;
+    COLORREF background, foreground, disabled, hover, border, separator, caption, danger;
 };
 
 inline MenuStylePalette MenuStylePaletteFor(const MenuStyleOptions& options) {
     switch (static_cast<MenuStyleTheme>(options.theme)) {
     case MenuStyleTheme::Frosted:
-        return {RGB(40, 44, 58), RGB(240, 242, 250), RGB(150, 155, 175),
-                RGB(76, 82, 102), RGB(92, 98, 116), RGB(96, 102, 120)};
+        return {RGB(34, 36, 46), RGB(242, 242, 247), RGB(110, 112, 124),
+                RGB(58, 60, 68), RGB(65, 67, 75), RGB(56, 58, 67), RGB(95, 97, 109),
+                RGB(255, 107, 107)};
     case MenuStyleTheme::PureBlack:
-        return {RGB(18, 19, 24), RGB(245, 245, 250), RGB(140, 142, 155),
-                RGB(52, 54, 64), RGB(56, 58, 70), RGB(62, 64, 78)};
+        return {RGB(18, 19, 24), RGB(242, 242, 247), RGB(98, 100, 110),
+                RGB(48, 50, 57), RGB(52, 54, 62), RGB(45, 47, 55), RGB(86, 87, 98),
+                RGB(255, 107, 107)};
     case MenuStyleTheme::OfficialLight:
-        return {RGB(235, 232, 244), RGB(35, 30, 43), RGB(130, 126, 142),
-                RGB(220, 214, 233), RGB(210, 204, 224), RGB(206, 200, 218)};
+        return {RGB(235, 232, 244), RGB(35, 30, 43), RGB(139, 132, 149),
+                RGB(220, 214, 233), RGB(221, 214, 233), RGB(207, 200, 219), RGB(139, 132, 149),
+                RGB(196, 43, 28)};
     case MenuStyleTheme::Liquid:
     default:
-        return {RGB(26, 28, 36), RGB(242, 242, 247), RGB(160, 160, 178),
-                RGB(62, 64, 76), RGB(64, 66, 78), RGB(72, 74, 88)};
+        return {RGB(26, 28, 36), RGB(242, 242, 247), RGB(104, 106, 118),
+                RGB(58, 60, 67), RGB(58, 60, 67), RGB(49, 51, 58), RGB(92, 93, 104),
+                RGB(255, 107, 107)};
     }
+}
+
+inline bool MenuStyleIsDark(const MenuStyleOptions& options) {
+    return static_cast<MenuStyleTheme>(options.theme) != MenuStyleTheme::OfficialLight;
 }
 
 // The blur slider maps to the box-blur radius used by ShellMenuAppearance's
