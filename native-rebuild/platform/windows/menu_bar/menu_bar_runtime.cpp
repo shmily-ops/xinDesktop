@@ -55,7 +55,7 @@ std::wstring ApplicationName(HWND window, const std::wstring& fallback) {
     if (!found) return fallback;
     file.resize(size);
     auto name = std::filesystem::path(file).stem().wstring();
-    if (process == GetCurrentProcessId()) return L"Lume";
+    if (process == GetCurrentProcessId()) return L"ice";
     // Executable metadata on disconnected/network-backed applications must not
     // hold up a foreground transition. The filename remains a useful identity.
     if (file.size() < 3 || GetDriveTypeW(file.substr(0, 3).c_str()) != DRIVE_FIXED) return name;

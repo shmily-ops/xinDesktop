@@ -136,7 +136,7 @@ inline constexpr Step General[] = {
     {{0,1}, {L"切换界面语言", L"切換介面語言", L"Change language"},
         {L"打开语言菜单，选择简体中文、繁體中文或 English。切换后，设置界面和菜单会跟着更新。", L"開啟語言選單，選擇简体中文、繁體中文或 English。切換後，設定介面和選單都會更新。", L"Choose Simplified Chinese, Traditional Chinese or English. Settings and menus update when you switch languages."}},
     {{0,2}, {L"登录 Windows 后自动启动", L"登入 Windows 後自動啟動", L"Launch at sign-in"},
-        {L"开启后，登录 Windows 时软件会在后台启动。想打开设置时，点系统托盘中的 Lume 图标。", L"開啟後，登入 Windows 時軟體會在背景啟動。想開啟設定時，點系統匣中的 Lume 圖示。", L"Start Lume in the background when you sign in to Windows. Open Settings from the system tray when needed."}},
+        {L"开启后，登录 Windows 时软件会在后台启动。想打开设置时，点系统托盘中的 ice 图标。", L"開啟後，登入 Windows 時軟體會在背景啟動。想開啟設定時，點系統匣中的 ice 圖示。", L"Start ice in the background when you sign in to Windows. Open Settings from the system tray when needed."}},
     {{0,3}, {L"指定天气位置", L"指定天氣位置", L"Set your location"},
         {L"进入位置设置，选择想查看天气的城市。天气组件和灵动岛都会使用这里的位置。", L"進入位置設定，選擇想查看天氣的城市。天氣元件和動態島都會使用這裡的位置。", L"Open Location and choose a city. The weather widget and Dynamic Island use this location for forecasts."}},
     {{0,4}, {L"打开全局材质设置", L"開啟全域材質設定", L"Open material settings"},

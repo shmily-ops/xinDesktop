@@ -15,7 +15,7 @@ struct Text {
 };
 inline constexpr Text Empty{L"", L"", L""};
 inline constexpr Text ResetGroup{L"重置", L"重設", L"Reset"};
-inline constexpr Text TrayOpen{L"打开 Lume", L"開啟 Lume", L"Open Lume"};
+inline constexpr Text TrayOpen{L"打开 ice", L"開啟 ice", L"Open ice"};
 inline constexpr Text TrayQuit{L"退出", L"結束", L"Quit"};
 inline constexpr Text Search{L"搜索", L"搜尋", L"Search"};
 inline constexpr Text Account{L"账户", L"帳戶", L"Account"};
@@ -123,9 +123,9 @@ inline constexpr Text MouseAppearanceRestoreFailed{
     L"無法還原原滑鼠方案，請重試。",
     L"Could not restore the previous cursor scheme. Try again."};
 inline constexpr Text MouseAppearanceAssetsUnavailable{
-    L"鼠标主题文件不完整，请重新安装 Lume。",
-    L"滑鼠主題檔案不完整，請重新安裝 Lume。",
-    L"Cursor theme files are incomplete. Reinstall Lume."};
+    L"鼠标主题文件不完整，请重新安装 ice。",
+    L"滑鼠主題檔案不完整，請重新安裝 ice。",
+    L"Cursor theme files are incomplete. Reinstall ice."};
 inline constexpr Text MouseAppearanceSaveFailed{
     L"无法保存原鼠标方案，请重试。",
     L"無法儲存原滑鼠方案，請重試。",
@@ -239,7 +239,7 @@ inline constexpr Text Displays{L"所有显示器", L"所有顯示器", L"All dis
 inline constexpr Text Primary{L"主显示器", L"主顯示器", L"Main display"};
 inline constexpr Text Remove{L"移除", L"移除", L"Remove"};
 inline constexpr Text ConfirmRemove{L"移除壁纸？", L"移除桌布？", L"Remove wallpaper?"};
-inline constexpr Text RemoveHint{L"仅移除 Lume 中的本地副本。", L"僅移除 Lume 中的本機副本。", L"Only the local copy in Lume will be removed."};
+inline constexpr Text RemoveHint{L"仅移除 ice 中的本地副本。", L"僅移除 ice 中的本機副本。", L"Only the local copy in ice will be removed."};
 inline constexpr Text CancelRemove{L"取消", L"取消", L"Cancel"};
 inline constexpr Text Missing{L"文件已丢失，请重新导入或下载。", L"檔案已遺失，請重新匯入或下載。", L"File missing. Import or download it again."};
 inline constexpr Text Unavailable{L"壁纸已不可用，请返回列表。", L"桌布已無法使用，請返回清單。", L"Wallpaper unavailable. Return to the list."};
@@ -341,9 +341,9 @@ inline constexpr Text LoginExpired{L"本次授权已结束，请重新登录。"
 inline constexpr Text AccountFailed{L"账户操作失败，请重试。", L"帳戶操作失敗，請重試。", L"The account action failed. Try again."};
 // The browser handoff uses UTF-8. Only static, trusted copy is inserted into its HTML.
 inline constexpr std::string_view LoginReceived(std::string_view language) {
-    if (language == "en") return "Sign-in request received. Return to Lume to see the result.";
-    if (language == "zh-TW") return "已收到登入要求，請返回 Lume 查看結果。";
-    return "已收到登录请求，请返回 Lume 查看结果。";
+    if (language == "en") return "Sign-in request received. Return to ice to see the result.";
+    if (language == "zh-TW") return "已收到登入要求，請返回 ice 查看結果。";
+    return "已收到登录请求，请返回 ice 查看结果。";
 }
 
 inline constexpr Text StartupConflict{L"开机启动项与其他程序冲突。", L"開機啟動項目與其他程式衝突。", L"Another app is using this startup entry."};
@@ -353,9 +353,9 @@ inline constexpr Text StartupDisabled{
     L"Windows 已停用自動啟動，請在工作管理員中重新啟用。",
     L"Windows disabled startup. Re-enable it in Task Manager."};
 inline constexpr Text StartupMigrationFailed{
-    L"开机启动接续未完成，原启动项已保留。请重试开关或重新打开 Lume。",
-    L"開機啟動接續未完成，原啟動項目已保留。請重試開關或重新開啟 Lume。",
-    L"Startup migration is incomplete. Existing entries were kept. Retry the switch or reopen Lume."};
+    L"开机启动接续未完成，原启动项已保留。请重试开关或重新打开 ice。",
+    L"開機啟動接續未完成，原啟動項目已保留。請重試開關或重新開啟 ice。",
+    L"Startup migration is incomplete. Existing entries were kept. Retry the switch or reopen ice."};
 inline constexpr Text StartupSaveFailed{L"无法保存开机启动设置。", L"無法儲存開機啟動設定。", L"Couldn’t save the startup setting."};
 inline constexpr Text StartupPathFailed{L"无法读取当前程序路径。", L"無法讀取目前的程式路徑。", L"Couldn’t read the app path."};
 inline constexpr Text SettingsSaveFailed{L"无法保存设置，请稍后重试。", L"無法儲存設定，請稍後重試。", L"Couldn’t save settings. Try again later."};
@@ -387,16 +387,16 @@ inline constexpr Text UpdateReadyTitle{L"更新已就绪", L"更新已就緒", L
 inline constexpr Text UpdateDownloadingTitle{L"正在下载", L"正在下載", L"Downloading"};
 inline constexpr Text UpdateInstallingTitle{L"正在安装", L"正在安裝", L"Installing"};
 inline constexpr Text UpdateInstallHint{
-    L"下载完成后，点击「安装并重启」。Lume 会自动退出，安装完成后重新打开。",
-    L"下載完成後，按一下「安裝並重新啟動」。Lume 會自動結束，安裝完成後重新開啟。",
-    L"After downloading, select Install and Restart. Lume will close and reopen when the update is installed."};
+    L"下载完成后，点击「安装并重启」。ice 会自动退出，安装完成后重新打开。",
+    L"下載完成後，按一下「安裝並重新啟動」。ice 會自動結束，安裝完成後重新開啟。",
+    L"After downloading, select Install and Restart. ice will close and reopen when the update is installed."};
 inline constexpr Text UpdateDownloading{L"正在下载更新", L"正在下載更新", L"Downloading update"};
 inline constexpr Text UpdateCancelling{L"正在取消下载…", L"正在取消下載…", L"Cancelling download…"};
 inline constexpr Text UpdateCancelled{L"已取消下载。", L"已取消下載。", L"Download cancelled."};
 inline constexpr Text UpdateDownloadFailed{L"下载失败，请检查网络和可用空间后重试。", L"下載失敗，請檢查網路和可用空間後重試。", L"Download failed. Check your connection and free space, then retry."};
 inline constexpr Text UpdateChecksumFailed{L"安装包校验失败，请重新下载。", L"安裝檔驗證失敗，請重新下載。", L"Update verification failed. Download it again."};
 inline constexpr Text UpdateReady{L"更新已下载并通过校验，可以安装。", L"更新已下載並通過驗證，可以安裝。", L"Update verified and ready to install."};
-inline constexpr Text UpdateInstalling{L"正在安装更新，完成后将自动重新打开。", L"正在安裝更新，完成後將自動重新開啟。", L"Installing update. Lume will reopen automatically."};
+inline constexpr Text UpdateInstalling{L"正在安装更新，完成后将自动重新打开。", L"正在安裝更新，完成後將自動重新開啟。", L"Installing update. ice will reopen automatically."};
 inline constexpr Text UpdateInstallFailed{L"无法启动安装程序，请重试。", L"無法啟動安裝程式，請重試。", L"Couldn’t start the installer. Try again."};
 inline constexpr Text UpdateInstallTimeout{L"安装未完成，请重试。", L"安裝未完成，請重試。", L"Installation didn’t finish. Try again."};
 inline constexpr Text NotChecked{L"尚未检查", L"尚未檢查", L"Not checked yet"};

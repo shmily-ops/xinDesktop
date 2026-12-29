@@ -18,7 +18,7 @@ void SettingsTray::Attach(HWND owner) {
     icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon.uCallbackMessage = Notify;
     icon.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_LUME_APP));
-    lstrcpyW(icon.szTip, L"Lume");
+    lstrcpyW(icon.szTip, L"ice");
     available_ = Shell_NotifyIconW(NIM_ADD, &icon) || Shell_NotifyIconW(NIM_MODIFY, &icon);
     // The logon task can run before Explorer creates the notification area.
     if (available_) KillTimer(owner, Retry);

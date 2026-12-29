@@ -17,11 +17,11 @@ constexpr Text Feature{L"此功能为会员专属", L"此功能為會員專屬",
 constexpr Text SignInFeature{L"登录后可查看会员权益", L"登入後可查看會員權益", L"Sign in to see membership benefits"};
 constexpr Text GotIt{L"知道了", L"知道了", L"Got it"};
 constexpr Text SignInHint{L"登录可解锁更多额度", L"登入可解鎖更多額度", L"Sign in for more free downloads"};
-constexpr Text MemberHint{L"开通会员解锁更多高级功能", L"開通會員解鎖更多進階功能", L"Join Lume to unlock advanced features"};
+constexpr Text MemberHint{L"开通会员解锁更多高级功能", L"開通會員解鎖更多進階功能", L"Join ice to unlock advanced features"};
 constexpr Text SkipLogin{L"暂不登录", L"暫不登入", L"Not now"};
 constexpr Text Login{L"去登录", L"前往登入", L"Sign in"};
 constexpr Text SkipMember{L"暂不开通", L"暫不開通", L"Not now"};
-constexpr Text Join{L"开通会员", L"開通會員", L"Join Lume"};
+constexpr Text Join{L"开通会员", L"開通會員", L"Join ice"};
 constexpr Text Later{L"稍后再说", L"稍後再說", L"Later"};
 constexpr Text ViewUpdate{L"查看更新", L"查看更新", L"View update"};
 struct alignas(DWORD) Template {
@@ -48,7 +48,7 @@ public:
         const bool update = kind == NoticeKind::Update;
         const bool feature = kind == NoticeKind::MemberFeature || kind == NoticeKind::GuestFeature;
         title_ = (update ? labels::UpdateReminder : feature ? Feature : Quota).For(language);
-        description_ = update ? L"Lume " + version + Text{L" 已可下载", L" 已可下載", L" is available"}.For(language) :
+        description_ = update ? L"ice " + version + Text{L" 已可下载", L" 已可下載", L" is available"}.For(language) :
             (kind == NoticeKind::GuestFeature ? SignInFeature : guest ? SignInHint : MemberHint).For(language);
         actions_[0] = (update ? Later : guest ? SkipLogin : SkipMember).For(language);
         actions_[1] = (update ? ViewUpdate : guest ? Login : Join).For(language);

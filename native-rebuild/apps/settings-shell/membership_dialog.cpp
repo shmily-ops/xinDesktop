@@ -33,7 +33,7 @@ constexpr std::array<labels::Text, 3> PlanTerms{{
     {L"365 天", L"365 天", L"365 days"},
     {L"永久有效", L"永久有效", L"Never expires"}
 }};
-constexpr labels::Text Title{L"Lume 会员", L"Lume 會員", L"Lume membership"};
+constexpr labels::Text Title{L"ice 会员", L"ice 會員", L"ice membership"};
 constexpr labels::Text Pay{L"生成支付二维码", L"產生付款 QR 碼", L"Generate payment QR"};
 constexpr labels::Text SwitchPlan{L"切换套餐并生成新码", L"切換方案並產生新碼", L"Switch plan and generate QR"};
 constexpr labels::Text Regenerate{L"重新生成二维码", L"重新產生 QR 碼", L"Generate QR again"};

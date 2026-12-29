@@ -150,7 +150,7 @@ private:
         canvas_.IntroductionPanel(D2D1::RectF(1,1,width-1,height-2));
         canvas_.FillEllipse(19, 20, 7, 7, color(hover_ == 2 ? 0xec4b45 : 0xff5f57));
         if (hover_ == 2) canvas_.Text(L"×", canvas_.centered.Get(), 10, 11, 28, 29, color(0x651a17));
-        const auto heading = Text{L"Lume 新功能", L"Lume 新功能", L"Lume What’s New"};
+        const auto heading = Text{L"ice 新功能", L"ice 新功能", L"ice What’s New"};
         canvas_.Text(heading.For(language_), canvas_.centered.Get(), 85, 7, width - 85, 33, color(0x28252e));
         canvas_.Text(version_.c_str(), canvas_.detail.Get(), width - 85, 7, width - 20, 33, color(0x74747a));
         const float position = pagePosition_.Value(now);

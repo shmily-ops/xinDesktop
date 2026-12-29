@@ -1,4 +1,4 @@
-#define RemakeName "Lume"
+#define RemakeName "ice"
 ; Keep the existing window identity so older native builds still share one instance.
 #define RemakeStartupName "Lumedesktop"
 #define RemakeAppId "Lumedesktop.Settings"
@@ -28,7 +28,7 @@ SignToolRetryCount=1
 AppId={{8B29B016-65A4-4F35-8F0A-F6D7B9C10101}
 AppName={#RemakeName}
 AppVersion={#RemakeVersion}
-AppPublisher=Lume
+AppPublisher=ice
 SetupMutex=Local\Lume.Remake.Setup.v1
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=commandline
@@ -38,17 +38,17 @@ DisableDirPage=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 DisableProgramGroupPage=yes
-DefaultGroupName=Lume
+DefaultGroupName=ice
 CloseApplications=no
 RestartApplications=no
 UninstallDisplayIcon={app}\LumeShell.exe
-SetupIconFile=lume.ico
+SetupIconFile=ice.ico
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#RemakeOutput}
 OutputBaseFilename=LumeSetup-{#RemakeVersion}
-VersionInfoCompany=Lume
+VersionInfoCompany=ice
 VersionInfoVersion={#RemakeVersion}
 VersionInfoProductVersion={#RemakeVersion}
 VersionInfoProductName={#RemakeName}
@@ -142,8 +142,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"
 Type: files; Name: "{app}\LumeMinimizeHook*.dll.*.old"
 
 [Icons]
-Name: "{group}\Lume"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; AppUserModelID: "{#RemakeAppId}"
-Name: "{autodesktop}\Lume"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; AppUserModelID: "{#RemakeAppId}"; Tasks: desktopicon
+Name: "{group}\ice"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; AppUserModelID: "{#RemakeAppId}"
+Name: "{autodesktop}\ice"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; AppUserModelID: "{#RemakeAppId}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\LumeShell.exe"; Description: "运行 {#RemakeName}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: CanLaunchRemake
@@ -221,7 +221,7 @@ begin
   Security.Length := SizeOf(Security);
   Security.Inherit := False;
   if not StorageDescriptor(StorageDacl, 1, Security.Descriptor, 0) then
-    RaiseException('无法准备 Lume 数据目录权限：' + Name);
+    RaiseException('无法准备 ice 数据目录权限：' + Name);
   try
     { An existing directory is never opened for a permissions change. }
     if not CreateStorage(Path, Security) then

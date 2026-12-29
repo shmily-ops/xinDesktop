@@ -2,7 +2,7 @@
 #include <windows.h>
 #include "apps/settings-shell/resource.h"
 #include "platform/windows/lume_resource.h"
-IDI_LUME_APP ICON "@CMAKE_CURRENT_SOURCE_DIR@/packaging/lume.ico"
+IDI_LUME_APP ICON "@CMAKE_CURRENT_SOURCE_DIR@/packaging/ice.ico"
 310 RCDATA "@CMAKE_CURRENT_SOURCE_DIR@/apps/settings-shell/wallpaper/assets/static-nature-01285.jpg"
 311 RCDATA "@CMAKE_CURRENT_SOURCE_DIR@/apps/settings-shell/wallpaper/assets/static-nature-01196.jpg"
 312 RCDATA "@CMAKE_CURRENT_SOURCE_DIR@/apps/settings-shell/wallpaper/assets/static-nature-01787.jpg"
@@ -69,11 +69,11 @@ BEGIN
  BEGIN
   BLOCK "080404b0"
   BEGIN
-   VALUE "CompanyName", "Lume"
-   VALUE "FileDescription", "Lume"
+   VALUE "CompanyName", "ice"
+   VALUE "FileDescription", "ice"
    VALUE "FileVersion", "@PROJECT_VERSION@"
    VALUE "OriginalFilename", "LumeShell.exe"
-   VALUE "ProductName", "Lume"
+   VALUE "ProductName", "ice"
    VALUE "ProductVersion", "@PROJECT_VERSION@"
   END
  END

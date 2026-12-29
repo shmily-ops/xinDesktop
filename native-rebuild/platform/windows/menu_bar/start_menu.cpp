@@ -43,7 +43,7 @@ bool RequestPower(Command command) {
 class NativeActions final : public SystemActions {
 public:
     int Prompt(HWND owner, const wchar_t* text, UINT flags) override {
-        return MessageBoxW(owner, text, L"Lume", flags | MB_SETFOREGROUND);
+        return MessageBoxW(owner, text, L"ice", flags | MB_SETFOREGROUND);
     }
     bool Execute(HWND owner, Command command) override {
         return command == TaskManager ? OpenTaskManager(owner) : RequestPower(command);

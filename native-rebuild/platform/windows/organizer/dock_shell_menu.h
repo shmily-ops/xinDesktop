@@ -80,7 +80,7 @@ inline bool AppendDockShellMenu(HMENU root,DockShellMenuOptions options,UINT com
     }
     ok=ok&&add(menu,A::Settings,L"Dock 设置",L"Dock 設定",L"Dock settings")&&
         add(menu,A::CloseDock,L"关闭 Dock",L"關閉 Dock",L"Close Dock")&&
-        AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(menu),L"Lume");
+        AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(menu),L"ice");
     if(!ok)DestroyMenu(menu);
     return ok;
 }

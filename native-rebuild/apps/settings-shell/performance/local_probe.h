@@ -89,7 +89,7 @@ public:
         bool saved = true;
         try { Save(); } catch (...) { saved = false; }
         std::vector<Sample>().swap(samples_);
-        if (!saved && !finish) MessageBoxW(owner, L"无法保存性能采样文件。", L"Lume Local", MB_ICONWARNING);
+        if (!saved && !finish) MessageBoxW(owner, L"无法保存性能采样文件。", L"ice", MB_ICONWARNING);
     }
 };
 } // namespace lume::remake

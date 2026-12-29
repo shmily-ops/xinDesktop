@@ -194,7 +194,7 @@ bool WidgetGalleryPreview::Render(const WidgetGalleryEntry& entry, unsigned dpi,
         prefs.style=entry.style;prefs.width=entry.style==2?190:400;prefs.height=190;
         controls.Configure(prefs);
         music::MusicSnapshot sample;
-        sample.current=music::Track{"gallery-preview",u8"黑胶时光",u8"Lume · 样式预览",{},"preview",
+        sample.current=music::Track{"gallery-preview",u8"黑胶时光",u8"ice · 样式预览",{},"preview",
             SampleMusicCover(),299};
         sample.session=1;sample.position=27;sample.status=music::PlaybackStatus::Playing;sample.playing=true;
         controls.Update(sample,L"让音乐陪伴此刻");

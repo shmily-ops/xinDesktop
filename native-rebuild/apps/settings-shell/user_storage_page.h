@@ -38,7 +38,7 @@ private:
     static constexpr labels::Text Storage{L"存储位置", L"儲存位置", L"Storage locations"};
     static constexpr labels::Text OpenFailed{L"无法打开目录。", L"無法開啟目錄。", L"Could not open the folder."};
     static constexpr labels::Text Change{L"更改目录", L"變更目錄", L"Change folder"};
-    static constexpr labels::Text Restart{L"重启 Lume 后生效", L"重新啟動 Lume 後生效", L"Applies after restart"};
+    static constexpr labels::Text Restart{L"重启 ice 后生效", L"重新啟動 ice 後生效", L"Applies after restart"};
     static constexpr labels::Text MoveFailed{L"迁移失败，仍使用原目录", L"移轉失敗，仍使用原目錄", L"Move failed. Using original folder."};
     static constexpr labels::Text Invalid{L"无法使用这个目录，请选择其他位置。", L"無法使用這個目錄，請選擇其他位置。",
         L"Cannot use this folder. Choose another location."};
