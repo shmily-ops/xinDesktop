@@ -10,17 +10,10 @@
 
 namespace lume::platform::windows {
 namespace {
-// Match the in-app ContextMenu (settings canvas): near-white body, dark ink,
-// blue selection with white text. A screen-capture brush here used to bake the
-// liquid-glass refraction and Dock icons into the menu, making ClearType text
-// look blurred and tinted.
-constexpr COLORREF Background = RGB(252, 252, 253);
-constexpr COLORREF Foreground = RGB(36, 36, 40);
-constexpr COLORREF Disabled = RGB(160, 160, 165);
-constexpr COLORREF Hover = RGB(52, 120, 246);
-constexpr COLORREF HoverText = RGB(255, 255, 255);
-constexpr COLORREF Separator = RGB(224, 224, 225);
-constexpr COLORREF MenuBorder = RGB(230, 230, 232);
+constexpr COLORREF Background = RGB(235, 232, 244);
+constexpr COLORREF Foreground = RGB(35, 30, 43);
+constexpr COLORREF Disabled = RGB(139, 132, 149);
+constexpr COLORREF Hover = RGB(220, 214, 233);
 
 bool HighContrast() {
     HIGHCONTRASTW contrast{sizeof(contrast)};
@@ -84,11 +77,13 @@ struct ShellMenuAppearance::State {
     struct Menu {
         HMENU handle = nullptr;
         MENUINFO original{sizeof(MENUINFO)};
+        HBRUSH material = nullptr;
     };
     HWND owner = nullptr;
     UINT dpi = 96;
     int maximumWidth = 600;
     bool enabled = false;
+    bool transparency = true;
     HFONT font = nullptr, boldFont = nullptr;
     HBRUSH background = nullptr;
     HHOOK hook = nullptr;
@@ -100,15 +95,19 @@ struct ShellMenuAppearance::State {
     int Px(int value) const { return MulDiv(value, static_cast<int>(dpi), 96); }
     State(HWND window, POINT point) : owner(window), dpi(PointDpi(window, point)) {
         if (HighContrast()) return;
+        DWORD transparent = 1, bytes = sizeof(transparent);
+        if (RegGetValueW(HKEY_CURRENT_USER,
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &transparent, &bytes) == ERROR_SUCCESS)
+            transparency = transparent != 0;
         MONITORINFO monitor{sizeof(monitor)};
         if (GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor))
             maximumWidth = std::max(Px(100), static_cast<int>(monitor.rcWork.right - monitor.rcWork.left) - Px(24));
-        // The settings menu draws with DirectWrite at 13 DIP (medium weight,
-        // grayscale antialiasing). Mirror that here instead of ClearType, whose
-        // subpixel fringes show through the glass refracted by the bar.
         LOGFONTW descriptor{};
         descriptor.lfHeight = -Px(13);
-        descriptor.lfWeight = 500;
+        descriptor.lfWeight = FW_NORMAL;
+        // Grayscale AA: ClearType's subpixel fringes show up as colour edges
+        // on the frosted, translucent background over liquid glass.
         descriptor.lfQuality = ANTIALIASED_QUALITY;
         wcscpy_s(descriptor.lfFaceName, L"Segoe UI");
         font = CreateFontIndirectW(&descriptor);
@@ -145,15 +144,99 @@ struct ShellMenuAppearance::State {
         // DWM attributes are optional. Windows 10 uses the rounded region,
         // and unsupported compositor attributes leave menu behavior intact.
         const DWORD corner = 2;
-        const COLORREF border = MenuBorder;
+        const COLORREF border = RGB(221, 214, 233);
         DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(33), &corner, sizeof(corner));
         DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(34), &border, sizeof(border));
         RECT bounds{};
         if (GetWindowRect(window, &bounds)) {
             const auto region = CreateRoundRectRgn(0, 0, bounds.right - bounds.left + 1,
-                bounds.bottom - bounds.top + 1, Px(8), Px(8));
+                bounds.bottom - bounds.top + 1, Px(20), Px(20));
             if (region && !SetWindowRgn(window, region, FALSE)) DeleteObject(region);
         }
+    }
+    HBRUSH Frosted(const RECT& bounds) {
+        if (!transparency) return nullptr;
+        const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+        if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return nullptr;
+        constexpr int reduction = 4;
+        const int smallWidth = std::max(1, (width + reduction - 1) / reduction);
+        const int smallHeight = std::max(1, (height + reduction - 1) / reduction);
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = smallWidth;
+        info.bmiHeader.biHeight = -smallHeight;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        void* data = nullptr;
+        const auto screen = GetDC(nullptr), memory = CreateCompatibleDC(screen);
+        const auto bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &data, nullptr, 0);
+        if (!screen || !memory || !bitmap || !data) {
+            if (bitmap) DeleteObject(bitmap);
+            if (memory) DeleteDC(memory);
+            if (screen) ReleaseDC(nullptr, screen);
+            return nullptr;
+        }
+        const auto previous = SelectObject(memory, bitmap);
+        SetStretchBltMode(memory, HALFTONE);
+        const bool copied = StretchBlt(memory, 0, 0, smallWidth, smallHeight, screen,
+            bounds.left, bounds.top, width, height, SRCCOPY) != FALSE;
+        GdiFlush();
+        std::vector<DWORD> blurred(static_cast<std::size_t>(smallWidth) * smallHeight);
+        auto* pixels = static_cast<DWORD*>(data);
+        if (copied) {
+            const auto pass = [](const DWORD* source, DWORD* target, int lines, int count, int stride, int step) {
+                constexpr int radius = 4;
+                constexpr int taps = 2 * radius + 1;
+                for (int line = 0; line < lines; ++line) {
+                    int red = 0, green = 0, blue = 0;
+                    const auto add = [&](int index, int weight) {
+                        const auto pixel = source[line * stride + std::clamp(index, 0, count - 1) * step];
+                        red += int((pixel >> 16) & 255) * weight;
+                        green += int((pixel >> 8) & 255) * weight;
+                        blue += int(pixel & 255) * weight;
+                    };
+                    for (int index = -radius; index <= radius; ++index) add(index, 1);
+                    for (int index = 0; index < count; ++index) {
+                        target[line * stride + index * step] =
+                            (DWORD(red / taps) << 16) | (DWORD(green / taps) << 8) | DWORD(blue / taps);
+                        add(index - radius, -1);
+                        add(index + radius + 1, 1);
+                    }
+                }
+            };
+            for (int iteration = 0; iteration < 2; ++iteration) {
+                pass(pixels, blurred.data(), smallHeight, smallWidth, smallWidth, 1);
+                pass(blurred.data(), pixels, smallWidth, smallHeight, 1, smallWidth);
+            }
+            for (int y = 0; y < smallHeight; ++y) for (int x = 0; x < smallWidth; ++x) {
+                const auto pixel = pixels[static_cast<std::size_t>(y) * smallWidth + x];
+                const unsigned sheen = 6u * static_cast<unsigned>(smallHeight - y) / smallHeight;
+                const unsigned opacity = 73u + sheen;
+                const unsigned red = (((pixel >> 16) & 255) * (100 - opacity) + 248 * opacity) / 100;
+                const unsigned green = (((pixel >> 8) & 255) * (100 - opacity) + 246 * opacity) / 100;
+                const unsigned blue = ((pixel & 255) * (100 - opacity) + 255 * opacity) / 100;
+                pixels[static_cast<std::size_t>(y) * smallWidth + x] = (red << 16) | (green << 8) | blue;
+            }
+        }
+        HBRUSH result = nullptr;
+        if (copied) {
+            const auto target = CreateCompatibleDC(screen);
+            const auto large = CreateCompatibleBitmap(screen, width, height);
+            if (target && large) {
+                const auto old = SelectObject(target, large);
+                SetStretchBltMode(target, HALFTONE);
+                if (StretchBlt(target, 0, 0, width, height, memory, 0, 0, smallWidth, smallHeight, SRCCOPY))
+                    result = CreatePatternBrush(large);
+                SelectObject(target, old);
+            }
+            if (large) DeleteObject(large);
+            if (target) DeleteDC(target);
+        }
+        SelectObject(memory, previous);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        ReleaseDC(nullptr, screen);
+        return result;
     }
     void CaptureWindow(const CWPSTRUCT& message) {
         const auto* position = reinterpret_cast<const WINDOWPOS*>(message.lParam);
@@ -164,15 +247,24 @@ struct ShellMenuAppearance::State {
         const auto found = std::find_if(menus.begin(), menus.end(),
             [popup](const Menu& menu) { return menu.handle == popup; });
         if (found == menus.end()) return;
-        // No screen capture: a blurred snapshot of the desktop baked the
-        // liquid-glass bar (and its icons) into the menu background, so the
-        // owner-drawn text looked refracted and colour-fringed.
+        RECT bounds{};
+        if (!GetWindowRect(message.hwnd, &bounds)) return;
+        const int x = (position->flags & SWP_NOMOVE) ? bounds.left : position->x;
+        const int y = (position->flags & SWP_NOMOVE) ? bounds.top : position->y;
+        const int width = (position->flags & SWP_NOSIZE) ? bounds.right - bounds.left : position->cx;
+        const int height = (position->flags & SWP_NOSIZE) ? bounds.bottom - bounds.top : position->cy;
+        if (found->material) DeleteObject(found->material);
+        found->material = Frosted({x, y, x + width, y + height});
         MENUINFO menu{sizeof(menu)};
         menu.fMask = MIM_BACKGROUND;
-        menu.hbrBack = background;
+        menu.hbrBack = found->material ? found->material : background;
         SetMenuInfo(popup, &menu);
     }
-    HBRUSH Material(HMENU) const { return background; }
+    HBRUSH Material(HMENU popup) const {
+        const auto found = std::find_if(menus.begin(), menus.end(),
+            [popup](const Menu& menu) { return menu.handle == popup; });
+        return found != menus.end() && found->material ? found->material : background;
+    }
     Item* Find(ULONG_PTR value) {
         for (auto& item : items) if (reinterpret_cast<ULONG_PTR>(&item) == value) return &item;
         return nullptr;
@@ -205,6 +297,7 @@ struct ShellMenuAppearance::State {
                 original.fMask = MIM_BACKGROUND;
                 SetMenuInfo(menu.handle, &original);
             }
+            if (menu.material) DeleteObject(menu.material);
         }
         menus.clear();
     }
@@ -259,7 +352,7 @@ struct ShellMenuAppearance::State {
         if (!item) return false;
         if (item->original.fType & MFT_SEPARATOR) {
             measure.itemWidth = static_cast<UINT>(Px(80));
-            measure.itemHeight = static_cast<UINT>(Px(10));
+            measure.itemHeight = static_cast<UINT>(Px(9));
             return true;
         }
         const auto dc = GetDC(owner);
@@ -270,8 +363,8 @@ struct ShellMenuAppearance::State {
         SelectObject(dc, previous);
         ReleaseDC(owner, dc);
         measure.itemWidth = static_cast<UINT>(std::min(maximumWidth,
-            std::max(Px(224), static_cast<int>(text.right - text.left) + Px(61))));
-        measure.itemHeight = static_cast<UINT>(Px(30));
+            std::max(Px(190), static_cast<int>(text.right - text.left) + Px(61))));
+        measure.itemHeight = static_cast<UINT>(Px(24));
         return true;
     }
     bool Draw(DRAWITEMSTRUCT& draw) {
@@ -287,29 +380,28 @@ struct ShellMenuAppearance::State {
             bounds.right -= Px(12);
             bounds.top = (bounds.top + bounds.bottom) / 2;
             bounds.bottom = bounds.top + std::max(1, Px(1));
-            Fill(dc, bounds, Separator);
+            Fill(dc, bounds, RGB(207, 200, 219));
             RestoreDC(dc, saved);
             return true;
         }
         const bool disabled = (draw.itemState & (ODS_DISABLED | ODS_GRAYED)) != 0;
-        const bool selected = (draw.itemState & ODS_SELECTED) != 0 && !disabled;
-        if (selected) {
+        if ((draw.itemState & ODS_SELECTED) && !disabled) {
             auto bounds = draw.rcItem;
             InflateRect(&bounds, -Px(4), -Px(1));
             const auto brush = CreateSolidBrush(Hover);
             const auto previousBrush = SelectObject(dc, brush);
             const auto previousPen = SelectObject(dc, GetStockObject(NULL_PEN));
-            RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, Px(5), Px(5));
+            RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, Px(7), Px(7));
             SelectObject(dc, previousPen);
             SelectObject(dc, previousBrush);
             DeleteObject(brush);
         }
-        const auto color = disabled ? Disabled : selected ? HoverText : Foreground;
+        const auto color = disabled ? Disabled : Foreground;
         SetTextColor(dc, color);
         SetBkMode(dc, TRANSPARENT);
         SelectObject(dc, (draw.itemState & ODS_DEFAULT) ? boldFont : font);
         auto textBounds = draw.rcItem;
-        textBounds.left += Px(50);
+        textBounds.left += Px(37);
         textBounds.right -= Px(24);
         auto flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
         if (draw.itemState & ODS_NOACCEL) flags |= DT_HIDEPREFIX;

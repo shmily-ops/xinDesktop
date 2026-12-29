@@ -3,6 +3,7 @@
 #include "platform/windows/dynamic_island/media_timeline.h"
 #include "platform/windows/dynamic_island/player_position.h"
 #include "platform/windows/dynamic_island/netease_transport.h"
+#include "platform/windows/dynamic_island/netease_artwork.h"
 #include <windows.h>
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
@@ -199,6 +200,7 @@ struct Reader {
     std::unique_ptr<PlayerPosition> position;
     NeteaseTransport netease;
     ThumbnailReader thumbnail;
+    NeteaseArtworkReader neteaseArtwork;
     std::string artworkId, artwork;
     std::optional<Source> selected;
     struct PendingSeek {
@@ -379,6 +381,15 @@ struct Reader {
                     artwork = std::move(updated);
                     loadedArtworkRevision = revision;
                 }
+            }
+            // Some players (notably NetEase Cloud Music) publish the SMTC
+            // thumbnail late or not at all. Fall back to the client's own
+            // play-history cover lookup on the shared media thread so a song
+            // does not open with a blank placeholder while waiting.
+            if (artwork.empty() && SamePlayerApp(best->media.app, "cloudmusic.exe") &&
+                !best->media.title.empty() && !best->media.artist.empty()) {
+                auto bytes = neteaseArtwork.Read(best->media.title, best->media.artist, best->media.duration);
+                if (!bytes.empty()) artwork = ImageData(bytes);
             }
             best->media.artwork = artwork;
         } else { artworkId.clear(); artwork.clear(); }

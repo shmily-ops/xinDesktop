@@ -17,6 +17,7 @@ add_library(lume-dynamic-island STATIC
   platform/windows/dynamic_island/system_media_session.cpp
   platform/windows/dynamic_island/domestic_player.cpp
   platform/windows/dynamic_island/netease_transport.cpp
+  platform/windows/dynamic_island/netease_artwork.cpp
   platform/windows/dynamic_island/player_position.cpp)
 target_sources(lume-dynamic-island INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/dynamic_island/island_assets.rc")
 target_include_directories(lume-dynamic-island PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
