@@ -71,29 +71,29 @@ jobs:
           path: win11-x64-client-only-${{ github.run_number }}.zip
           if-no-files-found: error
           retention-days: 7
-      - name: Install Inno Setup 6 and innounp
+      - name: Install Inno Setup 6 and innounp 2.67.9
         shell: pwsh
         run: |
+          $ProgressPreference = 'SilentlyContinue'
           if (!(Test-Path -LiteralPath "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup install failed ($LASTEXITCODE)." }
           }
-          # BUILDING.md verifies innounp 2.67.9 against the pinned 1.2.0 installer.
-          winget install --id JurgenRathlev.innounp --exact --version 2.67.9 --force `
-            --accept-source-agreements --accept-package-agreements --disable-interactivity
-          if ($LASTEXITCODE -ne 0) {
-            choco install innounp -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw "innounp install failed ($LASTEXITCODE)." }
-          }
+          # BUILDING.md verifies innounp 2.67.9 for the pinned 1.2.0 installer
+          # (Inno Setup 6.7.1); older unpackers exit 1 = version not supported.
+          $zip = Join-Path $env:RUNNER_TEMP 'innounp-2.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'innounp'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrathlev/InnoUnpacker-Windows-GUI/4f37232766a9227d899e9a15a21e1301c0b7a36d/innounp-2/bin/innounp-2.zip' -OutFile $zip
+          $expected = '1439F8D9E24B19E7D0B31B9C427BA4533387522A370C39280F17D3371EB7FEBF'
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if ($actual -ne $expected) { throw "innounp SHA-256 mismatch: $actual" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
           $iscc = @(
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
             "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
           ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-          $innounp = @(
-            "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\JurgenRathlev.innounp_Microsoft.Winget.Source_8wekyb3d8bbwe\innounp.exe",
-            'C:\ProgramData\chocolatey\bin\innounp.exe',
-            (Get-Command innounp.exe -CommandType Application -ErrorAction SilentlyContinue).Source
-          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+          $innounp = Get-ChildItem -Path $dir -Filter 'innounp.exe' -Recurse -File |
+            Select-Object -First 1 -ExpandProperty FullName
           if (!$iscc -or !$innounp) { throw "Missing packaging tools: ISCC=$iscc, innounp=$innounp" }
           Write-Host "innounp version: $((Get-Item -LiteralPath $innounp).VersionInfo.ProductVersion)"
           "LUME_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
