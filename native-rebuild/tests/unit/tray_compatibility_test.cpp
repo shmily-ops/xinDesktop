@@ -48,7 +48,8 @@ void Selection() {
     Check(ChooseTrayChevron({ime, app}) < 0);
     Check(ChooseTrayChevron({app, arrow, {-50, -10, L"SystemTrayIcon", false, true, false}}) < 0);
     Check(ChooseTrayChevron({{0, 40, L"NotifyItemIcon", false, true, true}}) < 0);
-    for (const auto caption : {L"显示隐藏的图标", L"顯示隱藏的圖示", L"Show hidden icons"}) {
+    for (const auto caption : {L"显示隐藏的图标", L"顯示隱藏的圖示", L"Show hidden icons",
+                               L"Show Hidden Icons", L"SHOW HIDDEN ICONS"}) {
         arrow.namedChevron = IsTrayChevronName(caption);
         Check(ChooseTrayChevron({ime, arrow}) == 1);
     }

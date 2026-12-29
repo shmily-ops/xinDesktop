@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <cwctype>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,6 +12,8 @@ struct TrayChevronCandidate {
     bool hasImage, enabled, namedChevron;
 };
 
+// Windows 11 localizations capitalize the button caption differently
+// (e.g. "Show Hidden Icons" vs "Show hidden icons"); compare case-insensitively.
 inline bool IsTrayChevronName(std::wstring_view name) {
     for (const auto* caption : {
         L"显示隐藏的图标", L"显示隐藏图标", L"隐藏隐藏的图标", L"隐藏隐藏图标",
@@ -19,7 +22,17 @@ inline bool IsTrayChevronName(std::wstring_view name) {
         L"顯示隱藏的圖示功能表", L"隱藏圖示功能表", L"隱藏的圖示功能表", L"收合隱藏的圖示", L"隱藏圖示",
         L"Show hidden icons", L"Hide hidden icons", L"Show hidden icons menu",
         L"Hide hidden icons menu", L"Hidden icon menu", L"Hidden icons menu", L"Hide icons"}) {
-        if (name == caption) return true;
+        const std::wstring_view expected{caption};
+        if (name.size() != expected.size()) continue;
+        bool match = true;
+        for (std::size_t i = 0; i < name.size(); ++i) {
+            if (std::towlower(static_cast<wint_t>(name[i])) !=
+                std::towlower(static_cast<wint_t>(expected[i]))) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
     }
     return false;
 }
