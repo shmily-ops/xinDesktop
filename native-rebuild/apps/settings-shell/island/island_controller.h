@@ -49,6 +49,9 @@ public:
     bool ResetAppearance();
     bool ResetAnimation();
     bool ResetGeneral();
+    // Restores the entire display, including compact slots and the expanded
+    // widget layout, which have no group reset of their own.
+    bool ResetAll();
     const std::vector<platform::windows::IslandMonitor>& Monitors() const;
     void RefreshScreens();
     void SetEnglish(bool english);

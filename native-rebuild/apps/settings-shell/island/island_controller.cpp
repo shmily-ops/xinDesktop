@@ -389,6 +389,11 @@ bool IslandController::ResetGeneral() {
     return SetDisplay(next);
 }
 
+bool IslandController::ResetAll() {
+    if (!Enabled()) return false;
+    return SetDisplay(Defaults());
+}
+
 void IslandController::SetFeaturesVisible(bool visible) {
     if (session_) session_->SetToolsVisible(visible);
 }

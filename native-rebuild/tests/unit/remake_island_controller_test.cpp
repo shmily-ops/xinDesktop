@@ -698,6 +698,17 @@ void Scenario(const fs::path& root) {
     display.leftWidget = lume::dynamic_island::CompactWidget::Clock;
     display.rightWidget = lume::dynamic_island::CompactWidget::Date;
     Check(island.SetDisplay(display) && island.Display() == display, "apply independent scale and panel sizes");
+    // Group resets only cover their own rows; swapping compact slots and the
+    // expanded order must be undoable from the single full reset as well.
+    auto swapped = display;
+    swapped.leftWidget = lume::dynamic_island::CompactWidget::Date;
+    swapped.rightWidget = lume::dynamic_island::CompactWidget::Clock;
+    swapped.expandedWidgets = {Expanded::Music, Expanded::CalendarWeather};
+    Check(island.SetDisplay(swapped) && island.Display() == swapped, "swap compact slots and reorder widgets");
+    Check(island.ResetAll() && island.Display() == IslandController::Defaults(),
+          "full reset restores appearance, animation, general settings and widget layout");
+    Check(island.SetDisplay(display) && island.Display() == display,
+          "restore custom display after checking the full reset");
     auto rejected = display;
     rejected.scalePercent = 80;
     {

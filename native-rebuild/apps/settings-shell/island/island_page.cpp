@@ -43,6 +43,8 @@ constexpr Text Fullscreen{L"全屏时隐藏", L"全螢幕時隱藏", L"Hide in f
 constexpr Text DisplayLayer{L"显示层级", L"顯示層級", L"Display layer"};
 constexpr Text DesktopLayer{L"桌面层", L"桌面層", L"Desktop layer"};
 constexpr Text AboveApplications{L"应用上方", L"應用程式上方", L"Above applications"};
+constexpr Text Defaults{L"恢复默认", L"還原預設", L"Defaults"};
+constexpr Text RestoreAll{L"全部恢复默认", L"全部還原預設", L"Restore all defaults"};
 
 std::wstring DelayLabel(int ms) {
     if (ms == 1000) return L"1s";
@@ -127,6 +129,14 @@ void IslandPage::Build() {
     flag(Fullscreen, &IslandDisplay::hideFullscreen);
     rows_.Choice(DisplayLayer, {tr(DesktopLayer), tr(AboveApplications)}, d.topmost ? 1 : 0,
         edit([](IslandDisplay& next, int i) { next.topmost = i == 1; }));
+
+    // The group reset links above only cover their own rows; compact slots,
+    // widget order and styles live on other pages, so offer one full reset.
+    rows_.Group(Defaults);
+    rows_.Action(RestoreAll, [this] {
+        RebuildAfterCommit();
+        return island_.ResetAll();
+    });
 }
 
 }

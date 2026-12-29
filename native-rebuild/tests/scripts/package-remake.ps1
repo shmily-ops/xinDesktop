@@ -275,7 +275,7 @@ foreach ($name in 'Data', 'Wallpapers') {
     }
 }
 if ($settings -notcontains 'AppId={{8B29B016-65A4-4F35-8F0A-F6D7B9C10101}' -or
-    $settings -cnotcontains 'AppName=Lume' -or
+    $settings -cnotcontains 'AppName=ice' -or
     $settings -notcontains "AppVersion=$version" -or
     $settings -notcontains 'DefaultDirName={code:DefaultLumeDir}' -or
     @($settings | Where-Object { $_ -match '^AppMutex=' }).Count -ne 0 -or
@@ -301,9 +301,9 @@ foreach ($relative in $payload) {
 }
 foreach ($binary in @($setup, (Join-Path $extractedApp 'LumeShell.exe'))) {
     $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
-    if ($info.ProductName.Trim() -cne 'Lume' -or $info.ProductVersion.Trim() -ne $version -or
+    if ($info.ProductName.Trim() -cne 'ice' -or $info.ProductVersion.Trim() -ne $version -or
         $info.FileVersion.Trim() -ne $version) {
-        throw "Unexpected Lume product name or version in $binary"
+        throw "Unexpected product name or version in $binary"
     }
 }
 if ($context) {
