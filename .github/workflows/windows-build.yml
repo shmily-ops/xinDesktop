@@ -131,14 +131,48 @@ jobs:
           if (!$env:CMAKE_BUILD_PARALLEL_LEVEL) { $env:CMAKE_BUILD_PARALLEL_LEVEL = '6' }
           .\Prepare-Runtime.ps1 -Installer $env:LUME_OFFICIAL_INSTALLER -InnoUnp $env:LUME_INNOUNP
           .\Prepare-Taskbar.ps1 -Installer $env:LUME_OFFICIAL_INSTALLER
-          .\native-rebuild\tests\scripts\package-remake.ps1 | Select-Object installer,bytes,sha256,payloadFiles,signature,notificationIdentity | Format-List
+          try {
+            $result = .\native-rebuild\tests\scripts\package-remake.ps1
+          } catch {
+            # The packaging script keeps its logs inside a timestamped run
+            # directory. Print their tails so a failed run is diagnosable from
+            # the Actions log alone, without downloading anything.
+            Get-ChildItem -Path 'build-artifacts/native-rebuild/package-remake' -Recurse -Filter '*.log' -File -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 5 |
+              ForEach-Object { Write-Host "--- $($_.FullName) ---"; Get-Content -LiteralPath $_.FullName -Tail 40 }
+            throw
+          }
+          $result | Select-Object installer,bytes,sha256,payloadFiles,signature,notificationIdentity | Format-List
           $setup = Get-ChildItem -Path 'build-artifacts/native-rebuild/package-remake' -Recurse -Filter 'LumeSetup-1.2.0.exe' -File |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (!$setup) { throw 'Installer output not found.' }
           Copy-Item -LiteralPath $setup.FullName -Destination 'LumeSetup-1.2.0.exe'
+          $size = (Get-Item -LiteralPath 'LumeSetup-1.2.0.exe').Length
+          $hash = (Get-FileHash -LiteralPath 'LumeSetup-1.2.0.exe' -Algorithm SHA256).Hash
+          @(
+            '## Build summary',
+            "- Commit: $env:GITHUB_SHA",
+            "- Full installer: LumeSetup-1.2.0.exe ($size bytes)",
+            "- SHA-256: $hash",
+            "- Packaged payload files: $($result.payloadFiles)",
+            "- Notification identity: $($result.notificationIdentity)"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - uses: actions/upload-artifact@v6
         with:
           name: LumeSetup-1.2.0-${{ github.run_number }}
           path: LumeSetup-1.2.0.exe
           if-no-files-found: error
+          retention-days: 7
+      - name: Upload packaging diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: packaging-logs-${{ github.run_number }}
+          path: |
+            build-artifacts/native-rebuild/package-remake/**/configure.log
+            build-artifacts/native-rebuild/package-remake/**/build.log
+            build-artifacts/native-rebuild/package-remake/**/compile.log
+            build-artifacts/native-rebuild/package-remake/**/extract.log
+            build-artifacts/native-rebuild/package-remake/**/signing-taskbar.log
+          if-no-files-found: ignore
           retention-days: 7
