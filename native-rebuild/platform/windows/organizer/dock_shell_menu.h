@@ -34,7 +34,7 @@ inline constexpr std::uint32_t DockShellMenuBit(DockShellMenuAction action) {
 inline constexpr auto DockShellMenuMaterialBits=DockShellMenuBit(DockShellMenuAction::NoneMaterial)|
     DockShellMenuBit(DockShellMenuAction::Liquid)|DockShellMenuBit(DockShellMenuAction::Frosted)|
     DockShellMenuBit(DockShellMenuAction::Acrylic);
-inline constexpr bool ValidDockShellMenuOptions(DockShellMenuOptions options) {
+inline constexpr bool ValidDockShellMenuOptions(const DockShellMenuOptions& options) {
     constexpr auto allowed=(DockShellMenuBit(DockShellMenuAction::Last)<<1)-4;
     return options.actions&&!(options.actions&~allowed)&&
         (options.material==DockShellMenuAction::None||
