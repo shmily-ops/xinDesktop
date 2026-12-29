@@ -217,8 +217,17 @@ bool UserStorage::Open(bool wallpaper, bool importPreview, const OriginalLocatio
         const auto valid = [&](const fs::path& path) {
             return path.is_absolute() && Same(path,Target(wallpaper,path.parent_path().parent_path()));
         };
-        if ((!store.custom && !valid(store.active)) || !Owned(store.active,user_,wallpaper) ||
-            !Writable(store.active)) return false;
+        std::error_code missingError;
+        const bool automaticMissing = !store.custom && store.pending.empty() && valid(store.active) &&
+            !fs::exists(store.active, missingError) && !missingError;
+        if (automaticMissing) {
+            // An automatic store lives beside the executable. Removing the
+            // installation folder (e.g. before reinstalling to the same path)
+            // leaves this record pointing at a folder that no longer exists.
+            // Recreate it from the preview instead of refusing to start.
+            store = {};
+        } else if ((!store.custom && !valid(store.active)) || !Owned(store.active,user_,wallpaper) ||
+                   !Writable(store.active)) return false;
         if (!store.pending.empty()) {
             if (!valid(store.pending)) return false;
             if (!store.pendingDefault) destination = store.pending;

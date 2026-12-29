@@ -364,6 +364,35 @@ void OldLocationRecords(const fs::path& area) {
                "legacy automatic locations follow the executable without losing content");
     }
 }
+void RemovedAutomaticFolder(const fs::path& area) {
+    const Profile profile(area);
+    UserStorage initial;
+    profile.Start(initial);
+    const auto settings = initial.Directory(false), library = initial.Directory(true);
+    Put(settings / "old.txt", "wiped with the installation");
+    Put(library / "old-jpg.txt", "wiped with the installation");
+    Put(profile.local / "Settings" / "theme.txt", "preview theme");
+    Put(profile.local / "Settings" / "Wallpapers" / "kept.txt", "preview wallpaper");
+    // Removing the installation folder before reinstalling in place leaves the
+    // automatic location records pointing at deleted private folders.
+    Expect(fs::remove_all(profile.program / "Data") > 0 && fs::remove_all(profile.program / "Wallpapers") > 0 &&
+           fs::create_directories(profile.program / "Data") && fs::create_directories(profile.program / "Wallpapers") &&
+           fs::exists(profile.local / "data-location-v1.json") &&
+           fs::exists(profile.local / "wallpaper-location-v1.json") &&
+           !fs::exists(settings) && !fs::exists(library),
+           "simulate an install folder removed while the location records survive");
+    UserStorage restored;
+    Expect(restored.Initialize(profile.program, profile.local) && restored.Directory(false) == settings &&
+           restored.Directory(true) == library && !restored.MoveFailed(false) && !restored.MoveFailed(true) &&
+           Read(settings / "theme.txt") == "preview theme" && Read(library / "kept.txt") == "preview wallpaper",
+           "stale automatic records are recreated from the preview instead of blocking startup");
+    Put(restored.Directory(false) / "after.txt", "works");
+    UserStorage next;
+    Expect(next.Initialize(profile.program, profile.local) && next.Directory(false) == settings &&
+           next.Directory(true) == library && Read(settings / "after.txt") == "works",
+           "the recreated automatic stores are recorded and reused");
+}
+
 } // namespace
 
 int main() {
@@ -385,6 +414,7 @@ int main() {
         IndependentChoices(root / "manual");
         RetrySelection(root / "retry");
         OldLocationRecords(root / "old-routes");
+        RemovedAutomaticFolder(root / "removed-folder");
         Expect(fs::canonical(root).parent_path() == build, "fixture remains in this build tree");
         fs::remove_all(root);
         std::cout << "PASS: original and preview locations, shared and offline roots, custom choices, retry and fallback\n";
