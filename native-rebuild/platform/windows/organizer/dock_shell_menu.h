@@ -7,7 +7,7 @@ enum class DockShellMenuAction : unsigned {
     None, Unavailable, Pin, Unpin, CloseWindow, Settings, Options, Open,
     NewCollection, Remove, CloseDock, NoneMaterial, Liquid, Frosted, Acrylic,
     AddStartMenu, RenameCollection, DeleteCollection, Reveal, RenameItem,
-    RemoveFromLaunchpad, RemoveFromCollection, Last = RemoveFromCollection
+    RemoveFromLaunchpad, RemoveFromCollection, EndTask, Last = EndTask
 };
 
 struct DockShellMenuOptions {
@@ -52,6 +52,7 @@ inline bool AppendDockShellMenu(HMENU root,DockShellMenuOptions options,UINT com
         add(menu,A::RemoveFromCollection,L"从集合移除",L"從集合移除",L"Remove from collection")&&
         add(menu,A::RemoveFromLaunchpad,L"从启动台移除",L"從啟動台移除",L"Remove from Launchpad")&&
         add(menu,A::CloseWindow,L"关闭窗口",L"關閉視窗",L"Close window")&&
+        add(menu,A::EndTask,L"结束任务",L"結束工作",L"End task")&&
         add(menu,A::RenameCollection,L"重命名集合",L"重新命名集合",L"Rename collection")&&
         add(menu,A::DeleteCollection,L"删除集合",L"刪除集合",L"Delete collection")&&
         add(menu,A::Remove,L"移除",L"移除",L"Remove")&&

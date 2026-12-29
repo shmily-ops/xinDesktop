@@ -75,7 +75,7 @@ enum Command : UINT {
     Close = 1, CloseWindow = 24, NoMaterial = 7, Liquid = 8, Frosted = 9, Settings = 11,
     Pin = 20, Unpin = 21, Reveal = 22, RemoveAdded = 23, AddFiles = 30, AddFolders = 31,
     NewCollectionCommand = 40, RenameCollectionCommand = 40, DeleteCollectionCommand = 41,
-    RemoveFromCollectionCommand = 42
+    RemoveFromCollectionCommand = 42, EndTaskCommand = 43
 };
 const char* MaterialStatus(WidgetMaterialState state) {
     switch (state) {
@@ -1786,7 +1786,7 @@ struct DockSession::Impl {
         if (pinned) add(A::Unpin);
         else if (item.kind == K::Running && !item.path.empty()) {
             add(A::Pin);
-            if (!IsLumePath(item.path)) add(A::CloseWindow);
+            if (!IsLumePath(item.path)) { add(A::CloseWindow); add(A::EndTask); }
         }
         return menu;
     }
@@ -1853,6 +1853,7 @@ struct DockSession::Impl {
         case A::Pin: command = Pin; break;
         case A::Unpin: command = Unpin; break;
         case A::CloseWindow: command = CloseWindow; break;
+        case A::EndTask: command = EndTaskCommand; break;
         case A::Settings: command = Settings; break;
         case A::NewCollection: command = NewCollectionCommand; break;
         case A::CloseDock: command = Close; break;
@@ -1987,6 +1988,11 @@ struct DockSession::Impl {
         case CloseWindow:
             if (item && item->kind == dock::Kind::Running && !IsLumePath(item->path))
                 dock_sources::CloseProgram(item->path, item->appId);
+            SetTimer(helper, SettleTimer, 600, nullptr);
+            break;
+        case EndTaskCommand:
+            if (item && item->kind == dock::Kind::Running && !IsLumePath(item->path))
+                dock_sources::EndTask(item->path, item->appId);
             SetTimer(helper, SettleTimer, 600, nullptr);
             break;
         case Liquid: next.acrylic = false; next.frosted = false; next.transparent = false; Update(next); break;

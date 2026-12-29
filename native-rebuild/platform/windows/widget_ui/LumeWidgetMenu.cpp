@@ -1560,7 +1560,10 @@ UINT DockPopup(HWND owner, POINT position, bool frosted, bool none, bool startPi
     if (!startPinned) items.push_back({Text(L"添加开始菜单", L"新增開始功能表", L"Add Start menu"), M::AddStartMenu, MenuKind::Root, MenuIcon::Create});
     items.push_back({L"", 0, MenuKind::Root, MenuIcon::None, true});
     items.push_back({Text(L"打开设置", L"開啟設定", L"Open settings"), 11, MenuKind::Root, MenuIcon::Settings});
-    if (canCloseWindow) items.push_back({Text(L"关闭窗口", L"關閉視窗", L"Close window"), 24, MenuKind::Root, MenuIcon::Close});
+    if (canCloseWindow) {
+        items.push_back({Text(L"关闭窗口", L"關閉視窗", L"Close window"), 24, MenuKind::Root, MenuIcon::Close});
+        items.push_back({Text(L"结束任务", L"結束工作", L"End task"), 43, MenuKind::Root, MenuIcon::Close});
+    }
     if (canRemove) items.push_back({Text(L"移除图标", L"移除圖示", L"Remove icon"), 21, MenuKind::Root, MenuIcon::Close});
     items.push_back({Text(L"关闭 Dock", L"關閉 Dock", L"Close Dock"), 1, MenuKind::Root, MenuIcon::Close});
     MenuState state;
@@ -1616,6 +1619,7 @@ UINT LumeWidgetMenu::ShowDockItem(HWND owner, POINT position, bool pinned, bool 
         if (runningItem) {
             actions.push_back({L"", 0});
             actions.push_back({Text(L"关闭窗口", L"關閉視窗", L"Close window"), 24});
+            actions.push_back({Text(L"结束任务", L"結束工作", L"End task"), 43});
         }
         return ShowLaunchpadMenu(owner, position, actions);
     }
@@ -1638,6 +1642,7 @@ UINT LumeWidgetMenu::ShowDockItem(HWND owner, POINT position, bool pinned, bool 
     if (runningItem) {
         items.push_back({ L"", 0, MenuKind::Root, MenuIcon::None, true });
         items.push_back({ Text(L"关闭窗口", L"關閉視窗", L"Close window"), 24, MenuKind::Root, MenuIcon::Close });
+        items.push_back({ Text(L"结束任务", L"結束工作", L"End task"), 43, MenuKind::Root, MenuIcon::Close });
     }
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items);
 }

@@ -35,6 +35,10 @@ enum class MatchScope { Pin, Running };
 bool ActivateProgram(const std::string& executable, bool animateActivation = false, Activation click = {},
                      const std::string& appId = {}, MatchScope scope = MatchScope::Pin);
 bool CloseProgram(const std::string& executable, const std::string& appId = {}, MatchScope scope = MatchScope::Running);
+// Taskbar-style End task: request WM_CLOSE, then terminate the matched
+// dedicated process if it is still alive. Shared hosts and system processes
+// are only asked to close their windows.
+bool EndTask(const std::string& executable, const std::string& appId = {}, MatchScope scope = MatchScope::Running);
 // Taskbar-style windows in first-seen order, each marked minimized or not.
 std::vector<dock::ProgramWindow> ProgramWindows();
 std::vector<dock::ProgramWindow> ProgramWindowsFor(const std::string& executable, const std::string& appId = {},

@@ -634,6 +634,89 @@ bool CloseProgram(const std::string& executable, const std::string& appId, Match
     return closed;
 }
 
+// End task must never take down the shell, a shared UWP host, or Lume itself.
+bool SafeEndTaskPid(DWORD pid) {
+    if (!pid || pid == GetCurrentProcessId()) return false;
+    const auto image = ImagePath(pid);
+    if (image.empty()) return false;
+    static constexpr const wchar_t* reserved[] = {
+        L"system", L"registry", L"smss.exe", L"csrss.exe", L"wininit.exe",
+        L"winlogon.exe", L"services.exe", L"lsass.exe", L"svchost.exe",
+        L"dwm.exe", L"fontdrvhost.exe", L"audiodg.exe", L"spoolsv.exe",
+        L"explorer.exe", L"sihost.exe", L"ctfmon.exe", L"SearchHost.exe",
+        L"SearchIndexer.exe", L"RuntimeBroker.exe", L"ShellExperienceHost.exe",
+        L"StartMenuExperienceHost.exe", L"TextInputHost.exe", L"SystemSettings.exe",
+        L"ApplicationFrameHost.exe", L"LumeShell.exe", L"LumeIconHost.exe"
+    };
+    const auto name = std::filesystem::path(image).filename().wstring();
+    for (const auto* blocked : reserved)
+        if (!_wcsicmp(name.c_str(), blocked)) return false;
+    // Everything installed under Windows (System32, SysWOW64, WinSxS) is shared
+    // infrastructure, even when its image name is not on the list above.
+    wchar_t windowsDirectory[MAX_PATH]{};
+    const auto length = GetWindowsDirectoryW(windowsDirectory, MAX_PATH);
+    if (length && length < MAX_PATH) {
+        const std::wstring prefix(windowsDirectory, length);
+        if (image.size() > prefix.size() && image[prefix.size()] == L'\\' &&
+            !_wcsnicmp(image.c_str(), prefix.c_str(), prefix.size())) return false;
+    }
+    return true;
+}
+
+bool ProcessAlive(DWORD pid) {
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return false;
+    DWORD code = 0;
+    const bool alive = GetExitCodeProcess(process, &code) != FALSE && code == STILL_ACTIVE;
+    CloseHandle(process);
+    return alive;
+}
+
+bool EndTask(const std::string& executable, const std::string& appId, MatchScope scope) {
+    const auto windows = Windows();
+    const WindowMatch matches(windows, executable, appId, scope);
+    std::vector<HWND> targets;
+    std::set<DWORD> pids;
+    for (const auto& window : windows) {
+        if (!matches(window)) continue;
+        targets.push_back(window.handle);
+        DWORD pid = 0;
+        if (GetWindowThreadProcessId(window.handle, &pid) && pid) pids.insert(pid);
+    }
+    if (targets.empty()) return false;
+    std::set<DWORD> shared;
+    for (const auto& window : windows) {
+        if (matches(window)) continue;
+        DWORD pid = 0;
+        if (GetWindowThreadProcessId(window.handle, &pid) && pids.count(pid)) shared.insert(pid);
+    }
+    std::set<DWORD> terminable;
+    for (const auto pid : pids)
+        if (!shared.count(pid) && SafeEndTaskPid(pid)) terminable.insert(pid);
+
+    // Give the app a short chance to exit cleanly (flush files, release locks).
+    for (const auto handle : targets) PostMessageW(handle, WM_CLOSE, 0, 0);
+    if (terminable.empty()) return true;
+    const auto deadline = GetTickCount64() + 1200;
+    while (GetTickCount64() < deadline) {
+        bool alive = false;
+        for (const auto pid : terminable)
+            if (ProcessAlive(pid)) { alive = true; break; }
+        if (!alive) return true;
+        Sleep(40);
+    }
+    bool ended = false;
+    for (const auto pid : terminable) {
+        if (!ProcessAlive(pid)) { ended = true; continue; }
+        const HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+        if (process) {
+            ended = TerminateProcess(process, 1) != FALSE || ended;
+            CloseHandle(process);
+        }
+    }
+    return ended;
+}
+
 bool IsRecycleBin(const std::string& path) {
     const auto wide = OrganizerWide(path);
     if (wide == RecycleBinLocation) return true;
