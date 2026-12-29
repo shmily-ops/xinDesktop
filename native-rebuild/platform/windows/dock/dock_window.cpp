@@ -690,7 +690,10 @@ struct DockWindow::Impl {
         runningOrder.erase(std::remove_if(runningOrder.begin(), runningOrder.end(), [&](const auto& key) {
             return std::none_of(items.begin(), items.end(), [&](const auto& item) { return Key(item) == key; });
         }), runningOrder.end());
-        if (look.reflectionRatio != nextLook.reflectionRatio || look.edge != nextLook.edge) mirrors.clear();
+        // Drop cached mirrors when the reflection switch itself changes too:
+        // turning it off must not leave any cached bitmap that could flash back.
+        if (look.reflection != nextLook.reflection || look.reflectionRatio != nextLook.reflectionRatio ||
+            look.edge != nextLook.edge) mirrors.clear();
         look = nextLook;
         if (!dock::ValidEdge(look.edge)) look.edge = dock::Edge::Bottom;
         look.reflectionRatio = std::clamp(look.reflectionRatio, 0, 100);

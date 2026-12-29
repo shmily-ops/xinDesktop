@@ -68,6 +68,24 @@ HWND NextVisible(HWND window) {
     for (window=GetWindow(window,GW_HWNDNEXT);window&&!IsWindowVisible(window);window=GetWindow(window,GW_HWNDNEXT)) {}
     return window;
 }
+// A native Shell context menu (class #32768) is modal and must stay above the
+// Dock. Its foreground/reorder events used to restack the Dock pair over it:
+// the lower rows were clipped by the bar and the menu text was refracted by
+// the liquid-glass material. Only menus overlapping the bar matter here.
+HWND OverlappingMenu(RECT area) {
+    struct Search { RECT area; HWND menu; } search{area, nullptr};
+    EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto& result = *reinterpret_cast<Search*>(data);
+        wchar_t name[32]{};
+        if (!IsWindowVisible(window) || !GetClassNameW(window, name, 32) ||
+            wcscmp(name, L"#32768")) return TRUE;
+        RECT bounds{}, overlap{};
+        if (!GetWindowRect(window, &bounds) || !IntersectRect(&overlap, &bounds, &result.area)) return TRUE;
+        result.menu = window;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&search));
+    return search.menu;
+}
 bool OverlayAbove(HWND icons) {
     for (HWND window=GetWindow(icons,GW_HWNDPREV);window;window=GetWindow(window,GW_HWNDPREV))
         if (IsWindowVisible(window) && !(GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST) &&
@@ -166,6 +184,28 @@ void CALLBACK DockDesktopLayer::Event(HWINEVENTHOOK hook, DWORD event, HWND wind
 void DockDesktopLayer::Place() {
     if (!icons_ || !bar_) return;
     if (summoned_ && !summonFullscreenBypass_ && FullscreenProtected(bar_)) summoned_ = false;
+    RECT barArea{};
+    if (GetWindowRect(bar_, &barArea)) {
+        if (const HWND menu = OverlappingMenu(barArea)) {
+            // Windows owns the menu window; do not compete with it for the
+            // top of the band. Drop the whole Dock pair (and its worker-owned
+            // glass) below the menu, then leave the placement alone until the
+            // destroy/reorder event that arrives when the menu closes.
+            Demote(bar_);
+            Demote(icons_);
+            if (desktop_level::Above(icons_, menu) || desktop_level::Above(bar_, menu)) {
+                desktop_level::PlacementScope placement(icons_);
+                SetWindowPos(icons_, menu, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
+            }
+            {
+                desktop_level::PlacementScope placement(bar_);
+                if (GetWindow(icons_, GW_HWNDNEXT) != bar_)
+                    SetWindowPos(bar_, icons_, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
+            }
+            desktop_level::KeepOwnedGlassBelow(bar_);
+            return;
+        }
+    }
     if (summoned_) {
         EndLowering();
         covered_ = false;
