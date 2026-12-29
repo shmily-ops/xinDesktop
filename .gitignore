@@ -1,0 +1,8 @@
+/build-artifacts/
+/native-rebuild/ui/assets/fonts/
+*.pfx
+*.p12
+*.key
+*.pem
+.env*
+.vs/

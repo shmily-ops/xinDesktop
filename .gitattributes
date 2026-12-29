@@ -1,0 +1,3 @@
+* -text whitespace=cr-at-eol
+native-rebuild/vendor/** -whitespace
+native-rebuild/licenses/** -whitespace

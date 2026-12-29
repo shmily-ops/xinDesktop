@@ -1,0 +1,60 @@
+name: Windows 11 x64 client
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Compile native client and icon host
+        shell: cmd
+        run: call Build.cmd
+      - name: Run local wallpaper and idle tests
+        shell: cmd
+        working-directory: native-rebuild
+        run: |
+          for /f "usebackq tokens=*" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake --build --preset settings-shell --parallel 4 --target lume-local-visibility-test lume-wallpaper-session-test lume-local-idle-test lume-remake-wallpaper-test lume-wallpaper-favorites-test lume-wallpaper-playlist-test || exit /b 1
+          ctest --preset settings-shell --no-tests=error -R "^(lume-local-visibility|lume-wallpaper-visibility-session|lume-local-idle|lume-remake-wallpaper|lume-wallpaper-favorites-test|lume-wallpaper-playlist)$"
+      - name: Stage client files (external runtimes not included)
+        shell: pwsh
+        run: |
+          $build = 'build-artifacts/native-rebuild/settings-shell'
+          New-Item -ItemType Directory -Path client | Out-Null
+          $required = @(
+            'LumeShell.exe', 'LumeIconHost.exe', 'LumeGlass.dll', 'LumeGlass.NOTICE', 'LumeMusic.NOTICE',
+            'LumeMinimizeHost32.exe', 'LumeMinimizeHost64.exe', 'LumeMinimizeHook32.dll',
+            'LumeMinimizeHook64.dll', 'LumeMinimize.NOTICE.md', 'LumeMinimize.SOURCES.md'
+          )
+          foreach ($file in $required) {
+            $source = Join-Path $build $file
+            if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing client file: $file" }
+            Copy-Item -LiteralPath $source -Destination client
+          }
+          foreach ($folder in 'ui','taskbar-runtime','wallpaper-runtime') {
+            if (Test-Path "$build/$folder") { Copy-Item "$build/$folder" client -Recurse }
+          }
+          $tokens = $null
+          $parseErrors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path Measure-Desktop.ps1).Path, [ref]$tokens, [ref]$parseErrors)
+          if ($parseErrors) { throw ($parseErrors -join "`n") }
+          Copy-Item LICENSE,THIRD-PARTY.md,Measure-Desktop.ps1 client
+      - uses: actions/upload-artifact@v6
+        with:
+          name: win11-x64-client-only-${{ github.run_number }}
+          path: client/
+          if-no-files-found: error
+          retention-days: 7
