@@ -133,7 +133,7 @@ void IslandPage::Build() {
     // The group reset links above only cover their own rows; compact slots,
     // widget order and styles live on other pages, so offer one full reset.
     rows_.Group(Defaults);
-    rows_.Action(RestoreAll, [this] {
+    rows_.Action(RestoreAll, [this](int) {
         RebuildAfterCommit();
         return island_.ResetAll();
     });
