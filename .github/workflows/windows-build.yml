@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
         with:
@@ -69,5 +69,49 @@ jobs:
         with:
           name: win11-x64-client-only-${{ github.run_number }}
           path: win11-x64-client-only-${{ github.run_number }}.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Install Inno Setup 6 and innounp
+        shell: pwsh
+        run: |
+          choco install innosetup innounp -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install failed ($LASTEXITCODE)." }
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          $innounp = @(
+            'C:\ProgramData\chocolatey\bin\innounp.exe',
+            "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\JurgenRathlev.innounp_Microsoft.Winget.Source_8wekyb3d8bbwe\innounp.exe",
+            (Get-Command innounp.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+          if (!$iscc -or !$innounp) { throw "Missing packaging tools: ISCC=$iscc, innounp=$innounp" }
+          "LUME_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LUME_INNOUNP=$innounp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Download official Lume 1.2.0 installer
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $url = 'https://github.com/HloongDev/Lumedesktop/releases/download/v1.2.0/LumeSetup-1.2.0.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'LumeSetup-1.2.0.exe'
+          Invoke-WebRequest -Uri $url -OutFile $out -MaximumRedirection 5
+          $expected = 'F63086652577BCDF66497C3D02F87988A21E6A80CDE4020BD775ED3149B879CF'
+          $actual = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash
+          if ($actual -ne $expected) { throw "Official installer SHA-256 mismatch: $actual" }
+          "LUME_OFFICIAL_INSTALLER=$out" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build full installer from official runtimes
+        shell: pwsh
+        run: |
+          .\Prepare-Runtime.ps1 -Installer $env:LUME_OFFICIAL_INSTALLER -InnoUnp $env:LUME_INNOUNP
+          .\Prepare-Taskbar.ps1 -Installer $env:LUME_OFFICIAL_INSTALLER
+          .\native-rebuild\tests\scripts\package-remake.ps1 | Select-Object installer,bytes,sha256,payloadFiles,signature,notificationIdentity | Format-List
+          $setup = Get-ChildItem -Path 'build-artifacts/native-rebuild/package-remake' -Recurse -Filter 'LumeSetup-1.2.0.exe' -File |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (!$setup) { throw 'Installer output not found.' }
+          Copy-Item -LiteralPath $setup.FullName -Destination 'LumeSetup-1.2.0.exe'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LumeSetup-1.2.0-${{ github.run_number }}
+          path: LumeSetup-1.2.0.exe
           if-no-files-found: error
           retention-days: 7
