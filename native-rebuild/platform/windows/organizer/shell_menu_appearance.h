@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/windows/organizer/menu_style.h"
 #include <windows.h>
 #include <memory>
 
@@ -10,7 +11,10 @@ namespace lume::platform::windows {
 // Extensions without readable text retain their own drawing.
 class ShellMenuAppearance final {
 public:
-    ShellMenuAppearance(HWND owner, POINT point);
+    // accentCommand is the menu item id of "End task" when the user opted into
+    // the red warning accent; 0 disables it. The host owns the command base.
+    ShellMenuAppearance(HWND owner, POINT point, MenuStyleOptions style = DefaultMenuStyle,
+                        UINT accentCommand = 0);
     ~ShellMenuAppearance();
     ShellMenuAppearance(const ShellMenuAppearance&) = delete;
     ShellMenuAppearance& operator=(const ShellMenuAppearance&) = delete;

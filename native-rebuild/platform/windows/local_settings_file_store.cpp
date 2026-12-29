@@ -187,6 +187,7 @@ std::string GetWeatherPreferencesPath() { return PreferencesPath(L"weather-prefe
 std::string GetOrganizerPreferencesPath() { return PreferencesPath(L"organizer-preferences.json"); }
 std::string GetRadialPreferencesPath() { return PreferencesPath(L"radial-preferences.json"); }
 std::string GetDockPreferencesPath() { return PreferencesPath(L"dock-preferences.json"); }
+std::string GetMenuStylePreferencesPath() { return PreferencesPath(L"menu-style-preferences.json"); }
 std::string GetDynamicIslandPreferencesPath() { return PreferencesPath(L"dynamic-island-preferences.json"); }
 std::string GetDesktopIconsPreferencesPath() { return PreferencesPath(L"desktop-icons-preferences.json"); }
 std::string GetTaskbarPreferencesPath() { return PreferencesPath(L"taskbar-state.json"); }

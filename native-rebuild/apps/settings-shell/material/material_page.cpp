@@ -1,12 +1,35 @@
 #include "apps/settings-shell/material/material_page.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
 
 namespace lume::remake {
 namespace {
 using labels::Text;
+using Theme = lume::platform::windows::MenuStyleTheme;
 constexpr Text Liquid{L"液态", L"液態", L"Liquid"};
 constexpr Text Frosted{L"磨砂", L"磨砂", L"Frosted"};
 constexpr Text ResetLiquid{L"恢复全部液态默认值", L"還原全部液態預設值", L"Reset all liquid settings"};
+constexpr Text MenuStyleGroup{L"右键菜单样式", L"右鍵選單樣式", L"Context menu style"};
+constexpr Text ThemeLabel{L"菜单样式", L"選單樣式", L"Menu style"};
+constexpr Text ContentLabel{L"菜单内容", L"選單內容", L"Menu content"};
+constexpr Text EndTaskAccent{L"「结束任务」用红色强调", L"「結束工作」用紅色強調", L"Highlight End task in red"};
+constexpr Text CornerLabel{L"圆角", L"圓角", L"Corner radius"};
+constexpr Text BlurLabel{L"模糊", L"模糊", L"Blur"};
+constexpr Text OpacityLabel{L"不透明", L"不透明", L"Opacity"};
+constexpr Text Themes[] = {
+    {L"深色液态玻璃（推荐）", L"深色液態玻璃（推薦）", L"Dark liquid glass (recommended)"},
+    {L"深色磨砂玻璃", L"深色磨砂玻璃", L"Dark frosted glass"},
+    {L"纯黑半透", L"純黑半透", L"Near-black translucent"},
+    {L"浅紫灰（当前官方）", L"淺紫灰（當前官方）", L"Lavender grey (official)"}};
+constexpr Text Contents[] = {
+    {L"运行时应用（精简 4 项）", L"執行中應用（精簡 4 項）", L"Running app (4 items)"},
+    {L"固定项（保留完整文件操作）", L"固定項（保留完整檔案操作）", L"Pinned item (full file verbs)"}};
+
+std::wstring PixelReadout(int value) { return std::to_wstring(value) + L"px"; }
+std::wstring PercentReadout(int value) { return std::to_wstring(value) + L"%"; }
 }
 
 void MaterialPage::Build() {
@@ -54,6 +77,7 @@ void MaterialPage::Build() {
         number({L"取色强度", L"取色強度", L"Color pickup"}, &S::frostTint, 0, 100, 0);
         number({L"模糊", L"模糊", L"Blur"}, &S::frostBlur, 0, 100, 0);
         number({L"亮度", L"亮度", L"Brightness"}, &S::frostBrightness, 0, 100, 0);
+        MenuStyleRows();
         return;
     }
 
@@ -90,6 +114,54 @@ void MaterialPage::Build() {
     number({L"阴影扩散", L"陰影擴散", L"Shadow spread"}, &S::shadowExpand, 2, 100, 2);
     number({L"阴影位置 X", L"陰影位置 X", L"Shadow offset X"}, &S::shadowX, -20, 20, 1);
     number({L"阴影位置 Y", L"陰影位置 Y", L"Shadow offset Y"}, &S::shadowY, -20, 20, 1);
+    MenuStyleRows();
+}
+
+// The menu style is stored in its own profile and read again on every right
+// click, so a commit here takes effect without restarting the Dock or the
+// isolated LumeIconHost process.
+void MaterialPage::MenuStyleRows() {
+    if (!menuStyle_.Available()) rows_.SetError(true);
+    const auto value = menuStyle_.Values();
+    rows_.Group(MenuStyleGroup, [this] { return menuStyle_.Save(lume::platform::windows::DefaultMenuStyle); });
+    std::vector<std::wstring> themes;
+    for (const auto& theme : Themes) themes.emplace_back(theme.For(language_));
+    rows_.Choice(ThemeLabel, std::move(themes), static_cast<int>(value.theme), [this](int index) {
+        auto next = menuStyle_.Values();
+        next.theme = static_cast<std::uint32_t>(std::clamp(index, 0,
+            static_cast<int>(Theme::Last)));
+        return menuStyle_.Save(next);
+    });
+    std::vector<std::wstring> contents;
+    for (const auto& content : Contents) contents.emplace_back(content.For(language_));
+    rows_.Choice(ContentLabel, std::move(contents), value.streamline ? 0 : 1, [this](int index) {
+        auto next = menuStyle_.Values();
+        next.streamline = index == 0 ? 1u : 0u;
+        return menuStyle_.Save(next);
+    });
+    rows_.Switch(EndTaskAccent, value.endTaskAccent != 0, [this](int on) {
+        auto next = menuStyle_.Values();
+        next.endTaskAccent = on ? 1u : 0u;
+        return menuStyle_.Save(next);
+    });
+    rows_.Slider(CornerLabel, labels::Empty, labels::Empty, 0, 28, 1,
+        static_cast<int>(value.corner), [this](int amount) {
+            auto next = menuStyle_.Values();
+            next.corner = static_cast<std::uint32_t>(amount);
+            return menuStyle_.Save(next);
+        }, PixelReadout);
+    rows_.Slider(BlurLabel, labels::Empty, labels::Empty, 0, 60, 1,
+        static_cast<int>(value.blur), [this](int amount) {
+            auto next = menuStyle_.Values();
+            next.blur = static_cast<std::uint32_t>(amount);
+            return menuStyle_.Save(next);
+        }, PixelReadout);
+    rows_.Slider(OpacityLabel, labels::Empty, labels::Empty, 30, 100, 1,
+        static_cast<int>(value.opacity), [this](int amount) {
+            auto next = menuStyle_.Values();
+            next.opacity = static_cast<std::uint32_t>(amount);
+            return menuStyle_.Save(next);
+        }, PercentReadout);
 }
 
 }  // namespace lume::remake

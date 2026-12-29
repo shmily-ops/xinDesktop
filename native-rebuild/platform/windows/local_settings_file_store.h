@@ -29,6 +29,7 @@ std::string GetWeatherPreferencesPath();
 std::string GetOrganizerPreferencesPath();
 std::string GetRadialPreferencesPath();
 std::string GetDockPreferencesPath();
+std::string GetMenuStylePreferencesPath();
 std::string GetDynamicIslandPreferencesPath();
 std::string GetDesktopIconsPreferencesPath();
 std::string GetTaskbarPreferencesPath();

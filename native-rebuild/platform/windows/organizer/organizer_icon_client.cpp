@@ -131,6 +131,13 @@ public:
             message_->dockMaterial=static_cast<std::uint32_t>(dock.material);
             message_->dockLanguage=dock.english?1u:dock.traditional?2u:0u;
             message_->dockRunningApp=dock.runningApp?1u:0u;
+            const auto style=SanitizeMenuStyle(dock.style);
+            message_->menuTheme=style.theme;
+            message_->menuCorner=style.corner;
+            message_->menuBlur=style.blur;
+            message_->menuOpacity=style.opacity;
+            message_->menuEndTaskAccent=style.endTaskAccent;
+            message_->menuStreamline=style.streamline;
             InterlockedExchange(&message_->dockPhase,DockPreparing);
         }
         ResetEvent(reply_.value);

@@ -4,7 +4,8 @@ include_guard(GLOBAL)
 add_library(lume-widget-platform STATIC
   platform/windows/display_monitors.cpp
   platform/windows/diagnostics/runtime_log.cpp
-  platform/windows/local_settings_file_store.cpp)
+  platform/windows/local_settings_file_store.cpp
+  platform/windows/organizer/menu_style_settings.cpp)
 target_include_directories(lume-widget-platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-widget-platform PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-widget-platform PRIVATE user32 advapi32 dbghelp)

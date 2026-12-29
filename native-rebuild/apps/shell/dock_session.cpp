@@ -15,6 +15,7 @@
 #include "platform/windows/dock/dock_window.h"
 #include "platform/windows/dock/launchpad_window.h"
 #include "platform/windows/local_settings_file_store.h"
+#include "platform/windows/organizer/menu_style_settings.h"
 #include "platform/windows/organizer/organizer_icon_client.h"
 #include "platform/windows/organizer/organizer_icons.h"
 #include "platform/windows/organizer/organizer_drop_target.h"
@@ -1767,17 +1768,22 @@ struct DockSession::Impl {
         DockShellMenuOptions menu;
         menu.english = dock_ui::English();
         menu.traditional = dock_ui::Language() == "zh-TW";
+        MenuStyleOptions style = DefaultMenuStyle;
+        // Read on demand: the settings page can change this between two clicks.
+        if (!ReadMenuStyle(GetMenuStylePreferencesPath(), style)) style = DefaultMenuStyle;
+        menu.style = style;
         const auto add = [&](A action) { menu.actions |= DockShellMenuBit(action); };
         if (item.kind == K::Collection) {
             add(A::Open); add(A::RenameCollection); add(A::DeleteCollection);
             return menu;
         }
-        // A running app behaves like a taskbar button: only pin state, close
-        // window and end task. File verbs on its executable are not useful
-        // while it is running, and can even be destructive.
+        // With the streamline option a running app behaves like a taskbar
+        // button: only pin state, close window and end task. File verbs on its
+        // executable are not useful while it is running, and can even be
+        // destructive. Turning it off restores the full file-verb menu.
         const bool activeApp = (item.kind == K::Running || (item.kind == K::Pinned && item.running)) &&
                                !item.path.empty() && !IsLumePath(item.path);
-        if (activeApp) {
+        if (activeApp && style.streamline) {
             menu.runningApp = true;
             if (item.kind == K::Pinned) add(A::Unpin);
             else add(A::Pin);

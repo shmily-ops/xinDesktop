@@ -22,6 +22,8 @@ using namespace lume::platform::windows::organizer_icon_ipc;
 using lume::platform::windows::AppendDockShellMenu;
 using lume::platform::windows::DockShellMenuAction;
 using lume::platform::windows::DockShellMenuOptions;
+using lume::platform::windows::MenuStyleOptions;
+using lume::platform::windows::SanitizeMenuStyle;
 using lume::platform::windows::ShellMenuAppearance;
 using lume::platform::windows::ShellMenuContent;
 using lume::platform::windows::ShellMenuContentOptions;
@@ -383,7 +385,9 @@ bool ShowShellContextMenu(HWND parent,POINT point,const std::vector<std::wstring
         WS_POPUP,-32000,-32000,1,1,nullptr,nullptr,cls.hInstance,nullptr);
     if(!menuOwner)return false;
     SetLayeredWindowAttributes(menuOwner,0,0,LWA_ALPHA);
-    auto appearance=std::make_unique<ShellMenuAppearance>(menuOwner,point);
+    const auto accentCommand=DockCommandBase+static_cast<UINT>(DockShellMenuAction::EndTask);
+    auto appearance=std::make_unique<ShellMenuAppearance>(menuOwner,point,
+        SanitizeMenuStyle(dock.style),accentCommand);
     ShellMenuOwner ownerState{context.value,appearance.get(),content.get()};
     SetWindowLongPtrW(menuOwner,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&ownerState));
     ShowWindow(menuOwner,SW_SHOWNOACTIVATE);
@@ -480,8 +484,11 @@ int ServeShellContextMenuRequests(HANDLE mapping,HANDLE request,HANDLE reply,HAN
             const bool valid=ReadShellContextRequest(*message,owner,point,paths);
             const bool dock=message->operation==Operation::DockContextMenu;
             message->dockSelected=0;
+            const MenuStyleOptions style=SanitizeMenuStyle(MenuStyleOptions{message->menuTheme,
+                message->menuCorner,message->menuBlur,message->menuOpacity,message->menuEndTaskAccent,
+                message->menuStreamline});
             const DockShellMenuOptions options{message->dockActions,static_cast<DockShellMenuAction>(message->dockMaterial),
-                                               message->dockLanguage==1,message->dockLanguage==2,message->dockRunningApp!=0};
+                                               message->dockLanguage==1,message->dockLanguage==2,message->dockRunningApp!=0,style};
             bool shown=false;
             if(valid&&(!dock||(paths.size()==1&&ValidDockShellMenuOptions(options))))
                 shown=ShowShellContextMenu(owner,point,paths,false,dock?options:DockShellMenuOptions{},

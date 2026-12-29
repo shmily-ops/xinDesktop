@@ -1005,6 +1005,7 @@ private:
         UpdateSearchMetrics();
 
         materialSettings_.Initialize(RemakeSettingsPreferencesPath(L"materials.json"));
+        menuStyleSettings_.Initialize(lume::platform::windows::GetMenuStylePreferencesPath());
         InitializeDesktopAppearance();
         InitializeDesktopIcons();
         InitializeWidgets();
@@ -2677,6 +2678,7 @@ private:
     MotionValue windowButtonHover_{0.f};
     float pageDirection_ = 1.f;
     lume::remake::MaterialSettings materialSettings_;
+    lume::platform::windows::MenuStyleSettings menuStyleSettings_;
     lume::remake::TaskbarController taskbar_;
     lume::remake::TaskbarPage taskbarPage_{taskbar_};
     lume::remake::DockController dock_;
@@ -2702,7 +2704,7 @@ private:
         }};
     lume::platform::windows::desktop_level::Watcher desktopLevelWatcher_;
     bool desktopLevelWatcherStarted_ = false;
-    lume::remake::MaterialPage materialPage_{materialSettings_};
+    lume::remake::MaterialPage materialPage_{materialSettings_, menuStyleSettings_};
     lume::remake::UserStoragePage userStoragePage_{
         [](bool wallpaper) {
             return lume::remake::UserStoragePage::Folder{userStorage.Directory(wallpaper),

@@ -10,13 +10,7 @@
 
 namespace lume::platform::windows {
 namespace {
-// Dark liquid-glass palette matching the Dock and Dynamic Island. Frosted()
-// blends the captured backdrop toward Background; Hover is the composite of
-// a 14% white wash over that dark glass.
-constexpr COLORREF Background = RGB(26, 28, 36);
-constexpr COLORREF Foreground = RGB(242, 242, 247);
-constexpr COLORREF Disabled = RGB(160, 160, 178);
-constexpr COLORREF Hover = RGB(62, 64, 76);
+constexpr COLORREF WarningRed = RGB(255, 105, 97);
 
 bool HighContrast() {
     HIGHCONTRASTW contrast{sizeof(contrast)};
@@ -90,13 +84,18 @@ struct ShellMenuAppearance::State {
     HFONT font = nullptr, boldFont = nullptr;
     HBRUSH background = nullptr;
     HHOOK hook = nullptr;
+    MenuStyleOptions style = DefaultMenuStyle;
+    MenuStylePalette palette = MenuStylePaletteFor(DefaultMenuStyle);
+    UINT accentCommand = 0;
     std::list<Item> items;
     std::vector<Menu> menus;
     std::vector<HWND> windows;
     static thread_local State* active;
 
     int Px(int value) const { return MulDiv(value, static_cast<int>(dpi), 96); }
-    State(HWND window, POINT point) : owner(window), dpi(PointDpi(window, point)) {
+    State(HWND window, POINT point, MenuStyleOptions requested, UINT accent)
+        : owner(window), dpi(PointDpi(window, point)), style(SanitizeMenuStyle(requested)),
+          palette(MenuStylePaletteFor(style)), accentCommand(accent) {
         if (HighContrast()) return;
         DWORD transparent = 1, bytes = sizeof(transparent);
         if (RegGetValueW(HKEY_CURRENT_USER,
@@ -116,7 +115,7 @@ struct ShellMenuAppearance::State {
         font = CreateFontIndirectW(&descriptor);
         descriptor.lfWeight = FW_SEMIBOLD;
         boldFont = CreateFontIndirectW(&descriptor);
-        background = CreateSolidBrush(Background);
+        background = CreateSolidBrush(palette.background);
         enabled = font && boldFont && background && !active;
         if (enabled) {
             active = this;
@@ -147,13 +146,14 @@ struct ShellMenuAppearance::State {
         // DWM attributes are optional. Windows 10 uses the rounded region,
         // and unsupported compositor attributes leave menu behavior intact.
         const DWORD corner = 2;
-        const COLORREF border = RGB(64, 66, 78);
+        const COLORREF border = palette.border;
         DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(33), &corner, sizeof(corner));
         DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(34), &border, sizeof(border));
         RECT bounds{};
         if (GetWindowRect(window, &bounds)) {
             const auto region = CreateRoundRectRgn(0, 0, bounds.right - bounds.left + 1,
-                bounds.bottom - bounds.top + 1, Px(14), Px(14));
+                bounds.bottom - bounds.top + 1, Px(static_cast<int>(style.corner)),
+                Px(static_cast<int>(style.corner)));
             if (region && !SetWindowRgn(window, region, FALSE)) DeleteObject(region);
         }
     }
@@ -187,9 +187,9 @@ struct ShellMenuAppearance::State {
         std::vector<DWORD> blurred(static_cast<std::size_t>(smallWidth) * smallHeight);
         auto* pixels = static_cast<DWORD*>(data);
         if (copied) {
-            const auto pass = [](const DWORD* source, DWORD* target, int lines, int count, int stride, int step) {
-                constexpr int radius = 4;
-                constexpr int taps = 2 * radius + 1;
+            const int radius = static_cast<int>(MenuStyleBlurRadius(style));
+            const int taps = 2 * radius + 1;
+            const auto pass = [radius, taps](const DWORD* source, DWORD* target, int lines, int count, int stride, int step) {
                 for (int line = 0; line < lines; ++line) {
                     int red = 0, green = 0, blue = 0;
                     const auto add = [&](int index, int weight) {
@@ -207,17 +207,21 @@ struct ShellMenuAppearance::State {
                     }
                 }
             };
-            for (int iteration = 0; iteration < 2; ++iteration) {
+            for (int iteration = 0; iteration < (style.blur ? 2 : 0); ++iteration) {
                 pass(pixels, blurred.data(), smallHeight, smallWidth, smallWidth, 1);
                 pass(blurred.data(), pixels, smallWidth, smallHeight, 1, smallWidth);
             }
+            const unsigned tintRed = GetRValue(palette.background);
+            const unsigned tintGreen = GetGValue(palette.background);
+            const unsigned tintBlue = GetBValue(palette.background);
+            const unsigned base = style.opacity > 5u ? style.opacity - 5u : 0u;
             for (int y = 0; y < smallHeight; ++y) for (int x = 0; x < smallWidth; ++x) {
                 const auto pixel = pixels[static_cast<std::size_t>(y) * smallWidth + x];
                 const unsigned sheen = 5u * static_cast<unsigned>(smallHeight - y) / smallHeight;
-                const unsigned opacity = 68u + sheen;
-                const unsigned red = (((pixel >> 16) & 255) * (100 - opacity) + 26 * opacity) / 100;
-                const unsigned green = (((pixel >> 8) & 255) * (100 - opacity) + 28 * opacity) / 100;
-                const unsigned blue = ((pixel & 255) * (100 - opacity) + 36 * opacity) / 100;
+                const unsigned opacity = std::min(100u, base + sheen);
+                const unsigned red = (((pixel >> 16) & 255) * (100 - opacity) + tintRed * opacity) / 100;
+                const unsigned green = (((pixel >> 8) & 255) * (100 - opacity) + tintGreen * opacity) / 100;
+                const unsigned blue = ((pixel & 255) * (100 - opacity) + tintBlue * opacity) / 100;
                 pixels[static_cast<std::size_t>(y) * smallWidth + x] = (red << 16) | (green << 8) | blue;
             }
         }
@@ -383,7 +387,7 @@ struct ShellMenuAppearance::State {
             bounds.right -= Px(12);
             bounds.top = (bounds.top + bounds.bottom) / 2;
             bounds.bottom = bounds.top + std::max(1, Px(1));
-            Fill(dc, bounds, RGB(72, 74, 88));
+            Fill(dc, bounds, palette.separator);
             RestoreDC(dc, saved);
             return true;
         }
@@ -391,15 +395,18 @@ struct ShellMenuAppearance::State {
         if ((draw.itemState & ODS_SELECTED) && !disabled) {
             auto bounds = draw.rcItem;
             InflateRect(&bounds, -Px(4), -Px(1));
-            const auto brush = CreateSolidBrush(Hover);
+            const auto brush = CreateSolidBrush(palette.hover);
             const auto previousBrush = SelectObject(dc, brush);
             const auto previousPen = SelectObject(dc, GetStockObject(NULL_PEN));
-            RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, Px(7), Px(7));
+            const int round = Px(std::max(1, static_cast<int>(style.corner) / 2));
+            RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, round, round);
             SelectObject(dc, previousPen);
             SelectObject(dc, previousBrush);
             DeleteObject(brush);
         }
-        const auto color = disabled ? Disabled : Foreground;
+        const bool accent = style.endTaskAccent != 0 && accentCommand != 0 &&
+                            item->original.wID == accentCommand;
+        const auto color = disabled ? palette.disabled : accent ? WarningRed : palette.foreground;
         SetTextColor(dc, color);
         SetBkMode(dc, TRANSPARENT);
         SelectObject(dc, (draw.itemState & ODS_DEFAULT) ? boldFont : font);
@@ -512,7 +519,8 @@ struct ShellMenuAppearance::State {
 };
 thread_local ShellMenuAppearance::State* ShellMenuAppearance::State::active = nullptr;
 
-ShellMenuAppearance::ShellMenuAppearance(HWND owner, POINT point) : state_(std::make_unique<State>(owner, point)) {}
+ShellMenuAppearance::ShellMenuAppearance(HWND owner, POINT point, MenuStyleOptions style, UINT accentCommand)
+    : state_(std::make_unique<State>(owner, point, style, accentCommand)) {}
 ShellMenuAppearance::~ShellMenuAppearance() = default;
 void ShellMenuAppearance::BeforeInitialize(HMENU popup) { state_->RestoreItems(popup); }
 void ShellMenuAppearance::AfterInitialize(HMENU popup) { state_->AfterInitialize(popup); }

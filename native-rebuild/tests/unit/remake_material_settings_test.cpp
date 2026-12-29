@@ -266,7 +266,10 @@ void LiquidPageScenario(const fs::path& root) {
         saved.tintAlpha = .34f;
         saved.blurEdge = 0;
         Check(settings.Save(saved), "prepare legacy tint values behind the simplified page");
-        MaterialPage page(settings);
+        lume::platform::windows::MenuStyleSettings menuStyle;
+        Check(menuStyle.Initialize((root / "menu-style.json").u8string()),
+              "initialize an isolated context-menu style profile");
+        MaterialPage page(settings, menuStyle);
         page.Refresh(language);
         PageBounds bounds{252, 720, 620, 0};
         const std::size_t groupRows[] = {2, 5, 6, 3, 6, 4};

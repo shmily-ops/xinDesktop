@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/windows/organizer/menu_style.h"
 #include <windows.h>
 #include <cstdint>
 
@@ -18,6 +19,8 @@ struct DockShellMenuOptions {
     // A running application gets a taskbar-style flat menu (pin state, close
     // window, end task) instead of file verbs for its executable on disk.
     bool runningApp=false;
+    // Appearance is decided by the settings page and forwarded to the host.
+    MenuStyleOptions style = DefaultMenuStyle;
 };
 
 inline constexpr UINT DockShellMenuResultMessage=WM_APP+0x6c4;
