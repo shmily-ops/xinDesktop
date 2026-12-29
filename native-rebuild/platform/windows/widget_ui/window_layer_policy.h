@@ -117,6 +117,23 @@ inline thread_local bool balancedIdle=false;
 inline thread_local bool balancedPolicyIdle=false;
 inline thread_local std::function<bool(const Context&)> balancedPolicy;
 inline thread_local bool fullscreenProtection=true;
+// An exclusive/fullscreen game usually draws a hardware cursor. A system
+// cursor replaced at runtime with SetSystemCursor (for example by an earlier
+// pointer-theme session) has no valid bitmap on that path, so the pointer
+// disappears in-game while still looking fine on the composited desktop.
+// Reload the user's own cursor scheme exactly at the transition into a game.
+inline thread_local bool cursorSchemeReloadedForGame=false;
+inline void ReloadCursorSchemeForGame(const Context& next) {
+    const bool gaming = next.exclusive || next.allDisplays || !next.fullscreen.empty();
+    if (gaming == cursorSchemeReloadedForGame) return;
+    cursorSchemeReloadedForGame = gaming;
+    if (!gaming) return;
+    // SPI_SETCURSORS reloads HKCU\Control Panel\Cursors and clears runtime
+    // SetSystemCursor overrides. It neither changes the saved scheme nor the
+    // per-thread ShowCursor counter the game uses for its own pointer.
+    SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0);
+    OutputDebugStringW(L"Lume window layer: reloaded cursor scheme for fullscreen game\n");
+}
 inline bool ProtectedOnDisplays(const RECT& bounds, const Context& state, bool hideFullscreen = true) {
     return state.allDisplays || ((hideFullscreen || state.exclusive) &&
         std::any_of(state.fullscreen.begin(), state.fullscreen.end(),
@@ -298,6 +315,7 @@ inline void Refresh() {
     auto next=ReadContext();
     balancedPolicyIdle=balancedPolicy && balancedPolicy(next);
     balancedIdle=fullscreenProtection && balancedPolicyIdle;
+    ReloadCursorSchemeForGame(next);
     Update(next);
 }
 inline void WantVisible(HWND window) {
@@ -314,7 +332,8 @@ inline void Start(bool protectFullscreen = true) {
 inline void Stop() {
     enabled = false;
     fullscreenProtection = true;
-    balancedPolicy={}; balancedIdle=false; balancedPolicyIdle=false; Update({}); observer = {}; desktopForeground = {};
+    balancedPolicy={}; balancedIdle=false; balancedPolicyIdle=false; cursorSchemeReloadedForGame=false;
+    Update({}); observer = {}; desktopForeground = {};
 }
 inline LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
     if (message == RestackMessage()) RestoreDesktop(window);
