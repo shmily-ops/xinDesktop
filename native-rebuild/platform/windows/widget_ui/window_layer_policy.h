@@ -81,7 +81,16 @@ inline Context Capture() {
     QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
     if (FAILED(SHQueryUserNotificationState(&state))) state = QUNS_ACCEPTS_NOTIFICATIONS;
     DWORD pid = 0; GetWindowThreadProcessId(foreground, &pid);
-    const bool application = foreground && IsWindowVisible(foreground) && !IsIconic(foreground) &&
+    // A context menu is a transient modal window, never a foreground
+    // application covering a monitor. Explorer's native #32768 menu and
+    // Lume's own menu popup used to be scored as foreign foreground here;
+    // any fullscreen/exclusive state or stale foreground bounds on that
+    // event could then suppress the Dock and other desktop surfaces while
+    // the user was only right-clicking them.
+    const bool transientMenu = foreground && IsWindowVisible(foreground) &&
+        (lume::window_ids::IsClass(foreground, L"#32768") ||
+         lume::window_ids::IsClass(foreground, lume::window_ids::WidgetMenuClass));
+    const bool application = !transientMenu && foreground && IsWindowVisible(foreground) && !IsIconic(foreground) &&
         pid && pid != GetCurrentProcessId() && !ShellDesktop(foreground);
     result.foreignForeground = application;
     if (application) {
@@ -105,9 +114,10 @@ inline Context Capture() {
             }, reinterpret_cast<LPARAM>(&scan));
         }
     }
-    bool shellForeground = ShellDesktop(foreground) || ShellDesktop(GetAncestor(foreground, GA_ROOT));
+    bool shellForeground = !transientMenu &&
+        (ShellDesktop(foreground) || ShellDesktop(GetAncestor(foreground, GA_ROOT)));
     // Avoid opening the foreground process on ordinary windowed-app refreshes.
-    if (!shellForeground && (!result.fullscreen.empty() || ExclusiveNotificationState(state)))
+    if (!shellForeground && !transientMenu && (!result.fullscreen.empty() || ExclusiveNotificationState(state)))
         shellForeground = ShellSurface(foreground);
     ApplyForegroundProtection(result, shellForeground, state);
     return result;

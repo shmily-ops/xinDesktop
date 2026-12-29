@@ -38,8 +38,11 @@ public:
             active_ = true;
             // A queued frame may belong to the previous target window. Start a
             // new generation and clear the latch so a destroyed target can
-            // never leave the next target waiting forever.
+            // never leave the next target waiting forever. Clear the previous
+            // vblank too: the first frame must be anchored to this run's
+            // refresh, not to a timestamp from an earlier animation.
             pending_ = false;
+            lastVBlank_ = 0;
             ++generation_;
         }
         if (!thread_.joinable()) thread_ = std::thread([this] { Run(); });

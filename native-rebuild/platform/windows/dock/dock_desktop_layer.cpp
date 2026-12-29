@@ -184,8 +184,14 @@ void CALLBACK DockDesktopLayer::Event(HWINEVENTHOOK hook, DWORD event, HWND wind
 void DockDesktopLayer::Place() {
     if (!icons_ || !bar_) return;
     if (summoned_ && !summonFullscreenBypass_ && FullscreenProtected(bar_)) summoned_ = false;
+    const bool fullscreenBlocking = FullscreenProtected(bar_);
     RECT barArea{};
-    if (GetWindowRect(bar_, &barArea)) {
+    // Only an actually visible, unsuppressed Dock owns the menu band. A stray
+    // menu event while the Dock is hidden for fullscreen protection or Win+D
+    // must never resurrect it over a game or over the shown desktop.
+    if (!fullscreenBlocking && IsWindowVisible(bar_) && IsWindowVisible(icons_) &&
+        !window_layer::Suppressed(bar_) && !window_layer::Suppressed(icons_) &&
+        GetWindowRect(bar_, &barArea)) {
         if (const HWND menu = OverlappingMenu(barArea)) {
             // Windows owns the menu window; do not compete with it for the
             // top of the band. Drop the whole Dock pair (and its worker-owned
@@ -232,7 +238,7 @@ void DockDesktopLayer::Place() {
     // application ceiling and visibility are restored as the same pair below.
     if (desktop_level::DesktopForeground() && !window_layer::Suppressed(icons_) && IsIconic(bar_))
         ShowWindow(bar_, SW_SHOWNOACTIVATE);
-    if (const bool covered = FullscreenProtected(bar_); covered != covered_) {
+    if (const bool covered = fullscreenBlocking; covered != covered_) {
         EndLowering();
         covered_ = covered;
         // Recheck while protected so a missed foreground event cannot leave it hidden.

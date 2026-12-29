@@ -659,8 +659,10 @@ struct IslandWindow::Impl {
         if (suppressed || !Animations()) { Settle(); return; }
         // Step once per composed display frame (DwmFlush) with a precise clock;
         // a 15 ms timer drifts against the 15.6 ms tick and visibly judders.
+        // Let the vblank callback draw the first and every subsequent frame:
+        // drawing synchronously here used to anchor the trajectory to a stale
+        // or unaligned vblank and could update the same refresh twice.
         if (!animating) { animating = true; lastSeconds = Seconds(); clock.Start(hwnd, FrameMessage); }
-        Frame();
     }
     void Settle() {
         if (!hwnd) return;
@@ -713,7 +715,7 @@ struct IslandWindow::Impl {
         refreshPeriod = 0;
         refreshRetryAt = 0;
     }
-    LONGLONG NextDisplayQpc() {
+    LONGLONG NextDisplayQpc(LONGLONG* outPeriod = nullptr) {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
         const HMONITOR current = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
@@ -737,6 +739,7 @@ struct IslandWindow::Impl {
             refreshRetryAt = read ? 0 : GetTickCount64() + 1000;
         }
         const LONGLONG period = refreshPeriod;
+        if (outPeriod) *outPeriod = period;
         const LONGLONG vblank = clock.LastVBlank();
         if (!vblank || now.QuadPart - vblank > 4 * period) return now.QuadPart + period;
         return vblank + std::max<LONGLONG>(1, (now.QuadPart - vblank + period - 1) / period) * period;
@@ -784,15 +787,22 @@ struct IslandWindow::Impl {
         }
     }
     void Frame() {
-        const LONGLONG shownAt = NextDisplayQpc();
+        LONGLONG period = 0;
+        const LONGLONG shownAt = NextDisplayQpc(&period);
         auto s = Springs();
         // Something snapped a spring since the last sample: start again from it.
         bool untouched = !trajectory.empty();
         for (int i = 0; i < 6 && untouched; ++i) untouched = s[i]->x == sampled.x[i] && s[i]->v == sampled.v[i];
-        if (untouched) SampleTrajectory(shownAt);
         bool retarget = !untouched || trajectorySpeed!=display.animationSpeed || trajectoryBounce!=display.bounce;
         for (int i = 0; i < 6; ++i) retarget |= s[i]->target != trajectoryTargets[i];
-        if (retarget) BuildTrajectory(shownAt);
+        // The spring state we integrate from belongs to the previous refresh
+        // (shownAt - period). Anchor a new trajectory there, before sampling
+        // this frame, so the frame we are about to present is already one
+        // refresh into the motion instead of spending its first visible frame
+        // on the unchanged t=0 state; the glass timeline starts on the same
+        // tick and stays in lockstep.
+        if (retarget) BuildTrajectory(shownAt - period);
+        SampleTrajectory(shownAt);
         const bool done = TrajectoryIndex(shownAt) >= static_cast<double>(trajectory.size() - 1);
         if (done) {
             StopClock();
