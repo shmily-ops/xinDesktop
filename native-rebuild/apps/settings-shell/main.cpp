@@ -1023,9 +1023,12 @@ private:
         desktopWidgets_.SetIslandWeatherActive(island_.NeedsWeather());
         if (island_.NeedsWeather()) island_.SetWeather(desktopWidgets_.IslandWeather(),desktopWidgets_.IslandWeatherObservedAt());
         const auto wallpaperRoot = userStorage.Directory(true).u8string();
+        // No legacy profile is a normal fresh/portable install, not an unreadable
+        // one. Marking settingsUnavailable here makes Find() return nullopt, which
+        // the wallpaper actor reports as WALLPAPER_LEGACY_STORAGE_UNAVAILABLE.
         const lume::remake::LegacyWallpaperPaths legacyWallpapers{
             std::filesystem::u8path(legacyRoots.settings), ExecutableDirectory(),
-            std::filesystem::u8path(legacyRoots.localData), legacyRoots.settings.empty(),
+            std::filesystem::u8path(legacyRoots.localData), false,
             privateSettings / L"Wallpapers" / L"frames", std::filesystem::u8path(legacyRoots.previousProgram)};
         if (!wallpaperRoot.empty()) wallpaperPage_.SetCacheDirectory(wallpaperRoot + "/covers");
         wallpaper_.Initialize(instance_, hwnd_, wallpaperRoot,
@@ -1108,7 +1111,9 @@ private:
         };
         options.directory = RemakeSettingsPreferencesPath(L"Widgets");
         options.legacyDirectory = legacyRoots.settings;
-        options.legacyUnavailable = legacyRoots.settings.empty();
+        // Same as the wallpaper paths above: an absent legacy profile means
+        // "nothing to import", not "the old location could not be checked".
+        options.legacyUnavailable = false;
         options.materials = &materialSettings_;
         options.locationHint = Tr(labels::LocationHint);
         options.openLocation = [window = hwnd_] { PostMessageW(window, OpenLocationMessage, 0, 0); };

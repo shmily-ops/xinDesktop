@@ -108,6 +108,14 @@ void LegacyWallpaperChoice(const fs::path& area) {
     const auto preferred = [&] { return Paths::Preferred(paths.settings); };
     Expect(preferred() == fs::path{} && !fs::exists(paths.settings),
         "no previous profile means automatic storage without creating a profile");
+    // A fresh/portable install has no legacy settings root. It must read as
+    // "no previous library", not as an unreadable old location (nullopt), which
+    // would surface WALLPAPER_LEGACY_STORAGE_UNAVAILABLE on every launch.
+    auto fresh = paths;
+    fresh.settings.clear();
+    Expect(fresh.Find(current) == std::string{}, "an absent legacy profile is an empty library, not an error");
+    fresh.settingsUnavailable = true;
+    Expect(!fresh.Find(current), "only an unreadable legacy profile blocks discovery");
     fs::create_directories(paths.settings);
     fs::create_directory(custom);
     lume::application_settings::Preferences settings;
