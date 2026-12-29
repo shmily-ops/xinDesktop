@@ -646,10 +646,13 @@ struct IslandWindow::Impl {
         if (!hwnd) return;
         Targets();
         if (presence.target > 0 && !visible) {
-            // Appear as a small droplet that springs open, like the iOS island.
-            width.Snap(width.target * .5f);
-            height.Snap(height.target * .72f);
-            presence.Snap(0);
+            // Appear as a small, already visible droplet that springs open,
+            // like the iOS island. Starting at half width and zero alpha made
+            // the early frames invisible, so the island looked like it popped
+            // straight to its final size instead of unfolding frame by frame.
+            width.Snap(width.target * .25f);
+            height.Snap(height.target * .5f);
+            presence.Snap(.45f);
             Targets();  // Snap() also moved the targets.
             Show(true);
         }
