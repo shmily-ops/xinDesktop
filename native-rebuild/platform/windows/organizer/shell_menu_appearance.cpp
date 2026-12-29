@@ -10,10 +10,13 @@
 
 namespace lume::platform::windows {
 namespace {
-constexpr COLORREF Background = RGB(235, 232, 244);
-constexpr COLORREF Foreground = RGB(35, 30, 43);
-constexpr COLORREF Disabled = RGB(139, 132, 149);
-constexpr COLORREF Hover = RGB(220, 214, 233);
+// Dark liquid-glass palette matching the Dock and Dynamic Island. Frosted()
+// blends the captured backdrop toward Background; Hover is the composite of
+// a 14% white wash over that dark glass.
+constexpr COLORREF Background = RGB(26, 28, 36);
+constexpr COLORREF Foreground = RGB(242, 242, 247);
+constexpr COLORREF Disabled = RGB(160, 160, 178);
+constexpr COLORREF Hover = RGB(62, 64, 76);
 
 bool HighContrast() {
     HIGHCONTRASTW contrast{sizeof(contrast)};
@@ -144,13 +147,13 @@ struct ShellMenuAppearance::State {
         // DWM attributes are optional. Windows 10 uses the rounded region,
         // and unsupported compositor attributes leave menu behavior intact.
         const DWORD corner = 2;
-        const COLORREF border = RGB(221, 214, 233);
+        const COLORREF border = RGB(64, 66, 78);
         DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(33), &corner, sizeof(corner));
         DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(34), &border, sizeof(border));
         RECT bounds{};
         if (GetWindowRect(window, &bounds)) {
             const auto region = CreateRoundRectRgn(0, 0, bounds.right - bounds.left + 1,
-                bounds.bottom - bounds.top + 1, Px(20), Px(20));
+                bounds.bottom - bounds.top + 1, Px(14), Px(14));
             if (region && !SetWindowRgn(window, region, FALSE)) DeleteObject(region);
         }
     }
@@ -210,11 +213,11 @@ struct ShellMenuAppearance::State {
             }
             for (int y = 0; y < smallHeight; ++y) for (int x = 0; x < smallWidth; ++x) {
                 const auto pixel = pixels[static_cast<std::size_t>(y) * smallWidth + x];
-                const unsigned sheen = 6u * static_cast<unsigned>(smallHeight - y) / smallHeight;
-                const unsigned opacity = 73u + sheen;
-                const unsigned red = (((pixel >> 16) & 255) * (100 - opacity) + 248 * opacity) / 100;
-                const unsigned green = (((pixel >> 8) & 255) * (100 - opacity) + 246 * opacity) / 100;
-                const unsigned blue = ((pixel & 255) * (100 - opacity) + 255 * opacity) / 100;
+                const unsigned sheen = 5u * static_cast<unsigned>(smallHeight - y) / smallHeight;
+                const unsigned opacity = 68u + sheen;
+                const unsigned red = (((pixel >> 16) & 255) * (100 - opacity) + 26 * opacity) / 100;
+                const unsigned green = (((pixel >> 8) & 255) * (100 - opacity) + 28 * opacity) / 100;
+                const unsigned blue = ((pixel & 255) * (100 - opacity) + 36 * opacity) / 100;
                 pixels[static_cast<std::size_t>(y) * smallWidth + x] = (red << 16) | (green << 8) | blue;
             }
         }
@@ -364,7 +367,7 @@ struct ShellMenuAppearance::State {
         ReleaseDC(owner, dc);
         measure.itemWidth = static_cast<UINT>(std::min(maximumWidth,
             std::max(Px(190), static_cast<int>(text.right - text.left) + Px(61))));
-        measure.itemHeight = static_cast<UINT>(Px(24));
+        measure.itemHeight = static_cast<UINT>(Px(28));
         return true;
     }
     bool Draw(DRAWITEMSTRUCT& draw) {
@@ -380,7 +383,7 @@ struct ShellMenuAppearance::State {
             bounds.right -= Px(12);
             bounds.top = (bounds.top + bounds.bottom) / 2;
             bounds.bottom = bounds.top + std::max(1, Px(1));
-            Fill(dc, bounds, RGB(207, 200, 219));
+            Fill(dc, bounds, RGB(72, 74, 88));
             RestoreDC(dc, saved);
             return true;
         }

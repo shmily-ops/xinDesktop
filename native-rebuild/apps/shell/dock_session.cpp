@@ -1772,6 +1772,19 @@ struct DockSession::Impl {
             add(A::Open); add(A::RenameCollection); add(A::DeleteCollection);
             return menu;
         }
+        // A running app behaves like a taskbar button: only pin state, close
+        // window and end task. File verbs on its executable are not useful
+        // while it is running, and can even be destructive.
+        const bool activeApp = (item.kind == K::Running || (item.kind == K::Pinned && item.running)) &&
+                               !item.path.empty() && !IsLumePath(item.path);
+        if (activeApp) {
+            menu.runningApp = true;
+            if (item.kind == K::Pinned) add(A::Unpin);
+            else add(A::Pin);
+            add(A::CloseWindow);
+            add(A::EndTask);
+            return menu;
+        }
         menu.actions = DockShellMenuMaterialBits;
         menu.material = prefs.transparent ? A::NoneMaterial : prefs.acrylic ? A::Acrylic :
                         prefs.frosted ? A::Frosted : A::Liquid;
@@ -1782,12 +1795,7 @@ struct DockSession::Impl {
         if (!renamePath.empty() && organizer::NormalizeLocalPath(OrganizerUtf8(renamePath)) &&
             GetFileAttributesW(renamePath.c_str()) != INVALID_FILE_ATTRIBUTES)
             add(A::RenameItem);
-        const bool pinned = item.kind == K::Pinned || item.kind == K::Lume;
-        if (pinned) add(A::Unpin);
-        else if (item.kind == K::Running && !item.path.empty()) {
-            add(A::Pin);
-            if (!IsLumePath(item.path)) { add(A::CloseWindow); add(A::EndTask); }
-        }
+        if (item.kind == K::Pinned || item.kind == K::Lume) add(A::Unpin);
         return menu;
     }
     bool UseMenuOwner(HWND owner) {
@@ -1986,13 +1994,14 @@ struct DockSession::Impl {
             }
             break;
         case CloseWindow:
-            if (item && item->kind == dock::Kind::Running && !IsLumePath(item->path))
-                dock_sources::CloseProgram(item->path, item->appId);
-            SetTimer(helper, SettleTimer, 600, nullptr);
-            break;
         case EndTaskCommand:
-            if (item && item->kind == dock::Kind::Running && !IsLumePath(item->path))
-                dock_sources::EndTask(item->path, item->appId);
+            if (item && (item->kind == dock::Kind::Running ||
+                         (item->kind == dock::Kind::Pinned && item->running)) &&
+                !IsLumePath(item->path)) {
+                const auto program = item->runningProgram.empty() ? item->path : item->runningProgram;
+                if (command == CloseWindow) dock_sources::CloseProgram(program, item->appId);
+                else dock_sources::EndTask(program, item->appId);
+            }
             SetTimer(helper, SettleTimer, 600, nullptr);
             break;
         case Liquid: next.acrylic = false; next.frosted = false; next.transparent = false; Update(next); break;

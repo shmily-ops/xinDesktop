@@ -15,6 +15,9 @@ struct DockShellMenuOptions {
     DockShellMenuAction material=DockShellMenuAction::None;
     bool english=false;
     bool traditional=false;
+    // A running application gets a taskbar-style flat menu (pin state, close
+    // window, end task) instead of file verbs for its executable on disk.
+    bool runningApp=false;
 };
 
 inline constexpr UINT DockShellMenuResultMessage=WM_APP+0x6c4;
@@ -45,6 +48,13 @@ inline bool AppendDockShellMenu(HMENU root,DockShellMenuOptions options,UINT com
             AppendMenuW(popup,MF_STRING|(action==options.material?MF_CHECKED:0),
                         commandBase+static_cast<UINT>(action),text(zh,traditional,en));
     };
+    if(options.runningApp){
+        // Taskbar-style flat menu for a running app: no file verbs on its exe.
+        return add(root,A::Pin,L"固定到 Dock",L"固定至 Dock",L"Pin to Dock")&&
+            add(root,A::Unpin,L"从 Dock 移除",L"從 Dock 移除",L"Remove from Dock")&&
+            add(root,A::CloseWindow,L"关闭窗口",L"關閉視窗",L"Close window")&&
+            add(root,A::EndTask,L"结束任务",L"結束工作",L"End task");
+    }
     bool ok=add(menu,A::Open,L"打开",L"開啟",L"Open")&&
         add(menu,A::Reveal,L"打开文件所在位置",L"開啟檔案所在位置",L"Open file location")&&
         add(menu,A::Pin,L"固定到 Dock",L"固定至 Dock",L"Pin to Dock")&&
