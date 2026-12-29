@@ -74,18 +74,28 @@ jobs:
       - name: Install Inno Setup 6 and innounp
         shell: pwsh
         run: |
-          choco install innosetup innounp -y --no-progress
-          if ($LASTEXITCODE -ne 0) { throw "choco install failed ($LASTEXITCODE)." }
+          if (!(Test-Path -LiteralPath "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup install failed ($LASTEXITCODE)." }
+          }
+          # BUILDING.md verifies innounp 2.67.9 against the pinned 1.2.0 installer.
+          winget install --id JurgenRathlev.innounp --exact --version 2.67.9 --force `
+            --accept-source-agreements --accept-package-agreements --disable-interactivity
+          if ($LASTEXITCODE -ne 0) {
+            choco install innounp -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "innounp install failed ($LASTEXITCODE)." }
+          }
           $iscc = @(
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
             "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
           ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           $innounp = @(
-            'C:\ProgramData\chocolatey\bin\innounp.exe',
             "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\JurgenRathlev.innounp_Microsoft.Winget.Source_8wekyb3d8bbwe\innounp.exe",
+            'C:\ProgramData\chocolatey\bin\innounp.exe',
             (Get-Command innounp.exe -CommandType Application -ErrorAction SilentlyContinue).Source
           ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
           if (!$iscc -or !$innounp) { throw "Missing packaging tools: ISCC=$iscc, innounp=$innounp" }
+          Write-Host "innounp version: $((Get-Item -LiteralPath $innounp).VersionInfo.ProductVersion)"
           "LUME_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "LUME_INNOUNP=$innounp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Download official Lume 1.2.0 installer
@@ -102,6 +112,7 @@ jobs:
       - name: Build full installer from official runtimes
         shell: pwsh
         run: |
+          $VerbosePreference = 'Continue'
           .\Prepare-Runtime.ps1 -Installer $env:LUME_OFFICIAL_INSTALLER -InnoUnp $env:LUME_INNOUNP
           .\Prepare-Taskbar.ps1 -Installer $env:LUME_OFFICIAL_INSTALLER
           .\native-rebuild\tests\scripts\package-remake.ps1 | Select-Object installer,bytes,sha256,payloadFiles,signature,notificationIdentity | Format-List
