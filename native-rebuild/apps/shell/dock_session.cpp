@@ -1812,18 +1812,23 @@ struct DockSession::Impl {
             add(A::Open); add(A::RenameCollection); add(A::DeleteCollection);
             return menu;
         }
-        // With the streamline option a running app behaves like a taskbar
-        // button: only pin state, close window and end task. File verbs on its
-        // executable are not useful while it is running, and can even be
-        // destructive. Turning it off restores the full file-verb menu.
-        const bool activeApp = (item.kind == K::Running || (item.kind == K::Pinned && item.running)) &&
-                               !item.path.empty() && !IsLumePath(item.path);
-        if (activeApp && style.streamline) {
+        // Every application icon uses the same menu in pinned and running
+        // states: open/switch, pin state, file location, and close/end task
+        // while it has windows. File verbs on the executable on disk are not
+        // useful here and can be destructive. Turning streamline off restores
+        // the full file-verb menu.
+        const bool appItem = (item.kind == K::Pinned || item.kind == K::Running) &&
+                             !item.path.empty() && !IsLumePath(item.path);
+        if (appItem && style.streamline) {
             menu.runningApp = true;
+            add(A::Open);
             if (item.kind == K::Pinned) add(A::Unpin);
             else add(A::Pin);
-            add(A::CloseWindow);
-            add(A::EndTask);
+            add(A::Reveal);
+            if (item.kind == K::Running || item.running) {
+                add(A::CloseWindow);
+                add(A::EndTask);
+            }
             return menu;
         }
         menu.actions = DockShellMenuMaterialBits;
@@ -2040,8 +2045,23 @@ struct DockSession::Impl {
                          (item->kind == dock::Kind::Pinned && item->running)) &&
                 !IsLumePath(item->path)) {
                 const auto program = item->runningProgram.empty() ? item->path : item->runningProgram;
-                if (command == CloseWindow) dock_sources::CloseProgram(program, item->appId);
-                else dock_sources::EndTask(program, item->appId);
+                const auto scope = item->kind == dock::Kind::Pinned ? dock_sources::MatchScope::Pin :
+                                                                       dock_sources::MatchScope::Running;
+                if (command == CloseWindow) {
+                    dock_sources::CloseProgram(program, item->appId, scope);
+                } else {
+                    if (!options.verification) {
+                        const auto question = dock_ui::Text(
+                            L"结束该应用的所有进程？未保存的数据可能丢失。",
+                            L"結束該應用的所有處理程序？未儲存的資料可能遺失。",
+                            L"End all processes for this app? Unsaved data may be lost.");
+                        const auto caption = dock_ui::Text(L"结束任务", L"結束工作", L"End task");
+                        if (MessageBoxW(ActiveDock().Handle(), question, caption,
+                                        MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) != IDOK)
+                            break;
+                    }
+                    dock_sources::EndTask(program, item->appId, scope);
+                }
             }
             SetTimer(helper, SettleTimer, 600, nullptr);
             break;

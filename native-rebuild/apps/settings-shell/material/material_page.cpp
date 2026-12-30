@@ -25,8 +25,8 @@ constexpr Text Themes[] = {
     {L"纯黑半透", L"純黑半透", L"Near-black translucent"},
     {L"浅紫灰（当前官方）", L"淺紫灰（當前官方）", L"Lavender grey (official)"}};
 constexpr Text Contents[] = {
-    {L"运行时应用（精简 4 项）", L"執行中應用（精簡 4 項）", L"Running app (4 items)"},
-    {L"固定项（保留完整文件操作）", L"固定項（保留完整檔案操作）", L"Pinned item (full file verbs)"}};
+    {L"应用图标（统一应用菜单）", L"應用圖示（統一套用選單）", L"App icons (unified app menu)"},
+    {L"应用图标（完整文件操作）", L"應用圖示（完整檔案操作）", L"App icons (full file verbs)"}};
 
 std::wstring PixelReadout(int value) { return std::to_wstring(value) + L"px"; }
 std::wstring PercentReadout(int value) { return std::to_wstring(value) + L"%"; }

@@ -17,8 +17,9 @@ struct DockShellMenuOptions {
     DockShellMenuAction material=DockShellMenuAction::None;
     bool english=false;
     bool traditional=false;
-    // A running application gets a taskbar-style flat menu (pin state, close
-    // window, end task) instead of file verbs for its executable on disk.
+    // Application Dock icons share one menu for pinned and running states:
+    // app name header, open/switch, pin state, file location, and (while
+    // running) close/end task. File verbs stay available with streamline off.
     bool runningApp=false;
     // Appearance is decided by the settings page and forwarded to the host.
     MenuStyleOptions style = DefaultMenuStyle;
@@ -53,14 +54,17 @@ inline bool AppendDockShellMenu(HMENU root,DockShellMenuOptions options,UINT com
                         commandBase+static_cast<UINT>(action),text(zh,traditional,en));
     };
     if(options.runningApp){
-        // Taskbar-style flat menu for a running app: a muted app-name header,
-        // pin state, a divider, then close and end task. No file verbs on its exe.
+        // Unified application menu: a muted app-name header, open/switch, pin
+        // state and file location, then a divider before close and end task.
+        // No file verbs on the executable on disk.
         bool ok=true;
         if(!options.title.empty())
             ok=AppendMenuW(root,MF_STRING|MF_DISABLED|MF_GRAYED,0,options.title.c_str())!=0;
-        ok=ok&&add(root,A::Pin,L"固定到 Dock",L"固定至 Dock",L"Pin to Dock")&&
-            add(root,A::Unpin,L"从 Dock 移除",L"從 Dock 移除",L"Remove from Dock");
-        if(options.actions&(DockShellMenuBit(A::Pin)|DockShellMenuBit(A::Unpin)))
+        ok=ok&&add(root,A::Open,L"打开",L"開啟",L"Open")&&
+            add(root,A::Pin,L"固定到 Dock",L"固定至 Dock",L"Pin to Dock")&&
+            add(root,A::Unpin,L"从 Dock 移除",L"從 Dock 移除",L"Remove from Dock")&&
+            add(root,A::Reveal,L"打开文件所在位置",L"開啟檔案所在位置",L"Open file location");
+        if(options.actions&(DockShellMenuBit(A::CloseWindow)|DockShellMenuBit(A::EndTask)))
             ok=ok&&AppendMenuW(root,MF_SEPARATOR,0,nullptr)!=0;
         return ok&&add(root,A::CloseWindow,L"关闭窗口",L"關閉視窗",L"Close window")&&
             add(root,A::EndTask,L"结束任务",L"結束工作",L"End task");

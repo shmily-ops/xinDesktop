@@ -30,8 +30,9 @@ struct Activation {
 // A path pin can group an executable. A running icon owns only its identity,
 // even if the identity is empty and another profile shares its executable.
 enum class MatchScope { Pin, Running };
-// Toggle the visible group, leaving previously minimized windows alone.
-// False permits launch; a matched but slow window consumes the request.
+// Focus the most recent window; repeated clicks on a foreground multi-window
+// group cycle to the next window. False permits launch; a matched but slow
+// window consumes the request.
 bool ActivateProgram(const std::string& executable, bool animateActivation = false, Activation click = {},
                      const std::string& appId = {}, MatchScope scope = MatchScope::Pin);
 bool CloseProgram(const std::string& executable, const std::string& appId = {}, MatchScope scope = MatchScope::Running);
@@ -43,7 +44,7 @@ bool EndTask(const std::string& executable, const std::string& appId = {}, Match
 std::vector<dock::ProgramWindow> ProgramWindows();
 std::vector<dock::ProgramWindow> ProgramWindowsFor(const std::string& executable, const std::string& appId = {},
                                                   MatchScope scope = MatchScope::Pin);
-// Restores and focuses a window; a window already in front is minimized.
+// Restores and focuses a window; an already foreground window stays in front.
 bool ActivateWindow(std::uint64_t handle, bool animateActivation = false, Activation click = {});
 // Selecting a preview always restores/focuses; it never toggles minimization.
 bool FocusWindow(std::uint64_t handle);

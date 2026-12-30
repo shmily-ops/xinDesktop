@@ -493,6 +493,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         if (lumeVisible) items.push_back({Kind::Lume, std::string(lumePath), "Lume", false, static_cast<std::size_t>(lumeSlot)});
     };
     std::set<std::string> claimed;
+    std::set<const RunningApp*> claimedApps;
     std::map<std::string, const RunningApp*> byId, byPath, anonymousExe;
     for (const auto& app : running) {
         if (!app.appId.empty()) byId.emplace(app.appId, &app);
@@ -518,12 +519,15 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
             path != paths.end() ? path->second : nullptr;
         if (app) {
             item.running = true;
+            // A pinned icon owns the running group, including path-only Win32 pins.
             claimed.insert(pathKey(app->executable));
-            if (!item.appId.empty()) item.runningProgram = app->executable;
+            claimedApps.insert(app);
+            item.runningProgram = app->executable;
         }
     }
     // Match launchers to their UI process for activation and the running dot.
-    // This match does not remove the app from the separate running section.
+    // A matched running app is merged into this pinned icon and omitted from
+    // the extra running section below.
     for (auto& item : items) {
         if (item.kind != Kind::Pinned || item.running || !item.appId.empty()) continue;
         const auto target = pathKey(item.target.empty() ? item.path : item.target);
@@ -531,6 +535,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
             const auto key = pathKey(app.executable);
             if (key.empty() || claimed.count(key) || !InstallSubfolder(target, key)) continue;
             claimed.insert(key);
+            claimedApps.insert(&app);
             item.running = true;
             item.runningProgram = app.executable;
             break;
@@ -541,6 +546,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         std::vector<Item> extra;
         std::set<std::string> shown;
         for (const auto& app : running) {
+            if (claimedApps.count(&app)) continue;
             const auto key = app.appId.empty() ? pathKey(app.executable) : "id:" + app.appId;
             if (key.empty() || !shown.insert(key).second) continue;
             if (app.asWindows) continue;  // its window thumbnails stand for it

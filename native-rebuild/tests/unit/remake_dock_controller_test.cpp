@@ -581,6 +581,26 @@ void PinnedRunningPreview() {
     Check(std::none_of(items.begin(), items.end(), [](const dock::Item& item) {
         return item.kind == dock::Kind::Running;
     }), "hiding the running section still omits extra running icons");
+    auto shown = prefs;
+    shown.showRunning = true;
+    std::vector<dock::RunningApp> mixed = running;
+    mixed.push_back({"C:\\Apps\\Browser.exe", "Browser", false, 77, {77}});
+    mixed.back().appId = "browser.profile";
+    const auto all = dock::DockItemsFor(shown, {pin}, mixed, identity, {}, false, {}, {"editor.profile"});
+    int pinnedEditor = 0, runningEditor = 0, runningBrowser = 0;
+    std::string runningProgram;
+    for (const auto& item : all) {
+        if (item.kind == dock::Kind::Pinned && item.path == pin) {
+            ++pinnedEditor;
+            runningProgram = item.runningProgram;
+        }
+        if (item.kind == dock::Kind::Running && item.path == "C:\\Apps\\Editor.exe") ++runningEditor;
+        if (item.kind == dock::Kind::Running && item.path == "C:\\Apps\\Browser.exe") ++runningBrowser;
+    }
+    Check(pinnedEditor == 1 && runningProgram == "C:\\Apps\\Editor.exe",
+          "pinned running icon keeps its running program for activation and menus");
+    Check(runningEditor == 0, "a running pinned app has exactly one icon and is not duplicated in the running section");
+    Check(runningBrowser == 1, "an unpinned running app still appears in the running section");
 }
 } // namespace
 

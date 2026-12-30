@@ -305,7 +305,7 @@ bool ShowShellContextMenu(HWND parent,POINT point,const std::vector<std::wstring
     if(runningApp){
         // A running app needs taskbar-style actions, not file verbs on its exe.
         // Skipping SHParseDisplayName/QueryContextMenu also avoids loading
-        // third-party shell extensions just to show four items.
+        // third-party shell extensions just to show app actions.
         if(!AppendDockShellMenu(menu,dock,DockCommandBase))return false;
     }else{
         allocated.values.reserve(paths.size());identifiers.reserve(paths.size());

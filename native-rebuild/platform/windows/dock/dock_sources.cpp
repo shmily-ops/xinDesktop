@@ -150,18 +150,6 @@ struct Window {
     bool explorer;
     std::string appId;
 };
-// Remember only frames minimized together by the Dock. A window brought back
-// separately through a preview or the taskbar leaves the group.
-struct HiddenFrame {
-    HWND frame;
-    DWORD pid, tid;
-    bool StillHidden() const {
-        DWORD current = 0;
-        return GetWindowThreadProcessId(frame, &current) == tid && current == pid &&
-               (IsIconic(frame) || GetPropW(frame, window_ids::AnimationOwnerProperty));
-    }
-};
-thread_local std::vector<HiddenFrame> hiddenFrames;
 
 // Prefer a positive identity across all windows. Some normal Win32 shortcuts
 // publish an ID only on the link; the executable is then the only join key.
@@ -247,8 +235,6 @@ void ResolveExplorerLocations(std::vector<Window>& windows) {
 }
 
 std::vector<Window> Windows(bool resolveExplorerLocations = true) {
-    hiddenFrames.erase(std::remove_if(hiddenFrames.begin(), hiddenFrames.end(),
-        [](const auto& entry) { return !entry.StillHidden(); }), hiddenFrames.end());
     std::vector<Window> windows;
     struct Enumeration {
         std::vector<Window>& rows;
@@ -429,26 +415,6 @@ struct ClickGuard {
 thread_local ClickGuard lastHandoff, lastRestore;
 
 bool BringForward(HWND window, bool animateActivation = false);
-bool MinimizeFromDock(HWND window, bool animate) {
-    // A foreign-thread ShowWindow can minimize without a transition on the window's GUI thread.
-    if (animate && PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0)) return true;
-    return ShowWindowAsync(window, SW_MINIMIZE) != FALSE;
-}
-bool ShowSibling(HWND window, int command, ULONGLONG deadline) {
-    DWORD pid = 0;
-    const DWORD tid = GetWindowThreadProcessId(window, &pid);
-    if (!tid || !IsWindowEnabled(window) || !IsWindowVisible(window)) return false;
-    const auto now = GetTickCount64();
-    if (deadline > now) {
-        const auto message = dock_animation::GroupSiblingMessage();
-        if (message) SendMessageTimeoutW(window, message, command, static_cast<LPARAM>(GetTickCount()),
-            SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, static_cast<UINT>(std::min<ULONGLONG>(40, deadline - now)), nullptr);
-    }
-    DWORD current = 0;
-    if (GetWindowThreadProcessId(window, &current) != tid || current != pid ||
-        (IsIconic(window) != FALSE) != (command == SW_SHOWNOACTIVATE)) return false;
-    return ShowWindowAsync(window, command) != FALSE;
-}
 }
 bool FocusWindow(std::uint64_t handle) {
     const auto window = reinterpret_cast<HWND>(handle);
@@ -474,12 +440,10 @@ HWND MinimizeCandidate(HWND foreground, DWORD pressedAt) {
 bool ActivateWindow(std::uint64_t handle, bool animateActivation, Activation click) {
     const auto window = reinterpret_cast<HWND>(handle);
     if (!VisibleSurface(window)) return false;
-    if (click.foreground == window && IsWindowEnabled(window) && !IsIconic(window)) {
-        // An activation already in progress counts as handled. In particular a
-        // pinned shortcut must not fall back to starting a second instance.
-        if (click.pressed != window || !MinimizeCandidate(window)) return true;
-        return MinimizeFromDock(window, animateActivation);
-    }
+    // Clicking an already foreground window keeps it in front. An activation
+    // already in progress counts as handled, so a pinned shortcut never falls
+    // back to starting a second instance. Minimizing stays on the title bar.
+    if (click.foreground == window && IsWindowEnabled(window) && !IsIconic(window)) return true;
     return BringForward(window, animateActivation);
 }
 
@@ -578,50 +542,27 @@ bool ActivateProgram(const std::string& executable, bool animateActivation, Acti
     for (const auto& window : windows)
         if (matches(window)) mine.push_back(window.handle);
     if (mine.empty()) return false;
-    // Consume a saved group exactly once, even if the user manually minimizes
-    // one of the restored frames again before the next inventory refresh.
-    std::vector<HWND> group;
-    hiddenFrames.erase(std::remove_if(hiddenFrames.begin(), hiddenFrames.end(), [&](const HiddenFrame& entry) {
-        if (std::find(mine.begin(), mine.end(), entry.frame) == mine.end()) return false;
-        group.push_back(entry.frame);
-        return true;
-    }), hiddenFrames.end());
     // Once an existing program has been identified, a delayed restore or
     // foreground refusal must not fall through to launching another copy.
     if (mine.size() == 1) {
         ActivateWindow(reinterpret_cast<std::uint64_t>(mine.front()), animateActivation, click);
         return true;
     }
+    // Multi-window apps cycle through their top-level windows on repeated
+    // clicks while in front, like a task switcher; they are not minimized as
+    // a group. Clicking from another app focuses the most recent window.
     const HWND owner = GetAncestor(click.foreground, GA_ROOTOWNER);
-    const auto deadline = animateActivation ? GetTickCount64() + 80 : 0;
     const auto front = std::find_if(mine.begin(), mine.end(), [&](HWND h) {
-        return (h == click.foreground || h == owner) && !IsIconic(h);
+        return h == click.foreground || h == owner;
     });
     if (front != mine.end()) {
-        if (click.pressed != click.foreground || !MinimizeCandidate(click.foreground) ||
-            !MinimizeCandidate(*front)) return true;
-        std::rotate(mine.begin(), front, front + 1);
-        for (HWND h : mine) {
-            if (!MinimizeCandidate(h)) continue;
-            DWORD pid = 0;
-            const auto tid = GetWindowThreadProcessId(h, &pid);
-            if (tid && (h == mine.front() ? MinimizeFromDock(h, animateActivation) :
-                         ShowSibling(h, SW_SHOWMINNOACTIVE, deadline)))
-                hiddenFrames.push_back({h, pid, tid});
-        }
+        if (click.pressed && click.pressed != click.foreground) return true;
+        auto next = std::next(front);
+        if (next == mine.end()) next = mine.begin();
+        BringForward(*next, animateActivation);
         return true;
     }
-    const bool restoring = !group.empty();
-    if (!restoring)
-        for (HWND h : mine) if (!IsIconic(h)) group.push_back(h);
-    if (group.empty()) group.push_back(mine.front());
-    // Restore back to front without taking focus for every sibling. Only
-    // the original front window should consume the click and animate.
-    for (auto it = group.rbegin(); it != group.rend() - 1; ++it) {
-        if (restoring && !ShowSibling(*it, SW_SHOWNOACTIVATE, deadline)) continue;
-        SetWindowPos(*it, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-    }
-    BringForward(group.front(), animateActivation);
+    BringForward(mine.front(), animateActivation);
     return true;
 }
 
