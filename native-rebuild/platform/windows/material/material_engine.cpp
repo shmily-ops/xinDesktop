@@ -137,7 +137,6 @@ struct GlassInstance {
   std::atomic<float> interactionMotion{0};
   std::atomic<bool> readabilityEnabled{true};
   std::atomic<bool> lightForeground{true};
-  std::vector<GlassOverlay> discs;
   std::vector<GlassOverlay> panels;
   std::vector<GlassOverlay> lenses; // V10 main lens shapes, protected by discsMutex.
   // V7 explicit lens and content layer (see material_api.h). Written on the UI
@@ -1049,6 +1048,10 @@ bool InitializeAndRun(GlassInstance* glass) {
   unsigned revisionAtVblank = 0;
   double refreshMs = 1000.0 / 60;
   auto vblankAt = std::chrono::steady_clock::now();
+  // Overlay scratch for the render thread, reused across frames. The lists
+  // only change on interaction; keeping the capacity avoids two heap
+  // allocations on every presented frame.
+  std::vector<GlassOverlay> lenses, discs;
   while (!glass->stop.load(std::memory_order_relaxed)) {
     // A revoked grant switches the existing canvas to wallpaper. An ordinary
     // geometry update must never restart an unavailable capture session.
@@ -1540,11 +1543,11 @@ bool InitializeAndRun(GlassInstance* glass) {
     context->ClearRenderTargetView(target, transparent);
     context->PSSetShader(UsesStudioShader(glass) ? studioShader.Get() :
         glass->frosted ? frostedShader.Get() : pixelShader.Get(), nullptr, 0);
-    std::vector<GlassOverlay> lenses, discs;
+    lenses.clear();
+    discs.clear();
     {
       std::lock_guard<std::mutex> lock(glass->discsMutex);
-      lenses = glass->lenses;
-      discs = glass->discs;
+      lenses.assign(glass->lenses.begin(), glass->lenses.end());
       discs.insert(discs.end(), glass->panels.begin(), glass->panels.end());
     }
     bool lensesDrawn = true;
