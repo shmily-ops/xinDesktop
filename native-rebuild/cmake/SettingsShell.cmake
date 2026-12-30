@@ -93,20 +93,6 @@ foreach(compact_icon IN ITEMS lunar calendar date weekday clock dayProgress week
   set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/remake.rc" APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/icons/island-compact/${compact_icon}.png")
 endforeach()
-add_library(lume-cursor-download STATIC
-  platform/windows/cursor_theme_download.cpp
-  vendor/miniz/miniz_tinfl.c)
-set_source_files_properties(vendor/miniz/miniz_tinfl.c PROPERTIES LANGUAGE CXX
-  COMPILE_DEFINITIONS "MINIZ_NO_ARCHIVE_APIS;MINIZ_NO_DEFLATE_APIS;MINIZ_NO_ZLIB_APIS;MINIZ_NO_MALLOC")
-target_include_directories(lume-cursor-download PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(lume-cursor-download PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-  WINVER=0x0A00 _WIN32_WINNT=0x0A00
-  tinfl_decompress=lume_cursor_tinfl_decompress
-  tinfl_decompress_mem_to_heap=lume_cursor_tinfl_decompress_mem_to_heap
-  tinfl_decompress_mem_to_mem=lume_cursor_tinfl_decompress_mem_to_mem
-  tinfl_decompress_mem_to_callback=lume_cursor_tinfl_decompress_mem_to_callback)
-target_link_libraries(lume-cursor-download PRIVATE winhttp bcrypt)
-lume_enable_native_warnings(lume-cursor-download)
 
 add_library(lume-user-storage STATIC apps/settings-shell/user_storage.cpp)
 target_include_directories(lume-user-storage PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -166,35 +152,6 @@ target_link_libraries(LumeSettingsShell PRIVATE psapi lume-user-storage lume-app
   lume-settings-desktop-widgets lume-wallpaper-thumbnails d2d1 dwrite dwmapi comctl32 comdlg32
   shell32 windowscodecs ole32 crypt32 ws2_32 user32 gdi32 advapi32 winhttp bcrypt)
 lume_enable_native_warnings(LumeSettingsShell)
-add_custom_command(TARGET LumeSettingsShell POST_BUILD
-  COMMAND "${CMAKE_COMMAND}" -E make_directory
-    "$<TARGET_FILE_DIR:LumeSettingsShell>/ui/assets/cursor-previews"
-  VERBATIM)
-foreach(cursor_preview IN ITEMS
-    lightning-1.png
-    the-green-and-blue-trailing-neon.png
-    the-green-glowing-nuclear.png
-    curvy-chrome.png
-    bubbles.png
-    water-5.png
-    green-gee-indeed.png
-    purple-glowing.png
-    hand-drawn-4.png
-    glowing-rgb.png
-    obsidian-8jan2016.png
-    lightning-plasma.png
-    internal-combustion-animated.png
-    hacker.png
-    bold-cartoon-pixel.png
-    animated-drawn.png
-    catalog.json)
-  add_custom_command(TARGET LumeSettingsShell POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      "${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/cursor-previews/${cursor_preview}"
-      "$<TARGET_FILE_DIR:LumeSettingsShell>/ui/assets/cursor-previews/${cursor_preview}"
-    VERBATIM)
-endforeach()
-configure_file(vendor/qrcodegen/LICENSE.txt "${CMAKE_CURRENT_BINARY_DIR}/LumeMembershipQR.NOTICE" COPYONLY)
 add_dependencies(LumeSettingsShell lume-minimize-animation-payload)
 if(LUME_BUILD_SETTINGS_SHELL_ONLY)
   add_dependencies(LumeSettingsShell LumeSetupShutdown)
@@ -263,33 +220,6 @@ if(BUILD_TESTING)
   add_test(NAME lume-local-idle COMMAND lume-local-idle-test)
   set_tests_properties(lume-local-idle PROPERTIES TIMEOUT 30 LABELS "isolated;dock;music")
 
-  add_executable(lume-mouse-appearance-test
-    tests/unit/mouse_appearance_controller_test.cpp
-    apps/settings-shell/mouse/mouse_appearance_controller.cpp
-    platform/windows/cursor_size.cpp)
-  target_include_directories(lume-mouse-appearance-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-  target_compile_definitions(lume-mouse-appearance-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-    WINVER=0x0A00 _WIN32_WINNT=0x0A00)
-  target_link_libraries(lume-mouse-appearance-test PRIVATE advapi32 user32 gdi32 lume-cursor-download)
-  lume_enable_native_warnings(lume-mouse-appearance-test)
-  add_test(NAME lume-mouse-appearance COMMAND lume-mouse-appearance-test)
-  set_tests_properties(lume-mouse-appearance PROPERTIES TIMEOUT 60 LABELS "isolated;settings;mouse")
-
-  add_executable(lume-cursor-theme-download-test tests/unit/cursor_theme_download_test.cpp)
-  target_link_libraries(lume-cursor-theme-download-test PRIVATE lume-cursor-download bcrypt)
-  target_compile_definitions(lume-cursor-theme-download-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  lume_enable_native_warnings(lume-cursor-theme-download-test)
-  add_test(NAME lume-cursor-theme-download COMMAND lume-cursor-theme-download-test)
-  set_tests_properties(lume-cursor-theme-download PROPERTIES TIMEOUT 30 LABELS "isolated;settings;mouse")
-
-  add_executable(lume-cursor-size-test tests/unit/cursor_size_test.cpp platform/windows/cursor_size.cpp)
-  target_include_directories(lume-cursor-size-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-  target_compile_definitions(lume-cursor-size-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(lume-cursor-size-test PRIVATE user32 gdi32)
-  lume_enable_native_warnings(lume-cursor-size-test)
-  add_test(NAME lume-cursor-size COMMAND lume-cursor-size-test "${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/cursors")
-  set_tests_properties(lume-cursor-size PROPERTIES TIMEOUT 30 LABELS "isolated;settings;mouse")
-
   add_executable(lume-remake-daily-notice-test tests/unit/remake_daily_notice_test.cpp)
   target_include_directories(lume-remake-daily-notice-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   lume_enable_native_warnings(lume-remake-daily-notice-test)
@@ -302,14 +232,6 @@ if(BUILD_TESTING)
   lume_enable_native_warnings(lume-settings-notice-test)
   add_test(NAME lume-settings-notice COMMAND lume-settings-notice-test "${CMAKE_BINARY_DIR}/notice-tests")
   set_tests_properties(lume-settings-notice PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE LABELS "isolated;account;updates")
-  add_executable(lume-membership-dialog-test tests/unit/membership_dialog_test.cpp
-    apps/settings-shell/membership_dialog.cpp apps/settings-shell/ui/settings_canvas.cpp
-    vendor/qrcodegen/qrcodegen.cpp)
-  target_compile_definitions(lume-membership-dialog-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(lume-membership-dialog-test PRIVATE lume-widget-ui d2d1 dwrite comctl32 windowscodecs dwmapi)
-  lume_enable_native_warnings(lume-membership-dialog-test)
-  add_test(NAME lume-membership-dialog COMMAND lume-membership-dialog-test "${CMAKE_BINARY_DIR}/membership-tests")
-  set_tests_properties(lume-membership-dialog PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE LABELS "isolated;account")
   if(LUME_BUILD_SETTINGS_SHELL_ONLY)
     add_executable(lume-clock-controller-test tests/unit/clock_controller_test.cpp)
     target_link_libraries(lume-clock-controller-test PRIVATE ${LUME_TIME_WIDGET_CORE_TARGET})
@@ -332,25 +254,6 @@ if(BUILD_TESTING)
       add_test(NAME lume-performance-${part} COMMAND lume-performance-${part}-test)
       set_tests_properties(lume-performance-${part} PROPERTIES TIMEOUT 90 LABELS "isolated;widgets")
     endforeach()
-    add_executable(lume-widget-gallery-test tests/unit/widget_gallery_test.cpp "${CMAKE_CURRENT_BINARY_DIR}/remake.rc"
-      apps/settings-shell/wallpaper/wallpaper_panel.cpp
-      apps/settings-shell/widgets/widget_gallery.cpp apps/settings-shell/widgets/widget_gallery_panel.cpp
-      apps/settings-shell/widgets/widget_popover_glass.cpp apps/settings-shell/ui/settings_canvas.cpp
-      apps/settings-shell/widgets/desktop_widget_page.cpp apps/settings-shell/ui/settings_rows.cpp
-      apps/settings-shell/ui/choice_menu.cpp apps/settings-shell/widgets/widget_popover.cpp
-      apps/settings-shell/widgets/widget_color_panel.cpp)
-    target_link_libraries(lume-widget-gallery-test PRIVATE lume-settings-desktop-widgets lume-settings-time-widget
-      lume-settings-menu-bar lume-settings-wallpaper lume-wallpaper-thumbnails lume-offscreen-liquid-glass lume-dynamic-island
-      d2d1 dwrite dwmapi comctl32 comdlg32 windowscodecs ole32)
-    lume_enable_native_warnings(lume-widget-gallery-test)
-    add_test(NAME lume-widget-gallery COMMAND lume-widget-gallery-test "${CMAKE_BINARY_DIR}/widget-gallery-tests")
-    set_tests_properties(lume-widget-gallery PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE LABELS "isolated;widgets;menu-bar")
-    add_executable(lume-launchpad-fullscreen-test tests/unit/launchpad_fullscreen_test.cpp)
-    target_compile_definitions(lume-launchpad-fullscreen-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_link_libraries(lume-launchpad-fullscreen-test PRIVATE lume-dock-runtime lume-menu-bar-runtime ole32)
-    lume_enable_native_warnings(lume-launchpad-fullscreen-test)
-    add_test(NAME lume-launchpad-fullscreen COMMAND lume-launchpad-fullscreen-test)
-    set_tests_properties(lume-launchpad-fullscreen PROPERTIES TIMEOUT 35 RUN_SERIAL TRUE LABELS "isolated;dock")
 
     add_executable(lume-dock-window-test tests/unit/dock_window_test.cpp)
     target_compile_definitions(lume-dock-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
@@ -418,7 +321,7 @@ if(BUILD_TESTING)
 
     add_executable(lume-remake-upgrade-profile-test tests/unit/remake_upgrade_profile_test.cpp
       apps/settings-shell/upgrade_profile.cpp)
-    target_link_libraries(lume-remake-upgrade-profile-test PRIVATE lume-account-session lume-application-settings-session
+    target_link_libraries(lume-remake-upgrade-profile-test PRIVATE lume-account-credentials lume-application-settings-session
       lume-settings-island lume-settings-dock lume-settings-taskbar lume-settings-desktop-widgets)
     target_compile_definitions(lume-remake-upgrade-profile-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     lume_enable_native_warnings(lume-remake-upgrade-profile-test)
@@ -528,9 +431,4 @@ if(BUILD_TESTING)
   if(TARGET lume-application-settings-session-test)
     add_test(NAME lume-remake-startup-preferences COMMAND lume-application-settings-session-test --startup-isolation-only)
   endif()
-  add_executable(lume-remake-loopback-test tests/unit/remake_loopback_test.cpp apps/settings-shell/login_loopback.cpp)
-  target_link_libraries(lume-remake-loopback-test PRIVATE lume-account-session ws2_32 user32)
-  lume_enable_native_warnings(lume-remake-loopback-test)
-  add_test(NAME lume-remake-loopback COMMAND lume-remake-loopback-test)
-  set_tests_properties(lume-remake-loopback PROPERTIES TIMEOUT 20)
 endif()

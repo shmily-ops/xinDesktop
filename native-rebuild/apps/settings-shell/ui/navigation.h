@@ -13,11 +13,11 @@
 namespace lume::remake {
 
 enum class Page {
-    Account, General, About, Updates, News, Island, Materials, Location, IslandWidgets, IslandFeatures,
-    Wallpaper, WallpaperPreview, DesktopWidgets, Todos, Performance, Taskbar, Dock, DesktopIcons, MouseAppearance,
+    General, About, Island, Materials, Location, IslandWidgets, IslandFeatures,
+    Wallpaper, WallpaperPreview, DesktopWidgets, Todos, Performance, Taskbar, Dock, DesktopIcons,
     DesktopWidgetTime, DesktopWidgetCalendar, DesktopWidgetWeather, DesktopWidgetTodayTodo,
     DesktopWidgetAlmanac, DesktopWidgetPerformance, DesktopWidgetMusic, DesktopWidgetSpectrum,
-    DesktopWidgetPomodoro, DesktopWidgetMoments, DesktopWidgetCountdown, DesktopWidgetOrganizer, Guide, MenuBar,
+    DesktopWidgetPomodoro, DesktopWidgetMoments, DesktopWidgetCountdown, DesktopWidgetOrganizer, Guide,
     WallpaperSettings, UserData
 };
 
@@ -75,7 +75,6 @@ constexpr labels::Text PageTitle(Page page) {
     if (page == Page::UserData) return labels::UserData;
     if (page == Page::Location) return labels::Location;
     if (page == Page::DesktopWidgets) return labels::DesktopWidgets;
-    if (page == Page::Account) return labels::Account;
     for (const auto& item : SideItems)
         if (item.page == page) return item.title;
     for (std::size_t i = 0; i < GeneralPages.size(); ++i)
@@ -105,9 +104,7 @@ public:
         if (forward_ == child) forward_.reset();
     }
     bool Visit(Page page) {
-        if (page == Page::Account || page == Page::Updates || page == Page::News ||
-            page == Page::Guide || page == Page::MenuBar ||
-            page == Page::MouseAppearance) return false;
+        if (page == Page::Guide) return false;
         if (page == current_) return false;
         // Sidebar sections are roots. Only their own detail pages can go back.
         if (page == Section(current_)) return Back();

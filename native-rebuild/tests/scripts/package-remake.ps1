@@ -80,7 +80,6 @@ $payload = @(
     'LumeGlass.dll'
     'LumeGlass.NOTICE'
     'LumeMusic.NOTICE'
-    'LumeMembershipQR.NOTICE'
     'LumeIconHost.exe'
     'LumeMinimizeHost32.exe'
     'LumeMinimizeHook32.dll'
@@ -147,36 +146,6 @@ foreach ($name in $desktopAssets) {
         throw "Desktop asset staging differs from source: $name"
     }
     $payload += "ui\assets\$name"
-}
-$cursorAssets = @(
-    'cursor-previews\lightning-1.png',
-    'cursor-previews\the-green-and-blue-trailing-neon.png',
-    'cursor-previews\the-green-glowing-nuclear.png',
-    'cursor-previews\curvy-chrome.png',
-    'cursor-previews\bubbles.png',
-    'cursor-previews\water-5.png',
-    'cursor-previews\green-gee-indeed.png',
-    'cursor-previews\purple-glowing.png',
-    'cursor-previews\hand-drawn-4.png',
-    'cursor-previews\glowing-rgb.png',
-    'cursor-previews\obsidian-8jan2016.png',
-    'cursor-previews\lightning-plasma.png',
-    'cursor-previews\internal-combustion-animated.png',
-    'cursor-previews\hacker.png',
-    'cursor-previews\bold-cartoon-pixel.png',
-    'cursor-previews\animated-drawn.png',
-    'cursor-previews\catalog.json'
-)
-foreach ($relative in $cursorAssets) {
-    $original = Join-Path $source "ui\assets\$relative"
-    $staged = Join-Path $bin "ui\assets\$relative"
-    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $staged) -Force
-    Copy-Item -LiteralPath $original -Destination $staged -Force
-    if ((Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash -ne
-        (Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash) {
-        throw "Cursor asset staging differs from source: $relative"
-    }
-    $payload += "ui\assets\$relative"
 }
 $clockFonts = @(
     'GeosansLight.ttf'

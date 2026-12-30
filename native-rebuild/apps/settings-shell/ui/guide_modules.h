@@ -108,20 +108,6 @@ inline constexpr Step DesktopWidgets[] = {
     {{0,11}, {L"把文件归到收纳组", L"把檔案歸到收納群組", L"Organize files"},
         {L"用收纳组整理文件和快捷方式。双击组标题改名，右键菜单可以在图标和列表之间切换。", L"用收納群組整理檔案與捷徑。按兩下標題改名，在右鍵選單切換圖示或清單。", L"Group files and shortcuts, double-click the group title to rename it, or right-click to switch between icons and a list."}},
 };
-inline constexpr Step MenuBar[] = {
-    {{0,0}, {L"显示顶部菜单栏", L"顯示頂部選單列", L"Show the menu bar"},
-        {L"打开开关，菜单栏就会出现在屏幕顶部。也可以先选好材质和快捷入口，再开启菜单栏。", L"開啟開關，選單列就會出現在螢幕頂部。也可以先選好材質和快速入口，再開啟選單列。", L"Turn on the bar at the top of your screen, or set up its look and shortcuts before turning it on."}},
-    {{1,0}, {L"选择菜单栏材质", L"選擇選單列材質", L"Choose a material"},
-        {L"想让壁纸透出来，可以选「透明」。如果背景太花，看不清文字，试试「磨砂」或「液态玻璃」。", L"想讓桌布透出來，可以選「透明」。如果背景太花，看不清文字，試試「磨砂」或「液態玻璃」。", L"Choose Transparent to see the wallpaper through the bar. Try Frosted or Liquid glass if the text is hard to read."}},
-    {{2,0,2}, {L"添加快捷入口", L"新增快速入口", L"Add shortcuts"},
-        {L"分别打开「壁纸」和「组件」，就能从菜单栏直接换壁纸、添加桌面组件。只保留常用的入口也可以。", L"分別開啟「桌布」和「元件」，就能從選單列直接換桌布、新增桌面元件。也可以只保留常用的入口。", L"Turn on Wallpapers or Widgets to change your wallpaper or add a desktop widget right from the menu bar."}},
-    {{3,0}, {L"查看应用菜单", L"查看應用程式選單", L"Show app menus"},
-        {L"开启后，切换到支持的应用时，就能在顶部菜单栏找到它的「文件」「编辑」等菜单。", L"開啟後，切換到支援的應用程式時，就能在頂部選單列找到它的「檔案」「編輯」等選單。", L"Turn this on to see menus such as File and Edit in the bar when you switch to a supported app."}},
-    {{4,0}, {L"选择显示范围", L"選擇顯示範圍", L"Choose displays"},
-        {L"使用多块屏幕时，可以只在主显示器上显示菜单栏，也可以选择「所有显示器」。", L"使用多個螢幕時，可以只在主要顯示器上顯示選單列，也可以選擇「所有顯示器」。", L"If you have more than one screen, show the bar on your main display or on all displays."}},
-    {{5,0,2}, {L"避免挡住窗口", L"避免擋住視窗", L"Keep windows clear"},
-        {L"为菜单栏保留顶部空间，最大化的窗口就会排在它下方。看视频或玩游戏时，可以让菜单栏在全屏时自动隐藏。", L"為選單列保留頂部空間，最大化的視窗就會排在它下方。看影片或玩遊戲時，可以讓選單列在全螢幕時自動隱藏。", L"Reserve space to keep maximized windows below the bar. Hide the bar automatically for full-screen games and videos."}},
-};
 inline constexpr Step Materials[] = {
     {{0,0}, {L"选要调整的玻璃材质", L"選要調整的玻璃材質", L"Choose a glass profile"},
         {L"这里选择要编辑的参数。想让某个组件使用这种材质，还要到该组件的外观设置里选择液态或磨砂。", L"這裡選擇要編輯的參數。想讓某個元件使用這種材質，還要到該元件的外觀設定選擇液態或磨砂。", L"Choose which profile to edit here. To use it on a widget, select liquid or frosted glass in that widget’s appearance settings."}},
@@ -142,16 +128,6 @@ inline constexpr Step General[] = {
     {{0,4}, {L"打开全局材质设置", L"開啟全域材質設定", L"Open material settings"},
         {L"点击这里，继续学习如何调整液态和磨砂玻璃的折射、取色和模糊程度。", L"點這裡，繼續學習如何調整液態與磨砂玻璃的折射、取色和模糊程度。", L"Select this row to continue with the material guide and learn how to adjust refraction, color pickup and blur."}},
 };
-inline constexpr Step MouseAppearance[] = {
-    {{0,2}, {L"换一套鼠标指针", L"換一套滑鼠游標", L"Try a cursor theme"},
-        {L"点「闪电」试试这套免费指针。想换回原来的系统指针，退出引导后点「鼠标样式」右侧的重置。", L"點「閃電」試試這套免費游標。想換回原來的系統游標，退出導覽後點「滑鼠樣式」右側的重設。", L"Select Lightning to try a free cursor theme. To restore your original pointer, exit the tour and use Reset beside Mouse styles."}},
-    {{0,0}, {L"让小猫跟随鼠标", L"讓小貓跟隨滑鼠", L"Meet Midnight"},
-        {L"会员可以选择「午夜黑猫」，让小猫跟着鼠标跑。选中后，在下方换皮肤、挑玩具，或让它在空闲时打盹。", L"會員可以選擇「午夜黑貓」，讓小貓跟著滑鼠跑。選取後，在下方換外觀、挑玩具，或讓牠在閒置時打盹。", L"Members can choose Midnight to have a cat follow the pointer. Pick a skin or toy below, or let the cat nap when idle."}},
-    {{0,1}, {L"认识键鼠搭子", L"認識鍵鼠夥伴", L"Meet Desk Buddy"},
-        {L"会员可以开启「键鼠搭子」。你打字或点击鼠标时，它会跟着敲键盘、按鼠标。两只猫也可以一起用。", L"會員可以開啟「鍵鼠夥伴」。你打字或點按滑鼠時，牠會跟著敲鍵盤、按滑鼠。兩隻貓也可以一起用。", L"Desk Buddy taps along as you type and click. Members can use it on its own or alongside Midnight."}},
-    {{1,0}, {L"调整大小", L"調整大小", L"Adjust the size"},
-        {L"向右拖动滑块可以放大当前指针或小猫，向左拖动可以缩小。两只猫的大小可以分别调整。", L"向右拖曳滑桿可以放大目前的游標或小貓，向左拖曳可以縮小。兩隻貓的大小可以分別調整。", L"Drag right to enlarge the selected pointer or cat, or left to shrink it. Each cat has its own size setting."}},
-};
 
 template<std::size_t N>
 constexpr Module Topic(Page page, unsigned color, const wchar_t* glyph, Text summary, const Step (&steps)[N]) {
@@ -165,8 +141,6 @@ inline constexpr Module Modules[] = {
     Topic(Page::Taskbar,0x377BC4,L"\uE7F8",{L"透明背景与自动隐藏",L"透明背景與自動隱藏",L"Opacity and hiding"},Taskbar),
     Topic(Page::DesktopIcons,0x22A37D,L"\uE7F4",{L"图标隐藏与双击恢复",L"圖示隱藏與按兩下還原",L"Hide and restore"},DesktopIcons),
     Topic(Page::Materials,0x488DC7,L"\uE790",{L"液态与磨砂玻璃",L"液態與磨砂玻璃",L"Glass and blur"},Materials),
-    Topic(Page::MenuBar,0x5688A4,L"",{L"材质、快捷入口与显示范围",L"材質、快速入口與顯示範圍",L"Looks and shortcuts"},MenuBar),
     Topic(Page::General,0x7989A6,L"\uE713",{L"语言、开机启动与位置",L"語言、開機啟動與位置",L"Language and startup"},General),
-    Topic(Page::MouseAppearance,0x7866D8,L"",{L"指针样式与猫咪搭子",L"游標樣式與貓咪夥伴",L"Cursors and cats"},MouseAppearance),
 };
 }

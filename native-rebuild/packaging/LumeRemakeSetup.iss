@@ -73,7 +73,6 @@ Source: "{#RemakeBin}\LumeSetupShutdown.exe"; DestDir: "{app}"; Flags: ignorever
 Source: "{#RemakeBin}\LumeGlass.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RemakeBin}\LumeGlass.NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RemakeBin}\LumeMusic.NOTICE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeMembershipQR.NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RemakeBin}\LumeIconHost.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RemakeBin}\LumeMinimizeHost32.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RemakeBin}\LumeMinimizeHook32.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -85,23 +84,6 @@ Source: "{#RemakeBin}\ui\assets\dock\launchpad.png"; DestDir: "{app}\ui\assets\d
 Source: "{#RemakeBin}\ui\assets\dock\system-tray.png"; DestDir: "{app}\ui\assets\dock"; Flags: ignoreversion
 Source: "{#RemakeBin}\ui\assets\dock\control-center.png"; DestDir: "{app}\ui\assets\dock"; Flags: ignoreversion
 Source: "{#RemakeBin}\ui\assets\dock\recycle-bin.png"; DestDir: "{app}\ui\assets\dock"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\lightning-1.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\the-green-and-blue-trailing-neon.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\the-green-glowing-nuclear.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\curvy-chrome.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\bubbles.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\water-5.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\green-gee-indeed.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\purple-glowing.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\hand-drawn-4.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\glowing-rgb.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\obsidian-8jan2016.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\lightning-plasma.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\internal-combustion-animated.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\hacker.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\bold-cartoon-pixel.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\animated-drawn.png"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
-Source: "{#RemakeBin}\ui\assets\cursor-previews\catalog.json"; DestDir: "{app}\ui\assets\cursor-previews"; Flags: ignoreversion
 #ifdef LocalDeskPetRuntime
   #ifdef LumeCodeSigning
     #error Local desk pet bundles are for unsigned acceptance builds only

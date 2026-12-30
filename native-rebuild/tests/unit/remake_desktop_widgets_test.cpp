@@ -34,8 +34,7 @@ void CheckNavigation() {
     Navigation nav;
     nav.Filter(L"");
     Check(nav.Current() == Page::General, "start without an account");
-    for (const auto page : {Page::Account, Page::Updates, Page::News, Page::MenuBar,
-             Page::MouseAppearance, Page::Guide}) {
+    for (const auto page : {Page::Guide}) {
         Check(!nav.Visit(page) && nav.Current() == Page::General, "retired pages cannot be opened");
         for (const auto* item : nav.Visible()) Check(item->page != page, "retired sidebar entry");
     }

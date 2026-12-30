@@ -231,7 +231,7 @@ void WallpaperShortcutGroup() {
     for(const auto* term:{L"快捷入口",L"壁纸快捷入口",L"快速入口",L"桌布快速入口",L"Quick access",L"Wallpaper shortcut"}) {
         navigation.Filter(term);
         Check(std::none_of(navigation.Visible().begin(),navigation.Visible().end(),[](const auto* item) {
-            return item->page==remake::Page::MenuBar;
+            return item->page==remake::Page::WallpaperSettings || item->page==remake::Page::UserData;
         }),"local build omits menu bar shortcuts");
     }
 }

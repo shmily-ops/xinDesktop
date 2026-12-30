@@ -203,14 +203,6 @@ void GuidedTour::PaintDirectory(SettingsCanvas& c, std::string_view lang, float 
         if (home && item.page == Page::Island) {
             c.DrawRoundRect(start+5,mid-4,start+icon*2-5,mid+4,4,white,1.6f);
             c.FillEllipse(start+icon*2-9,mid,1.4f,1.4f,white);
-        } else if (home && item.page == Page::MenuBar) {
-            const float x0 = start+icon;
-            c.DrawRoundRect(x0-10,mid-7,x0+10,mid+7,2.5f,white,1.6f);
-            c.FillRoundRect(x0-7.5f,mid-4.5f,x0+7.5f,mid-1.5f,1,white);
-        } else if (home && item.page == Page::MouseAppearance) {
-            const float x0 = start+icon;
-            c.DrawRoundRect(x0-6.5f,mid-10,x0+6.5f,mid+10,6.5f,white,1.6f);
-            c.FillRoundRect(x0-1,mid-7,x0+1,mid-1,1,white);
         } else if (home) c.Text(item.glyph,c.wallpaperHeart.Get(),start,mid-icon,start+icon*2,mid+icon,white);
         else c.Text(std::to_wstring(i+1).c_str(),c.centered.Get(),start,mid-icon,start+icon*2,mid+icon,white);
         const auto title = home ? PageTitle(item.page) : item.steps[i].title;
