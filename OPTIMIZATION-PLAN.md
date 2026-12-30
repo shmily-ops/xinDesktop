@@ -1,9 +1,14 @@
 # ice（lume-local）原生体验优化重构方案与进度
 
-- 仓库：`git@github.com:shmily-ops/xinDesktop.git`（main）
-- 方案版本：v1.0 · 2026-12-30
-- 当前基线提交：`1164158`（Reuse overlay scratch buffers in the glass render loop）
-- 关联文档：`BUILD-WINDOWS.md`（构建与测速脚本用法）
+
+
+* 仓库：`git@github.com:shmily-ops/xinDesktop.git`（main）
+
+* 方案版本：v1.0・2026-12-30
+
+* 当前基线提交：`1164158`（Reuse overlay scratch buffers in the glass render loop）
+
+* 关联文档：`BUILD-WINDOWS.md`（构建与测速脚本用法）
 
 ## 1. 目标与红线
 
@@ -11,113 +16,170 @@
 
 **红线（任何一条被触碰即回滚该项）**
 
+
+
 1. 不降低帧率、画质、动画时长与交互响应速度。
+
 2. 默认设置、默认主题、默认壁纸和菜单行为不变。
+
 3. 玻璃 Shader 物理模型、VBlank 帧同步与预测、`compile-material-shaders.cpp` 构建期 Shader 预编译不动。
+
 4. 不回归已修的上游缺陷：#265 托盘折叠、#268 固定图标预览、#278 MSIX 固定目标、#288 壁纸会话恢复、全屏游戏光标（`808b4e7`）。
+
 5. 保留 AGPL-3.0 与 ice 品牌资源（`ice.ico`、安装器显示名 ice）。
+
 6. 保持 10 个不依赖 mpv 的回归用例全部通过，数量只增不减。
 
-**明确不做（会降低体验）**：mpv `--vf=fps=30` 限帧、玻璃静止 30Hz 限帧、1/2 分辨率折射场上采样、静态壁纸替代视频壁纸、默认开启「焦点暂停壁纸」、关闭 alwaysOnTop/组件充数、任何降低 Shader 精度或减少 pass 的改动。
+**明确不做（会降低体验）**：mpv `--vf=fps=30` 限帧、玻璃静止 30Hz 限帧、1/2 分辨率折射场上采样、静态壁纸替代视频壁纸、默认开启「焦点暂停壁纸」、关闭 alwaysOnTop / 组件充数、任何降低 Shader 精度或减少 pass 的改动。
 
 ## 2. 验收基准（P0，所有优化项比较的对象）
 
 在每次改动前先拿一次基线，改动后同场景复测；没有基线的项不合并。
 
-| 编号 | 指标 | 方法 | 通过线 |
-|---|---|---|---|
-| B1 | 静止桌面 120s：LumeShell + mpv + LumeIconHost 平均/P95 CPU、私有内存峰值、GPU | `Measure-Desktop.ps1 -Build local -Scenario idle -IncludeGpu`（原版用 `-Build original`） | 刷新版不高于原版 |
-| B2 | 视频壁纸 120s + 前景窗口活动：同 B1 | `Measure-Desktop.ps1 -Scenario all -IncludeGpu` | 同上 |
-| B3 | 全屏游戏 120s：CPU/GPU，壁纸应自动暂停 | `Measure-Desktop.ps1 -Scenario fullscreen` | 同上 |
-| B4 | 动画帧间隔：`frame_ms_buckets` 中位数、P99、`>33ms` 桶 | `LUME_GLASS_TIMING=1` + `LUME_GLASS_LOG=<dir>`，或设置页 Ctrl+Shift+F9 生成 `render-*.csv` | P99 与 `>33ms` 桶不高于基线 |
-| B5 | 画面一致性：Dock、灵动岛、各玻璃组件区域截图逐像素对比 | 固定壁纸与窗口布局，改前改后各截一张 | P1 项差异必须为 0；P3 项差异需人工确认是改善 |
-| B6 | 行为回归：10 个 ctest 用例 + 手动冒烟（Dock 右键菜单、灵动岛召唤、桌面图标隐藏、壁纸恢复） | GitHub Actions `ctest` + 人工 | 全绿 |
+
+
+| 编号 | 指标                                                               | 方法                                                                                   | 通过线                        |
+| -- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------- |
+| B1 | 静止桌面 120s：LumeShell + mpv + LumeIconHost 平均 / P95 CPU、私有内存峰值、GPU | `Measure-Desktop.ps1 -Build local -Scenario idle -IncludeGpu`（原版用 `-Build original`） | 刷新版不高于原版                   |
+| B2 | 视频壁纸 120s + 前景窗口活动：同 B1                                          | `Measure-Desktop.ps1 -Scenario all -IncludeGpu`                                      | 同上                         |
+| B3 | 全屏游戏 120s：CPU/GPU，壁纸应自动暂停                                        | `Measure-Desktop.ps1 -Scenario fullscreen`                                           | 同上                         |
+| B4 | 动画帧间隔：`frame_ms_buckets` 中位数、P99、`>33ms` 桶                       | `LUME_GLASS_TIMING=1` + `LUME_GLASS_LOG=<dir>`，或设置页 Ctrl+Shift+F9 生成 `render-*.csv`  | P99 与 `>33ms` 桶不高于基线       |
+| B5 | 画面一致性：Dock、灵动岛、各玻璃组件区域截图逐像素对比                                    | 固定壁纸与窗口布局，改前改后各截一张                                                                   | P1 项差异必须为 0；P3 项差异需人工确认是改善 |
+| B6 | 行为回归：10 个 ctest 用例 + 手动冒烟（Dock 右键菜单、灵动岛召唤、桌面图标隐藏、壁纸恢复）           | GitHub Actions `ctest` + 人工                                                          | 全绿                         |
 
 **目前状态（2026-12-30）**：
-- 优化前 ice 基线（`D:\Lume\LumeShell.exe` 12-30 02:55 构建，13,682,688 字节）idle 120s：LumeShell CPU 平均 0.68% / P95 1.17% / P99 1.21% / 最大 1.71%，私有内存峰值 144.0 MB、工作集峰值 186.3 MB、线程峰值 81、句柄峰值 1130。
-- 优化后 ice（`ac339a8` + `1164158` + `bdd4581` 构建，12-30 05:37 构建，13,031,936 字节，体积 −4.8%）idle 120s 两轮：
-  - 第 1 轮：CPU 平均 0.76%、P95 0.99%、P99 1.12%、最大 1.17%；私有内存 129.9 MB、工作集 164.6 MB、线程峰值 68、句柄峰值 990。
-  - 第 2 轮：CPU 平均 0.85%、P95 1.10%、P99 1.14%、最大 1.15%；私有内存 125.2 MB、工作集 163.7 MB、线程峰值 66、句柄峰值 1023。
-  - 结论：内存（私有 −10%～−13%，工作集 −12%）、线程/句柄数、CPU 峰值与 P95/P99 均下降；平均 CPU 高于基线（0.76/0.85 vs 0.68），但本轮采样期间后台有网易云音乐与 audiodg 在活动（线程级采样合计单核 10.4% vs 基线 3.95%，新增热点在 Highest 优先级线程与媒体相关线程），环境不完全一致，平均值待安静环境复测确认。
-- 原版 Lume 基线不再采。B2/B3/B5 未采；B6 上次全绿在 run #13（`da3b7ca`），本轮 CI 结果未见反馈。原始数据：`%LOCALAPPDATA%\LumeLocal\Measurements\local-idle-20261230-132652-706.csv`（基线）、`local-idle-20261230-134839-672.csv`、`local-idle-20261230-135058-684.csv`（优化后）。
+
+
+
+* 优化前 ice 基线（`D:\Lume\LumeShell.exe` 12-30 02:55 构建，13,682,688 字节）idle 120s：LumeShell CPU 平均 0.68% / P95 1.17% / P99 1.21% / 最大 1.71%，私有内存峰值 144.0 MB、工作集峰值 186.3 MB、线程峰值 81、句柄峰值 1130。
+
+* 优化后 ice（`ac339a8` + `1164158` + `bdd4581` 构建，12-30 05:37 构建，13,031,936 字节，体积 −4.8%）idle 120s 两轮：
+
+
+  * 第 1 轮：CPU 平均 0.76%、P95 0.99%、P99 1.12%、最大 1.17%；私有内存 129.9 MB、工作集 164.6 MB、线程峰值 68、句柄峰值 990。
+
+  * 第 2 轮：CPU 平均 0.85%、P95 1.10%、P99 1.14%、最大 1.15%；私有内存 125.2 MB、工作集 163.7 MB、线程峰值 66、句柄峰值 1023。
+
+  * 结论：内存（私有 −10%～−13%，工作集 −12%）、线程 / 句柄数、CPU 峰值与 P95/P99 均下降；平均 CPU 高于基线（0.76/0.85 vs 0.68），但本轮采样期间后台有网易云音乐与 audiodg 在活动（线程级采样合计单核 10.4% vs 基线 3.95%，新增热点在 Highest 优先级线程与媒体相关线程），环境不完全一致，平均值待安静环境复测确认。
+
+* 原版 Lume 基线不再采。B2/B3/B5 未采；B6 上次全绿在 run #13（`da3b7ca`），本轮 CI 结果未见反馈。原始数据：`%LOCALAPPDATA%\LumeLocal\Measurements\local-idle-20261230-132652-706.csv`（基线）、`local-idle-20261230-134839-672.csv`、`local-idle-20261230-135058-684.csv`（优化后）。
 
 ## 3. 工作项总表
 
-| 编号 | 工作项 | 批次 | 改动位置 | 预期收益 | 体验影响 | 风险 | 预估 | 状态 |
-|---|---|---|---|---|---|---|---|---|
-| P0-1 | 基线采样（B1–B4） | M0 | 无代码，运行 `Measure-Desktop.ps1` | 建立可比较数据 | 无 | — | 0.5 天 | 🔄 优化前 ice idle 基线已采；优化后已跑两轮；原版不采 |
-| P1-1 | Release 启用 LTO（`/GL + /LTCG`） | M1 | `native-rebuild/CMakeLists.txt` | 跨编译单元内联，热路径 2–8% CPU | 零损 | 链接时间变长；/GL 不与增量调试混用（仅 Release） | 已完成 | ✅ 已推送 `ac339a8`，待 CI 结果 |
-| P1-2 | 两阶段 PGO | M1 | `.github/workflows/windows-build.yml`、CMake | 分支预测与代码布局进一步优化，约 3–10% | 零损 | GitHub Actions runner 无交互桌面，无法跑真实动画训练 | — | ⏸ 暂缓：需本地 MSVC 环境手动做训练 |
-| P1-3 | 渲染循环复用 overlay 缓冲，去掉每帧堆分配 | M1 | `material_engine.cpp:141, 1054, 1546-1551` | 每帧少 2 次堆分配；移除从未写入的 `discs` 字段拷贝 | 减少掉帧概率（正向） | 低 | 已完成 | ✅ 已推送 `1164158`，待 CI 结果 |
-| P1-8 | 玻璃场景 Z 序扫描复用缓冲 | M1 | `platform/windows/material/glass-scene.h:90,102,169,332` | `SourcesBelow` 每帧不再新建 `sources`/`uncovered`/`pieces` 三组 vector，改成成员与 thread_local 复用；`Subtract` 改为写入输出参数 | 减少掉帧概率（正向） | 低：只改缓冲归属，不改遍历与判定逻辑 | 已完成 | ✅ 已推送 `bdd4581`，待 CI 结果 |
-| P1-4 | 共享 WGC 捕获层 `DesktopCaptureBroker` | M2 | `platform/windows/material/glass-capture.h`、`glass-scene.h`、`material_engine.cpp:841-900` | 多玻璃实例不重复开 WGC、不重复 `CopyResource`，GPU 拷贝随实例数线性下降变常数 | 像素一致，空出的 GPU 留给帧同步 | 高：WGC 生命周期与退役逻辑复杂 | 3–5 天 | ⬜ 待执行 |
-| P1-5 | 隐藏/遮挡时 `IDXGIDevice3::Trim()` | M2 | 需要全局协调，见风险登记 | 闲置显存还给系统 | 不可见 | 中：同一适配器上多个玻璃实例共享一个 `Graphics` 设备，单个 worker 调用会牵连仍在显示的兄弟实例 | 1 天 | ⏸ 延后：改为进程级空闲时统一 Trim |
-| P1-6 | 轮询改事件驱动 + 长心跳 | M2 | `dock_session.cpp:1090-1091`、`wallpaper_session.cpp:2322` | 减少空转唤醒 | 响应延迟要求 ≤1 帧，不变 | 中：需确认 WinEventHook 无漏事件 | 1 天 | ⬜ 待执行 |
-| P1-7 | 裁剪模块从构建中真正排除 | M2 | `cmake/Account.cmake`、`MenuBar.cmake`、`SettingsShell.cmake`、`navigation.h` | 缩短 CI 构建、减小体积 | 运行时不变（本就未接入） | 中：`upgrade_profile` 仍依赖 icons/menu-bar core 的反序列化 | 1 天 | ⬜ 待执行 |
-| P2-1 | EcoQoS 仅限后台空闲线程 + 线程命名 | M3 | 壁纸 actor、图标宿主、托盘轮询；`SetThreadDescription` | 省电、降后台功耗 | 动画/输入线程不碰 | 中：需 B4 证明帧分布不变 | 1 天 | ⬜ 待执行 |
-| P2-2 | 本地视频壁纸 `--d3d11va-zero-copy=yes` | M3 | `mpv_process_controller.cpp:930, 1018` | 少一次 GPU 拷贝，同帧率同画质 | 正向 | 无 | — | ✅ 已是现状：`localVideo` 已覆盖全部非静态图本地视频，无需改动 |
-| P3-1 | 10-bit / HDR 交换链（scRGB） | M4 | 全仓库 42 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 的呈现路径 | HDR 屏色域与渐变明显更好 | 增强 | 高：捕获仍 SDR，需色调映射 | 3 天 | ⬜ 待评估 |
-| P3-2 | 模糊质量升级（金字塔）+ 暗部抖动 | M4 | material Shader 源与 `compile-material-shaders.cpp` | 光晕更干净、无色带；GPU 可能持平 | 增强 | 中：需 B5 人工确认 | 2–3 天 | ⬜ 待评估 |
-| P3-3 | 本地视频壁纸改原生 Media Foundation 管线 | M5 | 新增原生渲染器，保留 mpv + `lume-mpv-stream.dll` 处理加密流 | 去掉 mpv 子进程 | 增强（同画质） | 很高 | 1–2 周 | ⬜ 仅评估 |
+
+
+| 编号   | 工作项                               | 批次 | 改动位置                                                                                      | 预期收益                                                                                                      | 体验影响               | 风险                                                        | 预估    | 状态                                     |
+| ---- | --------------------------------- | -- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------- | ----- | -------------------------------------- |
+| P0-1 | 基线采样（B1–B4）                       | M0 | 无代码，运行 `Measure-Desktop.ps1`                                                              | 建立可比较数据                                                                                                   | 无                  | —                                                         | 0.5 天 | 🔄 优化前 ice idle 基线已采；优化后已跑两轮；原版不采      |
+| P1-1 | Release 启用 LTO（`/GL + /LTCG`）     | M1 | `native-rebuild/CMakeLists.txt`                                                           | 跨编译单元内联，热路径 2–8% CPU                                                                                      | 零损                 | 链接时间变长；/GL 不与增量调试混用（仅 Release）                            | 已完成   | ✅ 已推送 `ac339a8`，待 CI 结果                |
+| P1-2 | 两阶段 PGO                           | M1 | `.github/workflows/windows-build.yml`、CMake                                               | 分支预测与代码布局进一步优化，约 3–10%                                                                                    | 零损                 | GitHub Actions runner 无交互桌面，无法跑真实动画训练                     | —     | ⏸ 暂缓：需本地 MSVC 环境手动做训练                  |
+| P1-3 | 渲染循环复用 overlay 缓冲，去掉每帧堆分配         | M1 | `material_engine.cpp:141, 1054, 1546-1551`                                                | 每帧少 2 次堆分配；移除从未写入的 `discs` 字段拷贝                                                                           | 减少掉帧概率（正向）         | 低                                                         | 已完成   | ✅ 已推送 `1164158`，待 CI 结果                |
+| P1-8 | 玻璃场景 Z 序扫描复用缓冲                    | M1 | `platform/windows/material/glass-scene.h:90,102,169,332`                                  | `SourcesBelow` 每帧不再新建 `sources`/`uncovered`/`pieces` 三组 vector，改成成员与 thread\_local 复用；`Subtract` 改为写入输出参数 | 减少掉帧概率（正向）         | 低：只改缓冲归属，不改遍历与判定逻辑                                        | 已完成   | ✅ 已推送 `bdd4581`，已随构建验证                |
+| P1-9 | 静态帧跳过 overlay 加锁与拷贝 | M1 | `material_engine.cpp:120, 1058, 1188, 1551, 1946` | 新增 `overlayRevision`：未变化时渲染帧不再锁 `discsMutex`、不再拷贝 lenses/panels；timeline 每帧更新照常递增并拷贝 | 减少掉帧概率（正向） | 低：仅增加版本判断 | 已完成 | ✅ 已推送 `596d442`，待构建验证 |
+| P1-4 | 共享 WGC 捕获层 `DesktopCaptureBroker` | M2 | `platform/windows/material/glass-capture.h`、`glass-scene.h` | 原版已按 HWND 共享 WGC 会话与帧纹理 | 无需改动 | — | — | ✅ 核查结论：`GlassCaptureRegistry::captures_` 按 HWND 复用同一 `Capture`，`operationMutex` 保证单一 worker 出帧，其余复用 `view` 并由 `FrameNotifications` 唤醒，原计划项原版已实现 |
+| P1-5 | 隐藏 / 遮挡时 `IDXGIDevice3::Trim()`   | M2 | 需要全局协调，见风险登记                                                                              | 闲置显存还给系统                                                                                                  | 不可见                | 中：同一适配器上多个玻璃实例共享一个 `Graphics` 设备，单个 worker 调用会牵连仍在显示的兄弟实例 | 1 天   | ⏸ 延后：改为进程级空闲时统一 Trim                   |
+| P1-6 | 轮询改事件驱动 + 长心跳                     | M2 | `dock_session.cpp:1090-1091`、`wallpaper_session.cpp:2322`                                 | 减少空转唤醒                                                                                                    | 响应延迟要求 ≤1 帧，不变     | 中：需确认 WinEventHook 无漏事件                                   | 1 天   | ⬜ 待执行                                  |
+| P1-7 | 裁剪模块从构建中真正排除                      | M2 | `cmake/Account.cmake`、`MenuBar.cmake`、`SettingsShell.cmake`、`navigation.h`                | 缩短 CI 构建、减小体积                                                                                             | 运行时不变（本就未接入）       | 中：`upgrade_profile` 仍依赖 icons/menu-bar core 的反序列化         | 1 天   | ⬜ 待执行                                  |
+| P2-1 | EcoQoS 仅限后台空闲线程 + 线程命名            | M3 | 壁纸 actor、图标宿主、托盘轮询；`SetThreadDescription`                                                 | 省电、降后台功耗                                                                                                  | 动画 / 输入线程不碰        | 中：需 B4 证明帧分布不变                                            | 1 天   | ⬜ 待执行                                  |
+| P2-2 | 本地视频壁纸 `--d3d11va-zero-copy=yes`  | M3 | `mpv_process_controller.cpp:930, 1018`                                                    | 少一次 GPU 拷贝，同帧率同画质                                                                                         | 正向                 | 无                                                         | —     | ✅ 已是现状：`localVideo` 已覆盖全部非静态图本地视频，无需改动 |
+| P3-1 | 10-bit / HDR 交换链（scRGB）           | M4 | 全仓库 42 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 的呈现路径                                               | HDR 屏色域与渐变明显更好                                                                                            | 增强                 | 高：捕获仍 SDR，需色调映射                                           | 3 天   | ⬜ 待评估                                  |
+| P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | material Shader 源与 `compile-material-shaders.cpp`                                         | 光晕更干净、无色带；GPU 可能持平                                                                                        | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | ⬜ 待评估                                  |
+| P3-3 | 本地视频壁纸改原生 Media Foundation 管线     | M5 | 新增原生渲染器，保留 mpv + `lume-mpv-stream.dll` 处理加密流                                              | 去掉 mpv 子进程                                                                                                | 增强（同画质）            | 很高                                                        | 1–2 周 | ⬜ 仅评估                                  |
 
 ### P1-3 实际落地方式（2026-12-30，`1164158`）
 
-- `lenses` / `discs` 从「每帧在循环体内声明新 vector」改为渲染线程的循环外常驻缓冲（`material_engine.cpp:1054`），每帧 `clear()` 后 `assign/insert` 复用已有容量，热帧不再有堆分配。
-- 删除了从未被写入的 `GlassInstance::discs` 字段及其每帧拷贝（全仓库仅读不写，属于死字段）。
-- 未改锁与语义：仍保留 `discsMutex` 短暂拷贝（列表上限 16 个 lens / 8 个 panel，POD 拷贝成本可忽略），避免动 UI 与渲染线程共享状态带来的错位风险。
-- 验收：B4 不降、B5 逐像素为 0、`remake-desktop-widgets` / `remake-island` / `remake-materials` 用例全过。
+
+
+* `lenses` / `discs` 从「每帧在循环体内声明新 vector」改为渲染线程的循环外常驻缓冲（`material_engine.cpp:1054`），每帧 `clear()` 后 `assign/insert` 复用已有容量，热帧不再有堆分配。
+
+* 删除了从未被写入的 `GlassInstance::discs` 字段及其每帧拷贝（全仓库仅读不写，属于死字段）。
+
+* 未改锁与语义：仍保留 `discsMutex` 短暂拷贝（列表上限 16 个 lens / 8 个 panel，POD 拷贝成本可忽略），避免动 UI 与渲染线程共享状态带来的错位风险。
+
+* 验收：B4 不降、B5 逐像素为 0、`remake-desktop-widgets` / `remake-island` / `remake-materials` 用例全过。
 
 ## 4. 里程碑与排期
 
 每个「天」按可用的开发回合估算；每次推送 main 触发 GitHub Actions 约 20–40 分钟，一次只推一项以便归因。
 
-| 里程碑 | 内容 | 出口条件 | 预估 | 状态 |
-|---|---|---|---|---|
-| M0 基线 | P0-1 | B1–B4 有原版与当前两组数据 | 0.5 天 | ⬜ |
-| M1 纯减法 | P1-1、P1-3（P1-2/P1-5 暂缓） | 全部合并；B4/B5/B6 全过；CPU 不高于基线、动画帧不差于基线 | 2–3 天 | 🔄 代码已推送（`ac339a8`、`1164158`），待 CI 与基线采样 |
-| M2 架构 | P1-4、P1-6、P1-7 | 共享捕获落地；帧时间不降；构建时间下降 | 4–6 天 | ⬜ |
-| M3 调度与壁纸 | P2-1、P2-2 | 后台线程 EcoQoS；动画帧分布不变；本地视频零拷贝 | 1–2 天 | ⬜ |
-| M4 观感增强 | P3-1、P3-2 | HDR/模糊升级完成且 B5 人工确认改善 | 1 周 | ⬜ |
-| M5 深水区 | P3-3 | 单独立项评估，不阻塞以上 | 1–2 周 | ⬜ 仅评估 |
+
+
+| 里程碑      | 内容                      | 出口条件                                | 预估    | 状态                                       |
+| -------- | ----------------------- | ----------------------------------- | ----- | ---------------------------------------- |
+| M0 基线    | P0-1                    | B1–B4 有原版与当前两组数据                    | 0.5 天 | ⬜                                        |
+| M1 纯减法   | P1-1、P1-3（P1-2/P1-5 暂缓） | 全部合并；B4/B5/B6 全过；CPU 不高于基线、动画帧不差于基线 | 2–3 天 | 🔄 代码已推送（`ac339a8`、`1164158`），待 CI 与基线采样 |
+| M2 架构    | P1-4、P1-6、P1-7          | 共享捕获落地；帧时间不降；构建时间下降                 | 4–6 天 | ⬜                                        |
+| M3 调度与壁纸 | P2-1、P2-2               | 后台线程 EcoQoS；动画帧分布不变；本地视频零拷贝         | 1–2 天 | ⬜                                        |
+| M4 观感增强  | P3-1、P3-2               | HDR / 模糊升级完成且 B5 人工确认改善             | 1 周   | ⬜                                        |
+| M5 深水区   | P3-3                    | 单独立项评估，不阻塞以上                        | 1–2 周 | ⬜ 仅评估                                    |
 
 ## 5. 当前进度（2026-12-30）
 
-- 已完成并推送 main、等待 CI 验证：
-  - **P1-1 LTO** → `ac339a8`（`/GL + /LTCG`，仅 Release）。
-  - **P1-3 去每帧堆分配** → `1164158`（渲染循环复用 overlay 缓冲，删除死字段 `GlassInstance::discs`）。
-  - **P1-8 玻璃场景扫描复用缓冲** → `bdd4581`（`SourcesBelow` 不再每帧新建 vector）。
-- 采样脚本修复：`f8277b1`（`-ShellId` 与内置变量冲突，改名 `-ShellPid`）。
-- 按用户要求不再采原版对照，以当前已安装 ice 版 idle 数据为基线，后续优化版与之比较。
-- 已确认无需改动：**P2-2** 本地视频零拷贝已是现状（`localVideo` 覆盖全部非静态图本地视频）。
-- 暂缓两项：**P1-2 PGO**（Actions runner 无交互桌面，改为本地有 MSVC 时手动做）；**P1-5 进程级 Trim**（同一适配器多玻璃实例共享 `Graphics` 设备，单 worker Trim 会影响兄弟实例，挪到 M2 做全局空闲协调）。
-- 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
-- 完成度：14 个工作项中 4 项完成/确认（P1-1、P1-3、P1-8、P2-2，约 29%），2 项暂缓，8 项待做；M1 代码部分完成，等待 CI 结果和采样对比。
-- 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
-- 下一步：CI 确认 `1164158` 通过后，进入 M2 第一项 **P1-4 共享 WGC 捕获层**（需先读透 `glass-capture.h` / `glass-scene.h` 的会话与退役逻辑）。
-- 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
+
+
+* 已完成并推送 main（前 3 项已经用户 12-30 安装的构建验证编译通过，见第 2 节实测）：
+
+
+  * **P1-1 LTO** → `ac339a8`（`/GL + /LTCG`，仅 Release）。
+
+  * **P1-3 去每帧堆分配** → `1164158`（渲染循环复用 overlay 缓冲，删除死字段 `GlassInstance::discs`）。
+
+  * **P1-8 玻璃场景扫描复用缓冲** → `bdd4581`（`SourcesBelow` 不再每帧新建 vector）。
+
+* 新完成、待下次构建验证：**P1-9 静态帧跳过 overlay 加锁与拷贝** → `596d442`（`overlayRevision` 版本号门控）。
+
+* 复核 **P1-4**：原版 `GlassCaptureRegistry` 已按 HWND 共享 WGC 会话与帧纹理，原计划项无需改动。
+
+* 采样脚本修复：`f8277b1`（`-ShellId` 与内置变量冲突，改名 `-ShellPid`）。
+
+* 按用户要求不再采原版对照，以当前已安装 ice 版 idle 数据为基线，后续优化版与之比较。
+
+* 已确认无需改动：**P2-2** 本地视频零拷贝已是现状（`localVideo` 覆盖全部非静态图本地视频）。
+
+* 暂缓两项：**P1-2 PGO**（Actions runner 无交互桌面，改为本地有 MSVC 时手动做）；**P1-5 进程级 Trim**（同一适配器多玻璃实例共享 `Graphics` 设备，单 worker Trim 会影响兄弟实例，挪到 M2 做全局空闲协调）。
+
+* 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
+
+* 完成度：16 个工作项中 6 项完成 / 确认（P1-1、P1-3、P1-4、P1-8、P1-9、P2-2，约 38%），2 项暂缓（P1-2、P1-5），剩余 6 项待做（P1-6、P1-7、P2-1、P3-1、P3-2、P3-3）；M1 纯减法全部完成。
+
+* 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
+
+* 下一步：待 `596d442` 构建验证后，按序从 M2 的 **P1-6 轮询改事件驱动 + 长心跳** 继续。
+
+* 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 
 ## 6. 每项变更的交付流程
 
+
+
 1. 本地改单一项 → `git commit` 单独提交 → `git push origin main`。
-2. 等待 Actions（约 20–40 分钟），由用户反馈截图/日志。
+
+2. 等待 Actions（约 20–40 分钟），由用户反馈截图 / 日志。
+
 3. 失败则只修该项并追加提交，不累计下一项。
+
 4. 成功则对照 B1–B6 复测；通过后把本文件对应状态改为 ✅ 并登记提交号；未通过 `git revert <hash>`。
+
 5. 每项改动不超过 1 个关注点；涉及渲染的项（P1-3、P1-4）必须先有 B4 基线。
 
 ## 7. 风险登记
 
-| 风险 | 影响 | 缓解 |
-|---|---|---|
-| `/GL` 与其他编译选项冲突导致链接失败 | CI 红 | 单独提交 `ac339a8`，失败即 revert，仅影响 Release |
-| P1-3 引入数据竞争或画面错位 | 玻璃闪动/崩溃 | 实际实现只做缓冲复用、不改锁与写入语义；B5 截图对比 + 现有单测 |
-| 进程内其他玻璃实例共用 `Graphics` 设备，单实例 Trim 影响它们 | 兄弟组件短暂卡顿 | P1-5 延后，改为进程级空闲协调后再做 |
-| P1-4 共享 WGC 生命周期管理错误 | 捕获黑屏/句柄泄漏 | 沿用现有 `CaptureRetirementQueue` 退役机制和 `CaptureRetirementSlot` |
-| EcoQoS 误降到交互线程 | 动画卡顿 | 只对明确空闲的 actor/宿主线程设置，B4 校验 |
-| CI 结果读取受限（私有仓库 API 404） | 无法自动确认 | 依赖用户提供 Actions 截图/日志，与之前流程一致 |
+
+
+| 风险                                      | 影响          | 缓解                                                          |
+| --------------------------------------- | ----------- | ----------------------------------------------------------- |
+| `/GL` 与其他编译选项冲突导致链接失败                   | CI 红        | 单独提交 `ac339a8`，失败即 revert，仅影响 Release                       |
+| P1-3 引入数据竞争或画面错位                        | 玻璃闪动 / 崩溃   | 实际实现只做缓冲复用、不改锁与写入语义；B5 截图对比 + 现有单测                          |
+| 进程内其他玻璃实例共用 `Graphics` 设备，单实例 Trim 影响它们 | 兄弟组件短暂卡顿    | P1-5 延后，改为进程级空闲协调后再做                                        |
+| P1-4 共享 WGC 生命周期管理错误                    | 捕获黑屏 / 句柄泄漏 | 沿用现有 `CaptureRetirementQueue` 退役机制和 `CaptureRetirementSlot` |
+| EcoQoS 误降到交互线程                          | 动画卡顿        | 只对明确空闲的 actor / 宿主线程设置，B4 校验                                |
+| CI 结果读取受限（私有仓库 API 404）                 | 无法自动确认      | 依赖用户提供 Actions 截图 / 日志，与之前流程一致                              |
 
 ## 8. 验证命令速查
 
-```powershell
+
+
+```
 # 编译（本机有 MSVC 时）
 cd native-rebuild; cmake --preset settings-shell; cmake --build --preset settings-shell
 # 回归
