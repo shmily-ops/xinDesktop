@@ -63,6 +63,7 @@ inline constexpr wchar_t IslandClass[] = L"LumeWindowsDynamicIsland";
 inline constexpr wchar_t LaunchpadClass[] = L"LumeDockLaunchpad";
 inline constexpr wchar_t CollectionPopupClass[] = L"LumeDockCollectionPopup";
 inline constexpr wchar_t WidgetMenuClass[] = L"LumeWidgetMenuWindow";
+inline constexpr wchar_t GlassMenuClass[] = L"LumeGlassMenuWindow";
 inline constexpr wchar_t ManagerClass[] = L"LumeOriginalPageWindow";
 inline constexpr wchar_t TrayClass[] = L"LumeNativeApplicationTray";
 inline constexpr wchar_t GlassSurfaceClass[] = L"LumeSharedMaterialSurfaceV1";

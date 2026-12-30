@@ -2796,9 +2796,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         return 0;
     }
     // Clear runtime SetSystemCursor overrides left by older pointer-theme
-    // sessions. Reloading the saved HKCU scheme changes neither the user's
-    // cursor theme nor any foreground application's ShowCursor counter.
-    SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0);
+    // sessions. Never reload while a fullscreen game is active: a game caches
+    // its hardware cursor handle, and SPI_SETCURSORS invalidates it.
+    QUERY_USER_NOTIFICATION_STATE notificationState = QUNS_ACCEPTS_NOTIFICATIONS;
+    const bool fullscreenActive = SUCCEEDED(SHQueryUserNotificationState(&notificationState)) &&
+        (notificationState == QUNS_BUSY || notificationState == QUNS_RUNNING_D3D_FULL_SCREEN ||
+         notificationState == QUNS_PRESENTATION_MODE);
+    if (!fullscreenActive) SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0);
     int result = 1;
     if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
         privateSettings = PrivateSettingsDirectory();
