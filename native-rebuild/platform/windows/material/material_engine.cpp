@@ -115,6 +115,9 @@ struct GlassInstance {
   std::atomic<unsigned> scenePixels{0};
   std::atomic<unsigned> surfacePixels{0};
   std::atomic<unsigned> revision{0};
+  // Bumped whenever `lenses` or `panels` change, so an idle render frame can
+  // skip the overlay mutex and copy entirely.
+  std::atomic<unsigned> overlayRevision{0};
   std::atomic<std::uint64_t> displayGeneration{0};
   std::atomic<HRESULT> lastError{S_OK};
   std::atomic<bool> sampleRequested{false};
@@ -1052,6 +1055,7 @@ bool InitializeAndRun(GlassInstance* glass) {
   // only change on interaction; keeping the capacity avoids two heap
   // allocations on every presented frame.
   std::vector<GlassOverlay> lenses, discs;
+  unsigned renderedOverlayRevision = ~0u;
   while (!glass->stop.load(std::memory_order_relaxed)) {
     // A revoked grant switches the existing canvas to wallpaper. An ordinary
     // geometry update must never restart an unavailable capture session.
@@ -1181,6 +1185,7 @@ bool InitializeAndRun(GlassInstance* glass) {
                 p.radius < 0 ? p.radius : mix(p.radius, q.radius)});
           }
         }
+        ++glass->overlayRevision;
         // Keep presenting every refresh until a refresh past the last frame.
         timelineActive = t <= static_cast<double>(last) + 1.0 / glass->timelineStep * refreshMs + 1;
       }
@@ -1543,9 +1548,11 @@ bool InitializeAndRun(GlassInstance* glass) {
     context->ClearRenderTargetView(target, transparent);
     context->PSSetShader(UsesStudioShader(glass) ? studioShader.Get() :
         glass->frosted ? frostedShader.Get() : pixelShader.Get(), nullptr, 0);
-    lenses.clear();
-    discs.clear();
-    {
+    const unsigned overlayRev = glass->overlayRevision.load(std::memory_order_acquire);
+    if (overlayRev != renderedOverlayRevision) {
+      renderedOverlayRevision = overlayRev;
+      lenses.clear();
+      discs.clear();
       std::lock_guard<std::mutex> lock(glass->discsMutex);
       lenses.assign(glass->lenses.begin(), glass->lenses.end());
       discs.insert(discs.end(), glass->panels.begin(), glass->panels.end());
@@ -1936,6 +1943,7 @@ void Configure(GlassInstance& g,const LumeMaterialParameters& p) {
   {std::lock_guard<std::mutex> lock(g.discsMutex);g.lenses.clear();
    if(p.size>=LumeMaterialParametersV10Size)
      for(uint32_t i=0;i<p.lensCount;++i){const auto& r=p.lenses[i];g.lenses.push_back({r.x,r.y,r.width,r.height,r.radius});}}
+  ++g.overlayRevision;
   ++g.revision;g.wake->Notify();
 }
 // The DLL can stay loaded while the last material worker closes and another
