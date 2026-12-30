@@ -5,12 +5,12 @@ param(
     [Parameter(Mandatory)][ValidateSet('idle','wallpaper','dock','island','all','fullscreen','covered','lock')][string]$Scenario,
     [ValidateRange(10,14400)][int]$Seconds = 120,
     [ValidateRange(1,30)][int]$Interval = 5,
-    [int]$ShellId = 0,
+    [int]$ShellPid = 0,
     [switch]$IncludeGpu
 )
 $ErrorActionPreference = 'Stop'
-$shells = @(Get-Process -Name LumeShell -ErrorAction SilentlyContinue | Where-Object { !$ShellId -or $_.Id -eq $ShellId })
-if ($shells.Count -ne 1) { throw 'Start one LumeShell.exe, or select it with -ShellId.' }
+$shells = @(Get-Process -Name LumeShell -ErrorAction SilentlyContinue | Where-Object { !$ShellPid -or $_.Id -eq $ShellPid })
+if ($shells.Count -ne 1) { throw 'Start one LumeShell.exe, or select it with -ShellPid.' }
 $shell = $shells[0]
 $session = $shell.SessionId
 $root = Join-Path $env:LOCALAPPDATA 'LumeLocal\Measurements'

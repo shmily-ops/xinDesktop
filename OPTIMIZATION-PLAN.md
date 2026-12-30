@@ -33,13 +33,13 @@
 | B5 | 画面一致性：Dock、灵动岛、各玻璃组件区域截图逐像素对比 | 固定壁纸与窗口布局，改前改后各截一张 | P1 项差异必须为 0；P3 项差异需人工确认是改善 |
 | B6 | 行为回归：10 个 ctest 用例 + 手动冒烟（Dock 右键菜单、灵动岛召唤、桌面图标隐藏、壁纸恢复） | GitHub Actions `ctest` + 人工 | 全绿 |
 
-**目前状态**：B1–B4 尚未采样（本机 `%LOCALAPPDATA%\LumeLocal\Measurements` 为空）；B6 上次全绿在 run #13（`da3b7ca`）。
+**目前状态（2026-12-30 首次采样）**：B1 已对当前已安装的 ice 版（`D:\Lume\LumeShell.exe`，ProductName=ice，构建于 12-30 02:55，早于 `ac339a8`）采样一轮 idle 120s：LumeShell CPU 平均 0.68% / P95 1.17% / P99 1.21% / 最大 1.71%，私有内存峰值 144.0 MB、工作集峰值 186.3 MB、64 线程、1076 句柄；子进程 mpv CPU 平均 0.06%、最忙 GPU 引擎 4%、私有内存 395.5 MB；LumeIconHost 未运行；DWM CPU 平均 0.37%。原版 Lume 基线（B1 `-Build original`）未采，因本机当前只装了 ice。B2/B3/B5 未采；B6 上次全绿在 run #13（`da3b7ca`）。原始数据：`%LOCALAPPDATA%\LumeLocal\Measurements\local-idle-20261230-132652-706.csv` 与对应 summary。
 
 ## 3. 工作项总表
 
 | 编号 | 工作项 | 批次 | 改动位置 | 预期收益 | 体验影响 | 风险 | 预估 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| P0-1 | 原版 vs 当前基线采样（B1–B4） | M0 | 无代码，运行 `Measure-Desktop.ps1` | 建立可比较数据 | 无 | 需先装原版 1.2.0 | 0.5 天 | ⬜ 待执行 |
+| P0-1 | 原版 vs 当前基线采样（B1–B4） | M0 | 无代码，运行 `Measure-Desktop.ps1` | 建立可比较数据 | 无 | 需先装原版 1.2.0 | 0.5 天 | 🔄 ice idle 已采（B1）；原版待装；B2/B3 待采 |
 | P1-1 | Release 启用 LTO（`/GL + /LTCG`） | M1 | `native-rebuild/CMakeLists.txt` | 跨编译单元内联，热路径 2–8% CPU | 零损 | 链接时间变长；/GL 不与增量调试混用（仅 Release） | 已完成 | ✅ 已推送 `ac339a8`，待 CI 结果 |
 | P1-2 | 两阶段 PGO | M1 | `.github/workflows/windows-build.yml`、CMake | 分支预测与代码布局进一步优化，约 3–10% | 零损 | GitHub Actions runner 无交互桌面，无法跑真实动画训练 | — | ⏸ 暂缓：需本地 MSVC 环境手动做训练 |
 | P1-3 | 渲染循环复用 overlay 缓冲，去掉每帧堆分配 | M1 | `material_engine.cpp:141, 1054, 1546-1551` | 每帧少 2 次堆分配；移除从未写入的 `discs` 字段拷贝 | 减少掉帧概率（正向） | 低 | 已完成 | ✅ 已推送 `1164158`，待 CI 结果 |
