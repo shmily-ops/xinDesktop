@@ -172,8 +172,9 @@ class WindowWake {
     inline static thread_local bool changed_ = false;
     static void CALLBACK Changed(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) {
         if (!window || object != OBJID_WINDOW || child != CHILDID_SELF) return;
-        const HWND root = GetAncestor(window, GA_ROOT);
-        if (root && root != window) return;
+        // Top-level windows include owned popups (GA_ROOT would skip them).
+        const HWND parent = GetAncestor(window, GA_PARENT);
+        if (parent && parent != GetDesktopWindow()) return;
         changed_ = true;
     }
     static void CALLBACK Raised(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
