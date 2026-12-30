@@ -90,7 +90,7 @@
 | P2-5 | 局部更新：`LayeredSurface` 脏矩形 / Dock 图标层 | M3 | `platform/windows/widget_ui/layered_surface.h`、`layered_surface_diff.h`、`widget_canvas.cpp`、`tests/unit/layered_surface_dirty_test.cpp` | WIC 帧锁内与 DIB 上一帧逐行比较，记录变化包围盒；`PresentFrame` 同窗口/尺寸/位置/透明度下用 `UpdateLayeredWindowIndirect(prcDirty)` 只提交变化区域，完全相同帧跳过上传；位置/透明度变化或脏区上传失败回退全量 `UpdateLayeredWindow` | 需保证无残影；脏区上传失败自动回退 | 中：需实机验证 `prcDirty` 无残影与部分更新收益 | 1–2 天 | ✅ 已推送 `f749c48`，已安装验证 |
 | P2-2 | 本地视频壁纸 `--d3d11va-zero-copy=yes`  | M3 | `mpv_process_controller.cpp:930, 1018`                                                    | 少一次 GPU 拷贝，同帧率同画质                                                                                         | 正向                 | 无                                                         | —     | ✅ 已是现状：`localVideo` 已覆盖全部非静态图本地视频，无需改动 |
 | P3-1 | 10-bit / HDR 交换链（scRGB）           | M4 | 全仓库 42 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 的呈现路径                                               | HDR 屏色域与渐变明显更好                                                                                            | 增强                 | 高：捕获仍 SDR，需色调映射                                           | 3 天   | ⬜ 待评估                                  |
-| P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | `platform/windows/material/materials/frosted-glass.h`（`compile-material-shaders` 自动重编）                     | 宽磨砂（Widget/覆盖面板/Dock）由 81 次单 mip 高斯改为 mip 金字塔两级 4-tap 样条核（8 次采样，按方差匹配原核）；全部磨砂输出加 IGN 有序抖动消 8-bit 暗部色带 | 光晕更干净、无色带；GPU 持平或下降 | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | 🔄 原型已实现，待安装前后对比确认                                  |
+| P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | `platform/windows/material/materials/frosted-glass.h`（`compile-material-shaders` 自动重编）                     | 宽磨砂（Widget/覆盖面板/Dock）由 81 次单 mip 高斯改为 mip 金字塔两级 4-tap 样条核（8 次采样，按方差匹配原核）；全部磨砂输出加 IGN 有序抖动消 8-bit 暗部色带 | 光晕更干净、无色带；GPU 持平或下降 | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | 🔄 自测无回归；性能持平略降；观感差异接近不可见，待 B5 确认保留/回退 |
 | P3-3 | 本地视频壁纸改原生 Media Foundation 管线     | M5 | 新增原生渲染器，保留 mpv + `lume-mpv-stream.dll` 处理加密流                                              | 去掉 mpv 子进程                                                                                                | 增强（同画质）            | 很高                                                        | 1–2 周 | ⬜ 仅评估                                  |
 
 ### P1-6 实际落地方式（2026-12-30，`e5da5ca`）
@@ -165,9 +165,9 @@
 
 * 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
 
-* 完成度：已完成 / 确认 12 项（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-1、P2-2、P2-3、P2-4、P2-5），2 项暂缓（P1-2、P1-5）；P2-5 已推送 `f749c48` 并已安装验证；P3-2 原型已实现待构建/安装后 B5 前后对比确认；P3-1/P3-3 待评估。
+* 完成度：已完成 / 确认 12 项（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-1、P2-2、P2-3、P2-4、P2-5），2 项暂缓（P1-2、P1-5）；P2-5 已推送 `f749c48` 并已安装验证；P3-2 原型 `c7924fb` 自测无回归、性能持平略降、观感差异接近不可见，待 B5 确认保留/回退；P3-1/P3-3 待评估。
 
-* 下一步：P3-2 原型安装后做前后对比截图与 B5 人工确认；通过后按顺序评估 P3-1 HDR/10-bit 交换链，P3-3 Media Foundation 仅作专项评估；P1-2、P1-5 维持暂缓。
+* 下一步：根据 B5 确认结果处理 P3-2（若无明确观感改善则回退 `bac4c92` 的金字塔/抖动或仅保留确认有效的部分）；之后按顺序评估 P3-1 HDR/10-bit 交换链，P3-3 Media Foundation 仅作专项评估；P1-2、P1-5 维持暂缓。
 
 * 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
 
@@ -185,6 +185,10 @@
   * 新增 `FrostNoise`（interleaved gradient noise `frac(52.9829189*frac(dot(pixel,(0.06711056,0.00583715))))`）与 `FrostOutput`：对 premultiplied color（三通道相位偏移 0/0.382/0.618）与 body/shadow alpha 做无偏 1/255 有序抖动，减少 8-bit 暗部渐变色带；`mask<=0` 的纯阴影分支同样抖动，纯透明 `mask<=0`/`sum.a<0.0001` 仍输出 `(0,0,0,0)`，`alpha=0` 时 RGB 仍为 0。
   * 本地无 MSVC/HLSL 编译器，只做了源码/数学核对；基线截图已存 `%TEMP%\p32-before-desktop.png`（2560×1440）及 `p32-before-widgets.jpg`/`p32-before-dock.jpg`；待安装后同壁纸/同窗口布局截 after，对比 Widget/Dock 毛玻璃光晕、暗部色带、边缘与文字清晰度，并由 B5 人工确认是否保留。
   * 首次 Actions（run 52729842442）在构建 `compile-material-shaders.cpp` 时失败（MSVC `cl` 退出码 2）：改动新增约 2.6KB 后单个 raw string 达 18,526 字符，超过 MSVC 单字符串字面量 16,380 字符上限（旧版 16,262 刚好未超）。已把 `kFrostedGlassPixelShader` 拆成 3 段相邻 raw string 拼接（4,584 / 6,052 / 7,890 字符），总长不变；重新推送后需确认 Actions 通过 C++ 编译并继续到 HLSL `D3DCompile`。
+  * 2026-12-30 18:56 安装 `c7924fb` 构建（`LumeShell.exe` 13,038,080 字节 18:44:40，`LumeGlass.dll` 971,264 字节 18:39:54，PID 21804）自测：
+    * 无回归：桌面启动正常；music pause 后桌面音乐卡片保留标题/播放键，灵动岛紧凑胶囊保留标题/静置频谱，resume 恢复封面；Dock hover 预览正常；Widget/Dock 边缘、圆角、阴影、文字清晰度未见异常。
+    * 视觉对比（同壁纸同位置，`p32-before-desktop.png` vs `p32-after-clean.png`）：背景区因飘雪动画本身 MAE 4.14/255；Widget 纯玻璃区域 MAE 0.25/255、max 1，双 Widget 间隙 MAE 0.22/255、max 2——输出基本一致，仅见 1 LSB 抖动差异；当前壁纸下未见明显光晕/格纹/色带改善，也未变糊。观感正向**尚未证明**，属于“不回归、差异接近不可见”；按 B5 人工确认决定保留或回退金字塔（若无可感知改善，建议只保留抖动或整体回退）。
+    * 性能（干净桌面 120s，均 23 样本）：暂停 0.182% / P95 0.293% / P99 0.311% / max 0.421%，WS 174.2MB / private 131.5MB，threads 66 / handles 1079，DWM 0.025%（P2-5 暂停 0.189% / 0.31 / 0.33 / 0.33，DWM 0.033%，内存 +3.7MB/+2.1MB，在会话波动范围）；播放+频谱 0.689% / P95 0.844% / P99 0.936% / max 1.119%，WS 173.5MB / private 127.5MB，DWM 0.213%（P2-5 播放且设置窗口打开为 0.75% / 0.94 / 1.16，DWM 0.235%；窗口状态不完全相同，仅作趋势参考）。结论：性能方向轻微正向或持平，未测到倒退，GPU 收益幅度有限。
 
 * 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 
