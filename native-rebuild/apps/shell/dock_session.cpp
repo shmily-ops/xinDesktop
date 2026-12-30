@@ -1772,7 +1772,7 @@ struct DockSession::Impl {
         // Read on demand: the settings page can change this between two clicks.
         if (!ReadMenuStyle(GetMenuStylePreferencesPath(), style)) style = DefaultMenuStyle;
         menu.style = style;
-        menu.title = item.name;
+        menu.title = OrganizerWide(item.name);
         const auto add = [&](A action) { menu.actions |= DockShellMenuBit(action); };
         if (item.kind == K::Collection) {
             add(A::Open); add(A::RenameCollection); add(A::DeleteCollection);

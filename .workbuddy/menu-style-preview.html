@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Lume 右键菜单样式预览</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+  body {
+    background: #0b0d14;
+    color: #e8e8f0;
+    overflow: hidden;
+    display: flex;
+  }
+
+  /* ---------- 模拟桌面 ---------- */
+  .stage {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 70% 55% at 22% 28%, rgba(88, 76, 180, .55), transparent 70%),
+      radial-gradient(ellipse 60% 50% at 78% 22%, rgba(28, 122, 158, .48), transparent 70%),
+      radial-gradient(ellipse 80% 60% at 52% 92%, rgba(124, 48, 118, .38), transparent 72%),
+      linear-gradient(155deg, #12142a 0%, #0d1322 45%, #161024 100%);
+  }
+  .stage::after {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px);
+    background-size: 26px 26px;
+    opacity: .35;
+    pointer-events: none;
+  }
+  .wallpaper-art {
+    position: absolute; width: 520px; height: 520px; left: 18%; top: 8%;
+    border-radius: 50%;
+    background: conic-gradient(from 40deg, rgba(255,150,210,.16), rgba(110,190,255,.14), rgba(255,210,140,.10), rgba(255,150,210,.16));
+    filter: blur(60px);
+    pointer-events: none;
+  }
+
+  /* ---------- 顶部说明 ---------- */
+  .stage-title {
+    position: absolute; left: 32px; top: 26px; z-index: 2;
+    font-size: 13px; letter-spacing: .04em; color: rgba(255,255,255,.62);
+  }
+  .stage-title strong { color: #fff; font-size: 17px; display: block; margin-bottom: 5px; font-weight: 600; }
+
+  /* ---------- 模拟 Dock ---------- */
+  .dock {
+    position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px;
+    border-radius: 22px;
+    background: rgba(26, 28, 38, .56);
+    backdrop-filter: blur(26px) saturate(160%);
+    -webkit-backdrop-filter: blur(26px) saturate(160%);
+    border: 1px solid rgba(255,255,255,.14);
+    box-shadow: 0 18px 50px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12);
+    z-index: 3;
+  }
+  .icon {
+    width: 46px; height: 46px; border-radius: 13px;
+    display: grid; place-items: center;
+    font-size: 21px; color: #fff; cursor: default;
+    box-shadow: 0 6px 16px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.28);
+    border: 1px solid rgba(255,255,255,.12);
+    transition: transform .2s cubic-bezier(.2,.9,.3,1.2);
+  }
+  .icon:hover { transform: translateY(-7px) scale(1.14); }
+  .icon.active { position: relative; }
+  .icon.active::after {
+    content: ""; position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%);
+    width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,.85);
+  }
+  .i-edge { background: linear-gradient(145deg,#5b8cff,#2b4fd8); }
+  .i-file { background: linear-gradient(145deg,#ffc45c,#e68a2e); }
+  .i-code { background: linear-gradient(145deg,#4b4f62,#232634); }
+  .i-music { background: linear-gradient(145deg,#ff6b8b,#c83157); }
+  .i-chat { background: linear-gradient(145deg,#5be08a,#1fa65a); }
+  .i-set { background: linear-gradient(145deg,#9aa3b8,#626a7e); }
+  .dock-sep { width: 1px; height: 30px; background: rgba(255,255,255,.16); margin: 0 2px; }
+
+  /* ---------- 菜单通用 ---------- */
+  .menu-wrap { position: absolute; z-index: 5; }
+  .menu {
+    --bg: rgba(28, 30, 38, .72);
+    --fg: rgba(242, 242, 247, .94);
+    --disabled: rgba(180, 180, 195, .42);
+    --hover: rgba(255, 255, 255, .14);
+    --sep: rgba(255, 255, 255, .10);
+    --border: rgba(255, 255, 255, .14);
+    --radius: 14px;
+    --blur: 28px;
+    --shadow: 0 20px 55px rgba(0,0,0,.50), inset 0 1px 0 rgba(255,255,255,.10);
+    --danger: #ff6b6b;
+
+    min-width: var(--minw, 214px);
+    padding: 6px;
+    border-radius: var(--radius);
+    background: var(--bg);
+    backdrop-filter: blur(var(--blur)) saturate(150%);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    color: var(--fg);
+    font-size: 13px;
+    line-height: 1;
+    user-select: none;
+  }
+  .menu.light {
+    --bg: rgba(235, 232, 244, .90);
+    --fg: rgb(35, 30, 43);
+    --disabled: rgb(139, 132, 149);
+    --hover: rgba(220, 214, 233, .96);
+    --sep: rgba(207, 200, 219, .95);
+    --border: rgba(221, 214, 233, .95);
+    --shadow: 0 18px 45px rgba(0,0,0,.30);
+    --radius: 20px;
+    --blur: 10px;
+    --danger: #c42b1c;
+  }
+  .menu.frost-dark {
+    --bg: rgba(34, 36, 46, .86);
+    --blur: 40px;
+    --hover: rgba(255, 255, 255, .10);
+  }
+  .menu.pure-dark {
+    --bg: rgba(18, 19, 24, .82);
+    --blur: 6px;
+    --hover: rgba(255, 255, 255, .12);
+  }
+
+  .item {
+    position: relative;
+    height: 28px;
+    display: flex; align-items: center;
+    padding: 0 12px 0 14px;
+    border-radius: calc(var(--radius) - 7px);
+    cursor: default;
+    white-space: nowrap;
+    transition: background .08s ease;
+  }
+  .item:hover { background: var(--hover); }
+  .item .label { flex: 1; letter-spacing: .01em; }
+  .item .accel { margin-left: 28px; opacity: .55; font-size: 12px; }
+  .item .arrow { margin-left: 18px; opacity: .65; font-size: 11px; }
+  .item.disabled { color: var(--disabled); }
+  .item.disabled:hover { background: transparent; }
+  .item.danger .label { color: var(--danger); }
+  .menu-title {
+    padding: 6px 14px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .03em;
+    color: var(--disabled);
+    max-width: 240px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .sep { height: 1px; margin: 5px 8px; background: var(--sep); }
+
+  .caption {
+    position: absolute; bottom: 100%; left: 4px; margin-bottom: 12px;
+    font-size: 11px; letter-spacing: .05em;
+    color: rgba(255,255,255,.55);
+    white-space: nowrap;
+  }
+  .caption b { color: #fff; font-weight: 600; }
+
+  /* ---------- 右侧控制面板 ---------- */
+  .panel {
+    width: 296px; flex: none;
+    background: #12141d;
+    border-left: 1px solid rgba(255,255,255,.08);
+    padding: 24px 22px;
+    overflow-y: auto;
+  }
+  .panel h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+  .panel .sub { margin: 0 0 22px; font-size: 12px; color: #8d92a8; line-height: 1.6; }
+  .group { margin-bottom: 20px; }
+  .group > label { display: block; font-size: 11px; color: #9aa0b8; letter-spacing: .06em; margin-bottom: 9px; }
+  .choices { display: grid; gap: 7px; }
+  .choice {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 11px; border-radius: 10px;
+    background: #1b1e2a; border: 1px solid rgba(255,255,255,.07);
+    font-size: 12.5px; cursor: pointer; color: #d5d8e6;
+  }
+  .choice:hover { background: #222635; }
+  .choice input { accent-color: #6d8bff; }
+  .swatch { width: 18px; height: 18px; border-radius: 6px; border: 1px solid rgba(255,255,255,.18); flex: none; }
+  .sw-light { background: rgb(235,232,244); }
+  .sw-liquid { background: linear-gradient(145deg, rgba(70,76,96,.9), rgba(24,26,34,.9)); }
+  .sw-frost { background: linear-gradient(145deg, rgba(120,130,155,.8), rgba(38,40,52,.9)); }
+  .sw-pure { background: rgba(18,19,24,.95); }
+  .slider-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12px; color: #c3c7d8; }
+  .slider-row span { width: 66px; flex: none; }
+  .slider-row input { flex: 1; accent-color: #6d8bff; }
+  .slider-row em { width: 38px; text-align: right; font-style: normal; color: #8d92a8; font-variant-numeric: tabular-nums; }
+  .note {
+    margin-top: 18px; padding: 12px 13px; border-radius: 10px;
+    background: rgba(109,139,255,.09); border: 1px solid rgba(109,139,255,.18);
+    font-size: 11.5px; line-height: 1.65; color: #b6c0e6;
+  }
+  .toggle-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #c3c7d8; margin-top: 8px; cursor: pointer; }
+  .toggle-line input { accent-color: #6d8bff; }
+  .btn {
+    width: 100%; margin-top: 10px; padding: 10px; border-radius: 10px;
+    background: #2a3358; color: #e8ecff; border: 1px solid rgba(130,155,255,.25);
+    font-size: 12.5px; cursor: pointer;
+  }
+  .btn:hover { background: #344073; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="wallpaper-art"></div>
+  <div class="stage-title"><strong>Lume 右键菜单 · 样式预览</strong>悬停菜单项看高亮效果 · 模拟器由 CSS 抓屏模糊实现</div>
+
+  <div class="dock">
+    <div class="icon i-edge">🌐</div>
+    <div class="icon i-file">📁</div>
+    <div class="icon i-code active">▣</div>
+    <div class="icon i-music">♪</div>
+    <div class="icon i-chat">💬</div>
+    <div class="dock-sep"></div>
+    <div class="icon i-set">⚙</div>
+  </div>
+
+  <!-- 左侧：当前官方浅紫灰 -->
+  <div class="menu-wrap" id="wrapA" style="left: 12%; bottom: 150px;">
+    <div class="caption" id="capA"><b>当前</b> · 官方浅紫灰磨砂</div>
+    <div class="menu light" id="menuA"></div>
+  </div>
+
+  <!-- 右侧：新深色玻璃 -->
+  <div class="menu-wrap" id="wrapB" style="right: 10%; bottom: 150px;">
+    <div class="caption" id="capB"><b>新</b> · 深色液态玻璃</div>
+    <div class="menu" id="menuB"></div>
+  </div>
+</div>
+
+<aside class="panel">
+  <h2>样式调节</h2>
+  <p class="sub">左边固定为当前官方浅紫灰，右边按你的选择实时预览，方便直接对比。</p>
+
+  <div class="group">
+    <label>右侧新样式</label>
+    <div class="choices" id="themes">
+      <div class="choice"><input type="radio" name="theme" value="" checked><span class="swatch sw-liquid"></span>深色液态玻璃（推荐）</div>
+      <div class="choice"><input type="radio" name="theme" value="frost-dark"><span class="swatch sw-frost"></span>深色磨砂玻璃</div>
+      <div class="choice"><input type="radio" name="theme" value="pure-dark"><span class="swatch sw-pure"></span>纯黑半透明</div>
+      <div class="choice"><input type="radio" name="theme" value="light"><span class="swatch sw-light"></span>浅紫灰（当前官方）</div>
+    </div>
+  </div>
+
+  <div class="group">
+    <label>菜单内容</label>
+    <div class="choices" id="scenes">
+      <div class="choice"><input type="radio" name="scene" value="running" checked>运行时应用（精简 4 项）</div>
+      <div class="choice"><input type="radio" name="scene" value="pinned">固定项（保留完整文件操作）</div>
+    </div>
+    <label class="toggle-line"><input type="checkbox" id="pinState">切换为「从 Dock 移除」（已固定态）</label>
+    <label class="toggle-line"><input type="checkbox" id="danger">「结束任务」用红色强调</label>
+  </div>
+
+  <div class="group">
+    <label>细节参数</label>
+    <div class="slider-row"><span>圆角</span><input type="range" id="radius" min="8" max="22" value="14"><em id="radiusV">14px</em></div>
+    <div class="slider-row"><span>模糊</span><input type="range" id="blur" min="0" max="48" value="28"><em id="blurV">28px</em></div>
+    <div class="slider-row"><span>不透明</span><input type="range" id="alpha" min="45" max="95" value="72"><em id="alphaV">72%</em></div>
+  </div>
+
+  <div class="note">
+    对应源码：<code>shell_menu_appearance.cpp</code> 的背景色、悬停色、圆角与 <code>Frosted()</code> 抓屏模糊；运行时菜单精简对应 <code>organizer_icon_host.cpp</code>，固定项的文件操作保持不变。
+  </div>
+  <button class="btn" id="compare">切换并排 / 仅看新样式</button>
+</aside>
+
+<script>
+const runningMenu = (pinned, danger) => `
+  <div class="menu-title">Visual Studio Code</div>
+  <div class="item"><span class="label">${pinned ? '从 Dock 移除' : '固定到 Dock'}</span></div>
+  <div class="sep"></div>
+  <div class="item"><span class="label">关闭窗口</span></div>
+  <div class="item ${danger ? 'danger' : ''}"><span class="label">结束任务</span></div>
+`;
+const pinnedMenu = () => `
+  <div class="item"><span class="label">打开</span><span class="accel">H</span></div>
+  <div class="item"><span class="label">以管理员身份运行</span><span class="accel">A</span></div>
+  <div class="sep"></div>
+  <div class="item"><span class="label">剪切</span><span class="accel">T</span></div>
+  <div class="item"><span class="label">复制</span><span class="accel">C</span></div>
+  <div class="item"><span class="label">复制文件地址</span><span class="accel">A</span></div>
+  <div class="item"><span class="label">制作替身</span></div>
+  <div class="item"><span class="label">重命名</span><span class="accel">F2</span></div>
+  <div class="item"><span class="label">删除</span><span class="accel">D</span></div>
+  <div class="item"><span class="label">属性</span><span class="accel">R</span></div>
+  <div class="sep"></div>
+  <div class="item"><span class="label">显示所有选项</span></div>
+  <div class="sep"></div>
+  <div class="item"><span class="label">WinRAR</span><span class="arrow">▸</span></div>
+  <div class="item"><span class="label">通过 QQ 发送到</span><span class="arrow">▸</span></div>
+  <div class="item"><span class="label">Lume</span><span class="arrow">▸</span></div>
+  <div class="item"><span class="label">发送到</span><span class="accel">N</span><span class="arrow">▸</span></div>
+  <div class="item"><span class="label">更多操作</span><span class="accel">E</span></div>
+`;
+
+const menuA = document.getElementById('menuA');
+const menuB = document.getElementById('menuB');
+const wrapA = document.getElementById('wrapA');
+const wrapB = document.getElementById('wrapB');
+const capA = document.getElementById('capA');
+const capB = document.getElementById('capB');
+let compareOnly = false;
+
+function render() {
+  const scene = document.querySelector('input[name="scene"]:checked').value;
+  const pinned = document.getElementById('pinState').checked;
+  const danger = document.getElementById('danger').checked;
+  const theme = document.querySelector('input[name="theme"]:checked').value;
+  const radius = +document.getElementById('radius').value;
+  const blur = +document.getElementById('blur').value;
+  const alpha = +document.getElementById('alpha').value;
+
+  const isLight = theme === 'light';
+  const bg = isLight ? 'rgba(235,232,244,.90)' : `rgba(${isLight ? '235,232,244' : '26,28,36'},${(alpha/100).toFixed(2)})`;
+  const label = { '': '深色液态玻璃', 'frost-dark': '深色磨砂玻璃', 'pure-dark': '纯黑半透明', 'light': '浅紫灰' }[theme];
+
+  menuA.className = 'menu light';
+  // 左侧始终还原当前真实的运行时应用菜单（对 exe 查 Shell IContextMenu）
+  menuA.innerHTML = pinnedMenu();
+  menuA.style.removeProperty('--radius'); menuA.style.removeProperty('--blur'); menuA.style.removeProperty('--bg');
+
+  menuB.className = 'menu ' + theme;
+  menuB.innerHTML = scene === 'running' ? runningMenu(pinned, danger) : pinnedMenu();
+  menuB.style.setProperty('--radius', radius + 'px');
+  menuB.style.setProperty('--blur', blur + 'px');
+  menuB.style.setProperty('--bg', isLight ? bg : `rgba(${theme === 'pure-dark' ? '18,19,24' : '26,28,36'},${(alpha/100).toFixed(2)})`);
+
+  capA.innerHTML = `<b>当前</b> · 运行时应用真实菜单（浅紫灰）`;
+  capB.innerHTML = `<b>新</b> · ${label}`;
+  wrapB.style.left = compareOnly ? 'calc(50% + 40px)' : '';
+  wrapB.style.right = compareOnly ? '' : '10%';
+  wrapB.style.bottom = '150px';
+  wrapA.style.display = compareOnly ? 'none' : '';
+}
+document.querySelectorAll('input').forEach(el => el.addEventListener('input', () => {
+  document.getElementById('radiusV').textContent = document.getElementById('radius').value + 'px';
+  document.getElementById('blurV').textContent = document.getElementById('blur').value + 'px';
+  document.getElementById('alphaV').textContent = document.getElementById('alpha').value + '%';
+  render();
+}));
+document.getElementById('compare').addEventListener('click', () => { compareOnly = !compareOnly; render(); });
+render();
+</script>
+</body>
+</html>
