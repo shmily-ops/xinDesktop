@@ -81,7 +81,7 @@
 | P1-4 | 共享 WGC 捕获层 `DesktopCaptureBroker` | M2 | `platform/windows/material/glass-capture.h`、`glass-scene.h` | 原版已按 HWND 共享 WGC 会话与帧纹理 | 无需改动 | — | — | ✅ 核查结论：`GlassCaptureRegistry::captures_` 按 HWND 复用同一 `Capture`，`operationMutex` 保证单一 worker 出帧，其余复用 `view` 并由 `FrameNotifications` 唤醒，原计划项原版已实现 |
 | P1-5 | 隐藏 / 遮挡时 `IDXGIDevice3::Trim()`   | M2 | 需要全局协调，见风险登记                                                                              | 闲置显存还给系统                                                                                                  | 不可见                | 中：同一适配器上多个玻璃实例共享一个 `Graphics` 设备，单个 worker 调用会牵连仍在显示的兄弟实例 | 1 天   | ⏸ 延后：改为进程级空闲时统一 Trim                   |
 | P1-6 | 轮询改事件驱动 + 长心跳 | M2 | `dock_session.cpp`（CreateHelper/DestroyHelper/HelperProc）、`wallpaper_session.cpp`（WindowWake/RunActor）、`visibility_policy.h` | 壁纸活动轮询 500ms→2s、锁屏/息屏 2s→10s；Dock 主轮询 3s→10s；补齐 WinEvent 唤醒 + 广播消息唤醒 | 响应延迟 ≤ 现状（典型场景反而更快） | 中：需确认 WinEventHook 无漏事件 | 1 天 | ✅ 已推送 `e5da5ca`/`a8ff5a3`，已构建实测（12-30 14:52 构建） |
-| P1-7 | 裁剪模块从构建中真正排除                      | M2 | `cmake/Account.cmake`、`MenuBar.cmake`、`SettingsShell.cmake`、`navigation.h`                | 缩短 CI 构建、减小体积                                                                                             | 运行时不变（本就未接入）       | 中：`upgrade_profile` 仍依赖 icons/menu-bar core 的反序列化         | 1 天   | ⬜ 待执行                                  |
+| P1-7 | 裁剪模块从构建中真正排除                      | M2 | `cmake/Account.cmake`、`MenuBar.cmake`、`SettingsShell.cmake`、`navigation.h`                | 缩短 CI 构建、减小体积                                                                                             | 运行时不变（本就未接入）       | 中：`upgrade_profile` 仍依赖 icons/menu-bar core 的反序列化         | 1 天   | ✅ 已推送 `aa095b0`，待构建验证                                  |
 | P2-1 | EcoQoS 仅限后台空闲线程 + 线程命名            | M3 | 壁纸 actor、图标宿主、托盘轮询；`SetThreadDescription`                                                 | 省电、降后台功耗                                                                                                  | 动画 / 输入线程不碰        | 中：需 B4 证明帧分布不变                                            | 1 天   | ⬜ 待执行                                  |
 | P2-2 | 本地视频壁纸 `--d3d11va-zero-copy=yes`  | M3 | `mpv_process_controller.cpp:930, 1018`                                                    | 少一次 GPU 拷贝，同帧率同画质                                                                                         | 正向                 | 无                                                         | —     | ✅ 已是现状：`localVideo` 已覆盖全部非静态图本地视频，无需改动 |
 | P3-1 | 10-bit / HDR 交换链（scRGB）           | M4 | 全仓库 42 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 的呈现路径                                               | HDR 屏色域与渐变明显更好                                                                                            | 增强                 | 高：捕获仍 SDR，需色调映射                                           | 3 天   | ⬜ 待评估                                  |
@@ -118,7 +118,7 @@
 | -------- | ----------------------- | ----------------------------------- | ----- | ---------------------------------------- |
 | M0 基线    | P0-1                    | B1–B4 有原版与当前两组数据                    | 0.5 天 | ⬜                                        |
 | M1 纯减法 | P1-1、P1-3、P1-8、P1-9（P1-2/P1-5 暂缓） | 全部合并；B4/B5/B6 全过；CPU 不高于基线、动画帧不差于基线 | 2–3 天 | ✅ 已完成：4 项均构建验证，idle P95/P99/max 明显下降 |
-| M2 架构 | P1-4、P1-6、P1-7 | 共享捕获落地；帧时间不降；构建时间下降 | 4–6 天 | 🔄 P1-4 无需改动；P1-6 已完成验证；P1-7 待做 |
+| M2 架构 | P1-4、P1-6、P1-7 | 共享捕获落地；帧时间不降；构建时间下降 | 4–6 天 | 🔄 P1-4 无需改动；P1-6 已完成验证；P1-7 已推送待构建验证 |
 | M3 调度与壁纸 | P2-1、P2-2               | 后台线程 EcoQoS；动画帧分布不变；本地视频零拷贝         | 1–2 天 | ⬜                                        |
 | M4 观感增强  | P3-1、P3-2               | HDR / 模糊升级完成且 B5 人工确认改善             | 1 周   | ⬜                                        |
 | M5 深水区   | P3-3                    | 单独立项评估，不阻塞以上                        | 1–2 周 | ⬜ 仅评估                                    |
@@ -140,6 +140,14 @@
 
 * **P1-6 轮询改事件驱动 + 长心跳** → `e5da5ca` + `a8ff5a3`，已由 12-30 14:52 构建安装实测，见第 2 节。
 
+* **P1-7 裁剪未接入模块** → `aa095b0`：
+  * `Account.cmake`：从 11 个账号源文件 + 11 个账号测试，缩到只保留 `upgrade_profile` 回归测试用的 DPAPI 凭据库 `lume-account-credentials`（`security.cpp`/`crypto.cpp`/`credentials.cpp`）；登录/会员/账号后端不再进构建。
+  * `MenuBar.cmake`：移除 `lume-menu-bar-runtime`、`lume-settings-menu-bar` 及 2 个测试；只保留 `upgrade_profile` 反序列化需要的 `lume-menu-bar-core` 和偏好测试。
+  * `SettingsShell.cmake`：移除游标主题下载库 `lume-cursor-download`、鼠标样式/游标/会员弹窗/回环登录/Widget Gallery/Launchpad 全屏 7 个未接入测试目标，以及构建期复制的 17 个 `cursor-previews` 资源和 `LumeMembershipQR.NOTICE`；`upgrade-profile` 测试改链 `lume-account-credentials`。
+  * `navigation.h` / `guide_modules.h` / `guided_tour.cpp`：删除从未接入的 `Account`、`Updates`、`News`、`MenuBar`、`MouseAppearance` 页面枚举与引导卡片（原点击无效的死入口），`PageForWidget` 相对顺序不变。
+  * `package-remake.ps1` / `LumeRemakeSetup.iss`：同步移除上述已不再生成的资源和 payload 校验项，避免打包/安装校验失配。
+  * 预期：目标数减少约 30 个、配置与全量构建时间略降，安装包去重约 0.2 MB（该裁剪对 CI 只构建两个主目标的耗时影响小，真正收益是全量构建/ctest 不再编译未接入模块）；待下次 Actions 构建确认配置/编译/打包通过。
+
 * 复核 **P1-4**：原版 `GlassCaptureRegistry` 已按 HWND 共享 WGC 会话与帧纹理，原计划项无需改动。
 
 * 采样脚本修复：`f8277b1`（`-ShellId` 与内置变量冲突，改名 `-ShellPid`）。
@@ -152,11 +160,11 @@
 
 * 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
 
-* 完成度：16 个工作项中 7 项完成 / 确认（P1-1、P1-3、P1-4、P1-6、P1-8、P1-9、P2-2，约 44%），2 项暂缓（P1-2、P1-5），剩余 5 项待做（P1-7、P2-1、P3-1、P3-2、P3-3）。
+* 完成度：16 个工作项中 8 项完成 / 确认（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-2，约 50%；P1-7 待构建验证），2 项暂缓（P1-2、P1-5），剩余 4 项待做（P2-1、P3-1、P3-2、P3-3）。
 
 * 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
 
-* 下一步：**进入 M2 最后一项 P1-7 裁剪未接入模块（缩短构建、减小体积）**；P1-6 行为面待用户冒烟确认（全屏暂停、切桌面、Dock 切应用刷新）。
+* 下一步：**P1-7（`aa095b0`）已推送 main，等 GitHub Actions 构建结果确认配置、编译、ctest 与安装包校验通过后，由用户安装并复测（预期 idle 持平、包体略小、设置引导首页少 2 个原本点不动的入口）**；随后进入 M3 的 **P2-1 后台线程 EcoQoS + 线程命名**（只碰空闲后台线程，动画/输入线程不动）。
 
 * 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 
