@@ -43,6 +43,7 @@
 | P1-1 | Release 启用 LTO（`/GL + /LTCG`） | M1 | `native-rebuild/CMakeLists.txt` | 跨编译单元内联，热路径 2–8% CPU | 零损 | 链接时间变长；/GL 不与增量调试混用（仅 Release） | 已完成 | ✅ 已推送 `ac339a8`，待 CI 结果 |
 | P1-2 | 两阶段 PGO | M1 | `.github/workflows/windows-build.yml`、CMake | 分支预测与代码布局进一步优化，约 3–10% | 零损 | GitHub Actions runner 无交互桌面，无法跑真实动画训练 | — | ⏸ 暂缓：需本地 MSVC 环境手动做训练 |
 | P1-3 | 渲染循环复用 overlay 缓冲，去掉每帧堆分配 | M1 | `material_engine.cpp:141, 1054, 1546-1551` | 每帧少 2 次堆分配；移除从未写入的 `discs` 字段拷贝 | 减少掉帧概率（正向） | 低 | 已完成 | ✅ 已推送 `1164158`，待 CI 结果 |
+| P1-8 | 玻璃场景 Z 序扫描复用缓冲 | M1 | `platform/windows/material/glass-scene.h:90,102,169,332` | `SourcesBelow` 每帧不再新建 `sources`/`uncovered`/`pieces` 三组 vector，改成成员与 thread_local 复用；`Subtract` 改为写入输出参数 | 减少掉帧概率（正向） | 低：只改缓冲归属，不改遍历与判定逻辑 | 已完成 | ✅ 已推送 `bdd4581`，待 CI 结果 |
 | P1-4 | 共享 WGC 捕获层 `DesktopCaptureBroker` | M2 | `platform/windows/material/glass-capture.h`、`glass-scene.h`、`material_engine.cpp:841-900` | 多玻璃实例不重复开 WGC、不重复 `CopyResource`，GPU 拷贝随实例数线性下降变常数 | 像素一致，空出的 GPU 留给帧同步 | 高：WGC 生命周期与退役逻辑复杂 | 3–5 天 | ⬜ 待执行 |
 | P1-5 | 隐藏/遮挡时 `IDXGIDevice3::Trim()` | M2 | 需要全局协调，见风险登记 | 闲置显存还给系统 | 不可见 | 中：同一适配器上多个玻璃实例共享一个 `Graphics` 设备，单个 worker 调用会牵连仍在显示的兄弟实例 | 1 天 | ⏸ 延后：改为进程级空闲时统一 Trim |
 | P1-6 | 轮询改事件驱动 + 长心跳 | M2 | `dock_session.cpp:1090-1091`、`wallpaper_session.cpp:2322` | 减少空转唤醒 | 响应延迟要求 ≤1 帧，不变 | 中：需确认 WinEventHook 无漏事件 | 1 天 | ⬜ 待执行 |
@@ -78,10 +79,14 @@
 - 已完成并推送 main、等待 CI 验证：
   - **P1-1 LTO** → `ac339a8`（`/GL + /LTCG`，仅 Release）。
   - **P1-3 去每帧堆分配** → `1164158`（渲染循环复用 overlay 缓冲，删除死字段 `GlassInstance::discs`）。
+  - **P1-8 玻璃场景扫描复用缓冲** → `bdd4581`（`SourcesBelow` 不再每帧新建 vector）。
+- 采样脚本修复：`f8277b1`（`-ShellId` 与内置变量冲突，改名 `-ShellPid`）。
+- 按用户要求不再采原版对照，以当前已安装 ice 版 idle 数据为基线，后续优化版与之比较。
 - 已确认无需改动：**P2-2** 本地视频零拷贝已是现状（`localVideo` 覆盖全部非静态图本地视频）。
 - 暂缓两项：**P1-2 PGO**（Actions runner 无交互桌面，改为本地有 MSVC 时手动做）；**P1-5 进程级 Trim**（同一适配器多玻璃实例共享 `Graphics` 设备，单 worker Trim 会影响兄弟实例，挪到 M2 做全局空闲协调）。
 - 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
-- 完成度：13 个工作项中 3 项完成/确认（P1-1、P1-3、P2-2，约 23%），2 项暂缓，8 项待做；M1 代码部分完成，等待 CI 结果和 B1–B4 基线。
+- 完成度：14 个工作项中 4 项完成/确认（P1-1、P1-3、P1-8、P2-2，约 29%），2 项暂缓，8 项待做；M1 代码部分完成，等待 CI 结果和采样对比。
+- 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
 - 下一步：CI 确认 `1164158` 通过后，进入 M2 第一项 **P1-4 共享 WGC 捕获层**（需先读透 `glass-capture.h` / `glass-scene.h` 的会话与退役逻辑）。
 - 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 
