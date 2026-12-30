@@ -162,11 +162,24 @@ bool WidgetCanvas::EndFrame(){
         [](const auto& image){return !image.used;}),s.frameImages.end());
     return true;
 }
-// Copy the WIC frame straight to the top-down premultiplied BGRA DIB used
-// by UpdateLayeredWindow. No staging vector is needed for these windows.
+// Copy the WIC frame into the top-down premultiplied BGRA DIB used by
+// UpdateLayeredWindow. Locking the retained WIC bitmap lets LayeredSurface
+// compare against the previous DIB frame and upload only the changed bounds.
 bool WidgetCanvas::Finish(LayeredSurface& surface){
     auto& s=*state_;
     if(!EndFrame() || !surface.EnsureSize(s.width,s.height))return false;
+    IWICBitmapLock* lock=nullptr;
+    const WICRect region{0,0,static_cast<INT>(s.width),static_cast<INT>(s.height)};
+    if(SUCCEEDED(s.bitmap->Lock(&region,WICBitmapLockRead,&lock)) && lock){
+        UINT stride=0,bytes=0; BYTE* data=nullptr;
+        const bool ready=SUCCEEDED(lock->GetStride(&stride))&&
+                         SUCCEEDED(lock->GetDataPointer(&bytes,&data))&&
+                         data&&stride>=s.width*4;
+        const bool ok=ready&&surface.ReplacePixels(data,stride);
+        lock->Release();
+        if(ok)return true;
+    }
+    surface.Invalidate();
     return SUCCEEDED(s.bitmap->CopyPixels(nullptr,s.width*4,s.width*s.height*4,
         reinterpret_cast<BYTE*>(surface.Pixels())));
 }
