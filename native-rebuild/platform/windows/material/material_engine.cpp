@@ -5,6 +5,7 @@
 #include "context_mutex.h"
 #include "../lume_window_ids.h"
 #include "../widget_ui/desktop_peek.h"
+#include "../thread_util.h"
 #include "annular_region.h"
 #include "lens_clip.h"
 #include "capture_compatibility.h"
@@ -1973,6 +1974,7 @@ bool InitializeCaptureCleanupApartment() noexcept {
   } catch (...) { return false; }
 }
 void Run(GlassInstance* raw) {
+  lume::platform::windows::NameCurrentThread(L"Lume.GlassWorker");
   try {
     MaterialApartment apartment;
     while(!raw->stop) {

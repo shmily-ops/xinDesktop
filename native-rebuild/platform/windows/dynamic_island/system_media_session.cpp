@@ -1,4 +1,5 @@
 #include "platform/windows/dynamic_island/system_media_session.h"
+#include "platform/windows/thread_util.h"
 #include "platform/windows/dynamic_island/external_media_playback_intent.h"
 #include "platform/windows/dynamic_island/media_timeline.h"
 #include "platform/windows/dynamic_island/player_position.h"
@@ -580,6 +581,7 @@ struct SystemMediaSession::Impl : std::enable_shared_from_this<SystemMediaSessio
 struct SystemMediaSession::Worker {
     std::shared_ptr<Impl> state = std::make_shared<Impl>();
     std::thread thread{[impl = state] {
+        platform::windows::NameCurrentThread(L"Lume.SystemMedia");
         try {
             winrt::init_apartment(winrt::apartment_type::multi_threaded);
             impl->Poll();

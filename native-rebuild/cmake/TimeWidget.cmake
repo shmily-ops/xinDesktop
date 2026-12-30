@@ -31,7 +31,7 @@ if(NOT TARGET lume-native-clock)
     _WIN32_WINNT=0x0A00 WINVER=0x0A00)
   target_link_libraries(lume-native-clock PUBLIC lume-widget-material
     PRIVATE ${LUME_TIME_WIDGET_CORE_TARGET} lume-widget-ui d2d1 dwrite windowscodecs ole32 gdiplus
-      user32 gdi32 uuid shell32)
+      user32 gdi32 uuid shell32 dwmapi)
   lume_enable_native_warnings(lume-native-clock)
 endif()
 

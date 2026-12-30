@@ -3,6 +3,7 @@
 #include "platform/windows/text_util.h"
 #include "core/music/music_online_lyrics.h"
 #include <windows.h>
+#include "platform/windows/thread_util.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -153,6 +154,8 @@ struct ExternalLyrics::Impl {
         return {};
     }
     void Run() {
+        platform::windows::NameCurrentThread(L"Lume.ExternalLyrics");
+        platform::windows::EnableBackgroundExecution();
         for (;;) {
             Request request;
             {

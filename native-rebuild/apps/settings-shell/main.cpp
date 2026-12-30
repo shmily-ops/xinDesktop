@@ -8,6 +8,8 @@
 #include "apps/settings-shell/ui/context_menu.h"
 #include "platform/windows/control_center/status_strip.h"
 #include "platform/windows/dock/dock_text.h"
+#include "platform/windows/dock/frame_clock.h"
+#include "platform/windows/thread_util.h"
 #include "apps/settings-shell/island/island_page.h"
 #include "apps/settings-shell/island/island_todos.h"
 #include "apps/settings-shell/island/island_features_page.h"
@@ -120,9 +122,9 @@ constexpr UINT IslandMediaMessage = WM_APP + 0x350;
 constexpr UINT WidgetMediaMessage = WM_APP + 0x351;
 constexpr UINT FitMaximizedMessage = WM_APP + 0x353;
 constexpr UINT DesktopIconsChangedMessage = WM_APP + 0x354;
-constexpr UINT_PTR AnimationTimer = 0x7462;
+constexpr UINT AnimationFrameMessage = WM_APP + 0x355;
 static_assert([] {
-    constexpr std::array<UINT_PTR, 7> timers{SettingsTray::Retry, AnimationTimer, lume::remake::LocalProbe::Timer,
+    constexpr std::array<UINT_PTR, 6> timers{SettingsTray::Retry, lume::remake::LocalProbe::Timer,
         lume::remake::WallpaperPlaylist::Timer,
         lume::remake::TodoPage::DayTimer,
         lume::remake::DesktopWidgetController::MusicTimer, lume::remake::WallpaperPage::SettleTimer};
@@ -506,6 +508,15 @@ private:
                 RefreshPage();
             }
             break;
+        case AnimationFrameMessage:
+            animationClock_.Consumed();
+            wallpaperWindow_.Tick(hwnd_);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            // Paint synchronously so frameTime_ is fresh before deciding
+            // whether the next display refresh is still needed.
+            UpdateWindow(hwnd_);
+            UpdateAnimationTimer();
+            return 0;
         case WM_TIMER:
             if (wParam == lume::remake::LocalProbe::Timer) { probe_.Tick(hwnd_); return 0; }
             if (wParam == lume::remake::TodoPage::DayTimer) {
@@ -525,11 +536,6 @@ private:
             }
             if (wParam == lume::remake::WallpaperPage::SettleTimer) {
                 wallpaperPage_.Settled();
-                return 0;
-            }
-            if (wParam == AnimationTimer) {
-                wallpaperWindow_.Tick(hwnd_);
-                InvalidateRect(hwnd_, nullptr, FALSE);
                 return 0;
             }
             if (wParam == SettingsTray::Retry) {
@@ -960,7 +966,8 @@ private:
             wallpaperPlaylist_.Shutdown();
             nameEditor_.Cancel();
             todoPage_.Hide();
-            KillTimer(hwnd_, AnimationTimer);
+            animationClock_.Pause();
+            animationTimerRunning_ = false;
             ReleaseWallpaperSearch();
             if (activePage_) activePage_->Leave(hwnd_);
             if (applicationSettings_) {
@@ -2141,10 +2148,15 @@ private:
              navigationHeight_.Active(frameTime_) || navigationOpacity_.Active(frameTime_) ||
              windowButtonHover_.Active(frameTime_) || ui_.HasAnimations(frameTime_) ||
              (activePage_ && activePage_->HasAnimations(frameTime_)));
-        if (moving && !animationTimerRunning_)
-            animationTimerRunning_ = SetTimer(hwnd_, AnimationTimer, 15, nullptr) != 0;
+        if (moving && !animationTimerRunning_) {
+            // Step on the window's display vblank instead of a drifting 15 ms
+            // timer: 60/120/144 Hz screens each get one aligned frame, and a
+            // frame that takes too long never stacks up two extra ticks.
+            animationClock_.Start(hwnd_, AnimationFrameMessage);
+            animationTimerRunning_ = true;
+        }
         if (!moving && animationTimerRunning_) {
-            KillTimer(hwnd_, AnimationTimer);
+            animationClock_.Pause();
             animationTimerRunning_ = false;
         }
     }
@@ -2590,7 +2602,7 @@ private:
 
     void ResetRenderTarget() {
         if (activePage_ && activePage_->Dragging()) activePage_->Cancel(hwnd_);
-        KillTimer(hwnd_, AnimationTimer);
+        animationClock_.Pause();
         animationTimerRunning_ = false;
         FinishPageTransition();
         navigationTop_ = MotionValue{};
@@ -2673,6 +2685,7 @@ private:
     lume::platform::windows::LayeredSurface surface_;
     bool layered_ = true;
     bool animationsEnabled_ = true, animationTimerRunning_ = false;
+    lume::platform::windows::FrameClock animationClock_;
     MotionValue::TimePoint frameTime_{}, lastNavigationFrame_{};
     MotionValue pageTransition_{1.f}, navigationTop_, navigationHeight_, navigationOpacity_;
     MotionValue windowButtonHover_{0.f};
@@ -2757,6 +2770,7 @@ private:
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    lume::platform::windows::NameCurrentThread(L"Lume.UI");
     const auto launch = lume::platform::windows::CurrentShellLaunch();
     const bool trayOnly = launch.kind == lume::platform::windows::ShellLaunchKind::TrayOnly;
     // A previously registered logon task can outlive the Task Manager switch.

@@ -3,6 +3,7 @@
 #include "platform/windows/taskbar/taskbar_watch.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/diagnostics/runtime_log.h"
+#include "platform/windows/thread_util.h"
 #include <algorithm>
 #include <mutex>
 #include <optional>
@@ -130,6 +131,7 @@ struct TaskbarRuntime::Impl {
         if (requestEvent) { CloseHandle(requestEvent); requestEvent = nullptr; }
     }
     void Run() {
+        platform::windows::NameCurrentThread(L"Lume.TaskbarWorker");
         TaskbarWatch watch;
         bool watching = false;
         unsigned failures = 0;

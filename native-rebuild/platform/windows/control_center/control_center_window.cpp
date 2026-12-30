@@ -1,5 +1,6 @@
 #include "platform/windows/material/acrylic_background.h"
 #include "core/ui/motion.h"
+#include "platform/windows/dock/frame_clock.h"
 #include "platform/windows/menu_bar/menu_bar_motion.h"
 #include "platform/windows/control_center/control_center_window.h"
 #include "platform/windows/dock/dock_popup_bounds.h"
@@ -32,7 +33,8 @@ using Json = nlohmann::json;
 constexpr wchar_t kClass[]=L"LumeControlCenter", kPasswordClass[]=L"LumeControlCenterPassword";
 constexpr UINT kState=WM_APP+0x6f6, kAction=WM_APP+0x6f8,kDismiss=WM_APP+0x6f9;
 constexpr UINT kBluetoothState=WM_APP+0x6fb;
-constexpr UINT_PTR kRefreshTimer=1,kContactTimer=2,kMaterialStartTimer=3,kRevealTimer=4;
+constexpr UINT kRevealFrame=WM_APP+0x6fc;
+constexpr UINT_PTR kRefreshTimer=1,kContactTimer=2,kMaterialStartTimer=3;
 constexpr int kWidth=292,kGap=12,kRowHeight=64,kRowStep=kRowHeight+kGap,kHeight=kRowStep*2+kRowHeight;
 constexpr float kCornerRadius=22.f;
 enum class Language { Simplified, Traditional, English };
@@ -233,6 +235,8 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     float layoutScale=1;
     using Motion = lume::ui::MotionValue;
     Motion reveal{1.f},navigation{0.f};
+    FrameClock revealClock;
+    bool revealClockRunning=false;
     // Only a detail opened directly from a status icon has no parent page.
     bool direct=false;
     std::string slidingDetail;
@@ -778,9 +782,9 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             else if(!page.empty())slidingDetail=page;
             const float destination=target.empty()?0.f:1.f;
             navigation.Retarget(destination,now,Motion::Duration(245));
-            if(!Animations()||!navigation.Active(now)||!SetTimer(window,kRevealTimer,15,nullptr)){
+            if(!Animations()||!navigation.Active(now)){
                 navigation.Snap(destination);slidingDetail.clear();
-            }
+            }else StartRevealClock();
         }
         if(GetCapture()==window)ReleaseCapture();
         dragging.clear();
@@ -797,21 +801,25 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         BOOL enabled=FALSE;
         return fromMenuBar&&!highContrast&&SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0)&&enabled;
     }
+    void StartRevealClock(){
+        if(!revealClockRunning&&window){revealClock.Start(window,kRevealFrame);revealClockRunning=true;}
+    }
+    void StopRevealClock(){
+        if(revealClockRunning){revealClock.Pause();revealClockRunning=false;}
+    }
     void AnimateTo(float target){
         const auto now=Motion::Clock::now();
         reveal.Retarget(target,now,Motion::Duration(target>0?menu_bar_motion::OpenMs:menu_bar_motion::CloseMs));
-        if(!Animations()||!reveal.Active(now)||!SetTimer(window,kRevealTimer,15,nullptr)){
+        if(!Animations()||!reveal.Active(now)){
             reveal.Snap(target);
-            KillTimer(window,kRevealTimer);
-        }
+            StopRevealClock();
+        }else StartRevealClock();
     }
     void Tick(){
         if(!shown||!fromMenuBar)return;
         const auto now=Motion::Clock::now();
         if(retiring&&!reveal.Active(now)){Close();return;}
-        if(!reveal.Active(now)&&!navigation.Active(now)){
-            KillTimer(window,kRevealTimer);
-        }
+        if(!reveal.Active(now)&&!navigation.Active(now))StopRevealClock();
         if(!Render())Close();
     }
     bool Render(){
@@ -999,7 +1007,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     void Close(){
         if(!window||closing)return;
-        shown=waitingForGlass=false;KillTimer(window,kRevealTimer);StopInput();ShowWindow(window,SW_HIDE);
+        shown=waitingForGlass=false;StopRevealClock();StopInput();ShowWindow(window,SW_HIDE);
         SetRetiring(false);reveal.Snap(1.f);revealScale=opacity=1.f;revealOffset=0.f;
         ClosePassword();page.clear();bluetoothState.clear();slidingDetail.clear();
         direct=false;navigation.Snap(0.f);
@@ -1102,8 +1110,11 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             if(LOWORD(wp)==WA_INACTIVE&&self->shown){const auto to=reinterpret_cast<HWND>(lp);if(!(self->passwordWindow&&(!to||to==self->passwordWindow)))self->Dismiss();}return 0;
         case WM_ACTIVATEAPP:if(!wp&&self->shown)self->Dismiss();return 0;
         case kDismiss:if(self->shown&&static_cast<cc::PanelWorker::Generation>(wp)==self->workerGeneration)self->Dismiss();return 0;
+        case kRevealFrame:
+            self->revealClock.Consumed();
+            self->Tick();
+            return 0;
         case WM_TIMER:
-            if(wp==kRevealTimer){self->Tick();return 0;}
             if(self->retiring)return 0;
             if(wp==kRefreshTimer&&self->shown)self->ReadState();
             else if(wp==kContactTimer&&self->shown){POINT cursor{};GetCursorPos(&cursor);if(cursor.x!=self->cursor.x||cursor.y!=self->cursor.y){self->cursor=cursor;if(!self->UpdateMaterial())self->Fallback();}}
@@ -1124,7 +1135,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         case WM_SETTINGCHANGE:case WM_SYSCOLORCHANGE:case WM_THEMECHANGED:{
             const bool contrast=self->highContrast;self->ReadContrast();
             if(self->fromMenuBar&&!self->Animations()){
-                KillTimer(hwnd,kRevealTimer);
+                self->StopRevealClock();
                 if(self->retiring){self->Close();return 0;}
                 self->waitingForGlass=false;self->reveal.Snap(1.f);
                 self->navigation.Snap(self->navigation.Target());

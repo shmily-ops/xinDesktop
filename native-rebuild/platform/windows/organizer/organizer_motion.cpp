@@ -1,4 +1,5 @@
 #include "platform/windows/organizer/organizer_motion.h"
+#include "core/ui/motion_math.h"
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
@@ -17,19 +18,9 @@ OrganizerPoint IconCenter(const OrganizerLayout& layout,const organizer::Collect
 }
 bool OrganizerMotion::Step(Spring& spring,float target,float dt,bool reducedMotion,float epsilon){
     if(reducedMotion){spring={target,0};return false;}
-    // x'' + 2*zeta*omega*x' + omega^2*(x-target) = 0 的欠阻尼闭式解。
-    // 更换目标不清除速度，连续拖动预览和取消均可在任意一帧中断。
-    constexpr float omega=26.f,zeta=.78f,decay=zeta*omega;
-    const float frequency=omega*std::sqrt(1-zeta*zeta);
-    const float displacement=spring.value-target;
-    const float attenuation=std::exp(-decay*dt),cosine=std::cos(frequency*dt),sine=std::sin(frequency*dt);
-    const float velocity=spring.velocity;
-    spring.value=target+attenuation*(displacement*cosine+(velocity+decay*displacement)*sine/frequency);
-    spring.velocity=attenuation*(velocity*cosine-(decay*velocity+omega*omega*displacement)*sine/frequency);
-    if(std::abs(spring.value-target)<=epsilon&&std::abs(spring.velocity)<=epsilon*omega){
-        spring={target,0};return false;
-    }
-    return true;
+    // Shared closed-form spring: retargeting keeps velocity, so continuous
+    // drag previews can change target on any frame without a jump.
+    return lume::ui::motion::AdvanceSpring(spring.value,spring.velocity,target,dt,26.f,.78f,epsilon);
 }
 const OrganizerMotionFrame& OrganizerMotion::Update(const organizer::Collection& collection,const OrganizerLayout& layout,
     const std::optional<OrganizerPoint>& pointer,const std::vector<std::string>& dragged,

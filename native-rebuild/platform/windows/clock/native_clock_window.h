@@ -3,6 +3,7 @@
 #include "core/clock/clock_types.h"
 #include "core/widget/widget_registry.h"
 #include "platform/windows/material/widget_material_runtime.h"
+#include "platform/windows/dock/frame_clock.h"
 #include "platform/windows/widget_ui/widget_snap_controller.h"
 #include "platform/windows/widget_ui/widget_canvas.h"
 #include <windows.h>
@@ -87,6 +88,8 @@ private:
     unsigned snapEdges_=0;
     HWND snapSource_=nullptr;
     WidgetSnapController dragSnap_;
+    FrameClock flipClock_;
+    bool flipClockRunning_ = false;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 } // namespace lume::platform::windows

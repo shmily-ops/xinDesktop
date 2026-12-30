@@ -1,6 +1,7 @@
 #include "platform/windows/desktop_icons/desktop_icons_runtime.h"
 #include "core/desktop_icons/desktop_icons_input.h"
 #include <objbase.h>
+#include "platform/windows/thread_util.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -341,6 +342,7 @@ struct DesktopIconsRuntime::Impl {
         }
     }
     void Run(std::promise<bool> ready, bool persistEnable) {
+        platform::windows::NameCurrentThread(L"Lume.DesktopIconsObserver");
         ++activeWorkers;
         threadId = GetCurrentThreadId();
         threadState = this;

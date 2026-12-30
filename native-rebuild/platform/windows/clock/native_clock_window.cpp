@@ -20,8 +20,8 @@ constexpr wchar_t kClass[]=L"LumeNativeDesktopClock";
 constexpr UINT_PTR kRefreshTimer=1;
 constexpr UINT_PTR kSnapTimer=2;
 constexpr UINT_PTR kDragSnapTimer=3;
-constexpr UINT_PTR kFlipTimer=4;
 constexpr UINT kRefreshDpi=WM_APP+0x471;
+constexpr UINT kFlipFrame=WM_APP+0x472;
 // HWND_BOTTOM alone can put the clock behind Explorer's opaque desktop host.
 // Insert immediately above that host, below ordinary application windows.
 void ShowAtDesktopLevel(HWND window) { desktop_level::Place(window,true); }
@@ -103,7 +103,7 @@ void NativeClockWindow::Stop() {
         KillTimer(closing,kRefreshTimer);
         KillTimer(closing,kSnapTimer);
         KillTimer(closing,kDragSnapTimer);
-        KillTimer(closing,kFlipTimer);
+        if(flipClockRunning_){flipClock_.Pause();flipClockRunning_=false;}
         dragging_=false;resize_.reset();
         if(GetCapture()==closing) ReleaseCapture();
         material_.Detach();
@@ -124,7 +124,7 @@ void NativeClockWindow::Suspend() {
     ClearSnapGuides();widget_snap::SetEdges(window_,0);
     suspended_=true;
     KillTimer(window_,kRefreshTimer);
-    KillTimer(window_,kFlipTimer);
+    if(flipClockRunning_){flipClock_.Pause();flipClockRunning_=false;}
     window_layer::WantHidden(window_);
     ShowWindow(window_,SW_HIDE);
     material_.Detach();
@@ -175,8 +175,9 @@ bool NativeClockWindow::Paint() {
     const auto look=resize_ ? resize_->preview : appearance_;
     renderer_->SetGlassScope(glassScope_);
     if(!renderer_->Render(style_,look,time,dpi_,bitmap,true)) return false;
-    if(renderer_->Animating())SetTimer(window_,kFlipTimer,16,nullptr);
-    else KillTimer(window_,kFlipTimer);
+    if(renderer_->Animating()){
+        if(!flipClockRunning_&&window_){flipClock_.Start(window_,kFlipFrame);flipClockRunning_=true;}
+    }else if(flipClockRunning_){flipClock_.Pause();flipClockRunning_=false;}
     const auto guides=snapEdges_|dragSnap_.Edges();
     widget_snap::DrawBitmapEdges(bitmap.pixels,bitmap.width,bitmap.height,guides,static_cast<unsigned>(std::max(1,MulDiv(2,static_cast<int>(dpi_),96))));
     widget_snap::SetEdges(window_,guides);
@@ -452,8 +453,11 @@ LRESULT CALLBACK NativeClockWindow::WindowProc(HWND window,UINT message,WPARAM w
     }
     case WM_MOUSEACTIVATE: desktop_level::Select(window);return MA_ACTIVATE;
     case WM_ERASEBKGND: return 1;
+    case kFlipFrame:
+        self->flipClock_.Consumed();
+        self->Paint();
+        return 0;
     case WM_TIMER:
-        if(wparam==kFlipTimer){self->Paint();return 0;}
         if(wparam==kDragSnapTimer){KillTimer(window,kDragSnapTimer);self->dragSnap_.Clear();self->Paint();return 0;}
         if(wparam==kSnapTimer){KillTimer(window,kSnapTimer);self->snapEdges_=0;self->snapSource_=nullptr;self->Paint();return 0;}
         if(wparam==kRefreshTimer) { KillTimer(window,kRefreshTimer); self->Paint(); self->ArmRefreshTimer(); }
@@ -550,7 +554,7 @@ LRESULT CALLBACK NativeClockWindow::WindowProc(HWND window,UINT message,WPARAM w
         KillTimer(window,kRefreshTimer);
         KillTimer(window,kSnapTimer);
         KillTimer(window,kDragSnapTimer);self->dragSnap_.Clear();
-        KillTimer(window,kFlipTimer);
+        if(self->flipClockRunning_){self->flipClock_.Pause();self->flipClockRunning_=false;}
         RemovePropW(window,widget_snap::Capability);
         RemovePropW(window,widget_snap::ActiveEdges);
         SetWindowLongPtrW(window,GWLP_USERDATA,0);

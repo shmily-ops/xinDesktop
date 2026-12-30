@@ -10,6 +10,7 @@
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/mpv_process_controller.h"
 #include "platform/windows/diagnostics/runtime_log.h"
+#include "platform/windows/thread_util.h"
 #include "platform/windows/wallpaper/download.h"
 #include "platform/windows/wallpaper/media_server.h"
 #include "platform/windows/wallpaper/static_image.h"
@@ -1530,6 +1531,8 @@ struct WallpaperSession::Impl {
         fetchingFeatured=featured;
         cancelCatalog=false;catalogStatus="loading";catalogError.clear();Publish();
         catalogWorker=std::thread([this,videoOnly,imageOnly,featured,start=std::move(start)] {
+            platform::windows::NameCurrentThread(L"Lume.WallpaperCatalog");
+            platform::windows::EnableBackgroundExecution();
             net::CatalogFetchOptions fetchOptions;
             fetchOptions.videoOnly=videoOnly;
             fetchOptions.imageOnly=imageOnly;
@@ -1740,6 +1743,8 @@ struct WallpaperSession::Impl {
     }
     void StartDownload(lume::wallpaper::CatalogItem item,std::uint64_t generation,std::string memberUrl={}) {
         network=std::thread([this,item=std::move(item),generation,memberUrl=std::move(memberUrl)]() mutable {
+            platform::windows::NameCurrentThread(L"Lume.WallpaperDownload");
+            platform::windows::EnableBackgroundExecution();
             net::DownloadOptions setup;setup.protectedWriter=net::MakeProtectedWriterFactory(options.root);
             setup.memberDeliveryUrl=std::move(memberUrl);
             ULONGLONG last=0;
@@ -1799,6 +1804,8 @@ struct WallpaperSession::Impl {
         if (network.joinable()) network.join();
         networkBusy=true; cancel=false; error.clear(); Publish();
         network=std::thread([this,imported=std::move(imported),requestCancellation] {
+            platform::windows::NameCurrentThread(L"Lume.WallpaperImport");
+            platform::windows::EnableBackgroundExecution();
             lume::wallpaper::Library isolated(options.root);
             std::string failure;
             const auto remember=[&](const std::string& value){if(failure.empty())failure=value;};
@@ -2443,6 +2450,7 @@ struct WallpaperSession::Impl {
             std::lock_guard<std::mutex> lock(queueMutex);
             acceptingPerformance=true;
             actor=std::thread([this] {
+            platform::windows::NameCurrentThread(L"Lume.WallpaperActor");
             try{RunActor();}catch(...){
                 {
                     std::lock_guard<std::mutex> lock(queueMutex);

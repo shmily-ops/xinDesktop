@@ -1,6 +1,7 @@
 #include "platform/windows/organizer/organizer_icons.h"
 #include "platform/windows/shell_location.h"
 #include "platform/windows/organizer/organizer_icon_client.h"
+#include "platform/windows/thread_util.h"
 #include <windows.h>
 #include <algorithm>
 #include <deque>
@@ -127,6 +128,8 @@ struct OrganizerIconCache::Impl {
         return true;
     }
     void Run(std::promise<bool> ready){
+        platform::windows::NameCurrentThread(L"Lume.IconLoader");
+        platform::windows::EnableBackgroundExecution();
         OrganizerIconExtractor extractor;
         ++workers;ready.set_value(true);
         for(;;){

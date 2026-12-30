@@ -1,4 +1,5 @@
 #include "platform/windows/weather/weather_worker.h"
+#include "platform/windows/thread_util.h"
 #include <algorithm>
 #include <condition_variable>
 #include <mutex>
@@ -19,6 +20,8 @@ struct WeatherWorker::State {
         try { if (notify) notify(); } catch (...) {}
     }
     void Run() noexcept {
+        platform::windows::NameCurrentThread(L"Lume.WeatherWorker");
+        platform::windows::EnableBackgroundExecution();
         try {
             auto backend = factory();
             if (!backend) throw std::runtime_error("Weather backend unavailable");

@@ -64,6 +64,8 @@
 
 * P1-9 验证（`596d442` 构建，12-30 14:21 安装，13,031,936 字节）idle 120s：CPU 平均 0.72% / P95 0.84% / P99 0.93% / 最大 0.97%；私有内存峰值 126.8 MB、工作集峰值 166.9 MB、线程峰值 72（结束时回落到 60）、句柄峰值 1119（结束时 1052）、DWM 平均 0.20%、GPU 引擎均值 1.08%、最大 5%。对比基线：P95 −28%、P99 −23%、最大 −43%；内存/线程/句柄仍低于基线（线程 60–72 vs 81、句柄 1052–1119 vs 1130、私有 −12%、WS −10%）。采样时网易云 + audiodg + 14 个 Edge 进程仍在后台，平均 CPU 与基线 0.68% 的差异属环境噪声。原始数据：`local-idle-20261230-142145-567.csv`、`local-idle-summary-20261230-142350.csv`。
 * P1-6 验证（`a8ff5a3` 构建，12-30 14:52 安装，13,034,496 字节，PID 20720）idle 120s 两轮：第 1 轮 CPU 平均 0.76% / P95 0.95% / P99 1.03% / 最大 1.03%、私有 129.8 MB、WS 170.2 MB、线程峰值 76、句柄峰值 1189；第 2 轮 CPU 平均 0.72% / P95 0.97% / P99 1.04% / 最大 1.19%、私有 128.2 MB、WS 169.2 MB。对比 P1-9：平均 CPU 持平（0.72–0.76 vs 0.72），P95/P99 高约 0.1 个百分点，内存/句柄略高但仍在历史波动区间（此前两轮私有 125.2–129.9 MB、WS 163.7–166.9 MB），且后台网易云 3 进程 + audiodg + Edge 14 进程未隔离；线程级 15s 采样合计 1609.4 ms（单核 10.73%），最热 Highest 线程由 4.30% 降到 3.02%，第二热 2.19% 持平。结论：不构成回归，idle CPU 降幅低于 5s 采样噪声；P1-6 收益主要在唤醒次数与响应速度（mpv `get_property` IPC 4→1 次/秒、Dock/壁纸心跳 3s/500ms→10s/2s）。原始数据：`local-idle-20261230-150951-413.csv`、`local-idle-summary-20261230-151156.csv`、`local-idle-20261230-151531-907.csv`、`local-idle-summary-20261230-151737.csv`。待冒烟：全屏视频自动暂停、切虚拟桌面、Dock 切应用/工作区变化刷新。
+* P1-7 验证（安装版 `D:\Lume\LumeShell.exe`，13,028,864 字节，PID 4592，12-30 15:50:19 启动）idle 120s：CPU 平均 0.40% / P95 0.62% / P99 0.64% / 最大 0.79%；私有内存峰值 145.2 MB、工作集峰值 188.7 MB、线程峰值 63、句柄峰值 1128、DWM 平均 0.18%、子进程 4。对比 P1-6：平均 CPU −45%、P99 1.04→0.64%、线程 76→63，CPU 与线程/句柄改善；私有内存与工作集比 P1-6 高约 16–19 MB（P1-7 只删未接入模块，不应升高内存，疑似运行状态/环境差异），待在安静环境复测确认。原始数据：`local-idle-20261230-160448-617.csv`、`local-idle-summary-20261230-160653.csv`。
+* P2-1 / 调度 / 动画数学首批（未推送，待 CI 构建验证）：① P2-1 新增 `platform/windows/thread_util.h`，为玻璃 worker、FrameClock、壁纸 catalog/download/import、图标加载、外部歌词、天气、任务栏、桌面图标观察、系统媒体、UI 主线程命名；仅对明确后台空闲线程启用 EcoQoS，渲染/输入/帧时钟/壁纸 actor 不启用。② 调度：Settings Shell 动画 15ms `SetTimer` 改为逐显示器 VBlank `FrameClock`；控制中心 reveal/navigation 15ms timer 改为 `FrameClock`；桌面时钟翻页 16ms timer 改为 `FrameClock`（Dock/Island 原本已用）。③ 动画数学：新增 `core/ui/motion_math.h`（闭式欠阻尼/临界/过阻尼弹簧、指数逼近、钟形积分）+ `lume-motion-math-test`，`OrganizerMotion` 弹簧迁移到共享实现，公式/参数（ω=26、ζ=0.78）不变。④ 局部更新本批仅完成落点设计（`LayeredSurface` 脏矩形 `UpdateLayeredWindowIndirect` / Dock 图标层），尚无调用方改动，待下一批单独提交。
 * 原版 Lume 基线不再采。B2/B3/B5 未采；B6 上次全绿在 run #13（`da3b7ca`），本轮 CI 结果未见反馈。原始数据：`%LOCALAPPDATA%\LumeLocal\Measurements\local-idle-20261230-132652-706.csv`（基线）、`local-idle-20261230-134839-672.csv`、`local-idle-20261230-135058-684.csv`（优化后）。
 
 ## 3. 工作项总表
@@ -81,8 +83,11 @@
 | P1-4 | 共享 WGC 捕获层 `DesktopCaptureBroker` | M2 | `platform/windows/material/glass-capture.h`、`glass-scene.h` | 原版已按 HWND 共享 WGC 会话与帧纹理 | 无需改动 | — | — | ✅ 核查结论：`GlassCaptureRegistry::captures_` 按 HWND 复用同一 `Capture`，`operationMutex` 保证单一 worker 出帧，其余复用 `view` 并由 `FrameNotifications` 唤醒，原计划项原版已实现 |
 | P1-5 | 隐藏 / 遮挡时 `IDXGIDevice3::Trim()`   | M2 | 需要全局协调，见风险登记                                                                              | 闲置显存还给系统                                                                                                  | 不可见                | 中：同一适配器上多个玻璃实例共享一个 `Graphics` 设备，单个 worker 调用会牵连仍在显示的兄弟实例 | 1 天   | ⏸ 延后：改为进程级空闲时统一 Trim                   |
 | P1-6 | 轮询改事件驱动 + 长心跳 | M2 | `dock_session.cpp`（CreateHelper/DestroyHelper/HelperProc）、`wallpaper_session.cpp`（WindowWake/RunActor）、`visibility_policy.h` | 壁纸活动轮询 500ms→2s、锁屏/息屏 2s→10s；Dock 主轮询 3s→10s；补齐 WinEvent 唤醒 + 广播消息唤醒 | 响应延迟 ≤ 现状（典型场景反而更快） | 中：需确认 WinEventHook 无漏事件 | 1 天 | ✅ 已推送 `e5da5ca`/`a8ff5a3`，已构建实测（12-30 14:52 构建） |
-| P1-7 | 裁剪模块从构建中真正排除                      | M2 | `cmake/Account.cmake`、`MenuBar.cmake`、`SettingsShell.cmake`、`navigation.h`                | 缩短 CI 构建、减小体积                                                                                             | 运行时不变（本就未接入）       | 中：`upgrade_profile` 仍依赖 icons/menu-bar core 的反序列化         | 1 天   | ✅ 已推送 `aa095b0`，待构建验证                                  |
-| P2-1 | EcoQoS 仅限后台空闲线程 + 线程命名            | M3 | 壁纸 actor、图标宿主、托盘轮询；`SetThreadDescription`                                                 | 省电、降后台功耗                                                                                                  | 动画 / 输入线程不碰        | 中：需 B4 证明帧分布不变                                            | 1 天   | ⬜ 待执行                                  |
+| P1-7 | 裁剪模块从构建中真正排除                      | M2 | `cmake/Account.cmake`、`MenuBar.cmake`、`SettingsShell.cmake`、`navigation.h`                | 缩短 CI 构建、减小体积                                                                                             | 运行时不变（本就未接入）       | 中：`upgrade_profile` 仍依赖 icons/menu-bar core 的反序列化         | 1 天   | ✅ 已推送 `aa095b0`，已构建实测（12-30 15:50 安装版；CPU/线程改善，内存待复测） |
+| P2-1 | EcoQoS 仅限后台空闲线程 + 线程命名            | M3 | `platform/windows/thread_util.h`、各后台 worker 与 UI 主线程；`SetThreadDescription`/`SetThreadInformation` | 省电、降后台功耗，线程可观测性提升 | 动画 / 输入 / 帧时钟线程不碰 | 中：需 B4 证明帧分布不变 | 1 天 | 🔄 代码已改，待推送与 CI 验证 |
+| P2-3 | 整体调度状态机：固定 timer 改逐显示器 VBlank `FrameClock` | M3 | `apps/settings-shell/main.cpp`、`platform/windows/control_center/control_center_window.cpp`、`platform/windows/clock/native_clock_window.cpp` | Settings UI、控制中心 reveal/page、时钟翻页从 15–16ms 定时器改为 VBlank 对齐；空闲 `Pause()` 不占唤醒 | 动画时长/曲线不变；采样更均匀（正向） | 中：三个窗口均需 B4/手测确认动画正常与空闲 CPU 不升 | 1 天 | 🔄 代码已改，待推送与 CI 验证 |
+| P2-4 | 共享动画数学库：闭式弹簧 / 指数逼近 / 钟形积分 | M3 | `core/ui/motion_math.h`、`tests/unit/motion_math_test.cpp`、`organizer_motion.cpp`、`cmake/SettingsShell.cmake` | Organizer 弹簧迁移到共享闭式解并新增单测，后续 Dock/Island 可复用 | 数值与原公式等价（ω=26、ζ=0.78） | 低：纯数学头文件 + 单测 | 1 天 | 🔄 代码已改，待推送与 CI 验证 |
+| P2-5 | 局部更新：`LayeredSurface` 脏矩形 / Dock 图标层 | M3 | `platform/windows/widget_ui/layered_surface.h` 及调用方 | 只提交变化区域，降低透明层上传/合成成本 | 需保证无残影 | 中：`UpdateLayeredWindowIndirect` 行为与脏区计算需实机验证 | 1–2 天 | ⬜ 已定落点，待实现调用方 |
 | P2-2 | 本地视频壁纸 `--d3d11va-zero-copy=yes`  | M3 | `mpv_process_controller.cpp:930, 1018`                                                    | 少一次 GPU 拷贝，同帧率同画质                                                                                         | 正向                 | 无                                                         | —     | ✅ 已是现状：`localVideo` 已覆盖全部非静态图本地视频，无需改动 |
 | P3-1 | 10-bit / HDR 交换链（scRGB）           | M4 | 全仓库 42 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 的呈现路径                                               | HDR 屏色域与渐变明显更好                                                                                            | 增强                 | 高：捕获仍 SDR，需色调映射                                           | 3 天   | ⬜ 待评估                                  |
 | P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | material Shader 源与 `compile-material-shaders.cpp`                                         | 光晕更干净、无色带；GPU 可能持平                                                                                        | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | ⬜ 待评估                                  |
@@ -119,7 +124,7 @@
 | M0 基线    | P0-1                    | B1–B4 有原版与当前两组数据                    | 0.5 天 | ⬜                                        |
 | M1 纯减法 | P1-1、P1-3、P1-8、P1-9（P1-2/P1-5 暂缓） | 全部合并；B4/B5/B6 全过；CPU 不高于基线、动画帧不差于基线 | 2–3 天 | ✅ 已完成：4 项均构建验证，idle P95/P99/max 明显下降 |
 | M2 架构 | P1-4、P1-6、P1-7 | 共享捕获落地；帧时间不降；构建时间下降 | 4–6 天 | 🔄 P1-4 无需改动；P1-6 已完成验证；P1-7 已推送待构建验证 |
-| M3 调度与壁纸 | P2-1、P2-2               | 后台线程 EcoQoS；动画帧分布不变；本地视频零拷贝         | 1–2 天 | ⬜                                        |
+| M3 调度与壁纸 | P2-1、P2-2、P2-3、P2-4、P2-5 | 后台线程 EcoQoS；动画帧分布不变；本地视频零拷贝；VBlank 调度与动画数学/局部更新落地 | 3–5 天 | 🔄 P2-2 已是现状；P2-1/P2-3/P2-4 代码已改待构建验证；P2-5 待实现 |
 | M4 观感增强  | P3-1、P3-2               | HDR / 模糊升级完成且 B5 人工确认改善             | 1 周   | ⬜                                        |
 | M5 深水区   | P3-3                    | 单独立项评估，不阻塞以上                        | 1–2 周 | ⬜ 仅评估                                    |
 
@@ -160,11 +165,11 @@
 
 * 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
 
-* 完成度：16 个工作项中 8 项完成 / 确认（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-2，约 50%；P1-7 待构建验证），2 项暂缓（P1-2、P1-5），剩余 4 项待做（P2-1、P3-1、P3-2、P3-3）。
+* 完成度：原 16 项中 8 项完成 / 确认（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-2），2 项暂缓（P1-2、P1-5），原剩 4 项中 P2-1 已改待验证、P3-1/P3-2/P3-3 待评估；追加 P2-3/P2-4 已改待验证、P2-5 待实现。
 
 * 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
 
-* 下一步：**P1-7（`aa095b0`）已推送 main，等 GitHub Actions 构建结果确认配置、编译、ctest 与安装包校验通过后，由用户安装并复测（预期 idle 持平、包体略小、设置引导首页少 2 个原本点不动的入口）**；随后进入 M3 的 **P2-1 后台线程 EcoQoS + 线程命名**（只碰空闲后台线程，动画/输入线程不动）。
+* 下一步：把 P2-1 + P2-3 + P2-4 新改动提交并推送 main，等 GitHub Actions 构建与 ctest（含新增 `lume-motion-math-test`）结果；通过后由用户安装并复测 idle、设置页/控制中心/时钟动画；随后实现 P2-5 局部更新（优先 `LayeredSurface` 脏矩形或 Dock 图标层，单独提交验证）。
 
 * 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 

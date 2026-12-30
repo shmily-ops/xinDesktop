@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <mutex>
 #include <thread>
+#include "platform/windows/thread_util.h"
 
 namespace lume::platform::windows {
 // Posts `message` to `window` once per refresh of the display the window is on
@@ -60,6 +61,7 @@ public:
     std::int64_t LastVBlank() const { return lastVBlank_; }
 private:
     void Run() {
+        NameCurrentThread(L"Lume.FrameClock");
         for (;;) {
             HWND window = nullptr;
             UINT message = 0;
