@@ -89,9 +89,9 @@
 | P2-4 | 共享动画数学库：闭式弹簧 / 指数逼近 / 钟形积分 | M3 | `core/ui/motion_math.h`、`tests/unit/motion_math_test.cpp`、`organizer_motion.cpp`、`cmake/SettingsShell.cmake` | Organizer 弹簧迁移到共享闭式解并新增单测，后续 Dock/Island 可复用 | 数值与原公式等价（ω=26、ζ=0.78） | 低：纯数学头文件 + 单测 | 1 天 | ✅ 已推送 `c43bb51`，已安装 `6106325` 验证 |
 | P2-5 | 局部更新：`LayeredSurface` 脏矩形 / Dock 图标层 | M3 | `platform/windows/widget_ui/layered_surface.h`、`layered_surface_diff.h`、`widget_canvas.cpp`、`tests/unit/layered_surface_dirty_test.cpp` | WIC 帧锁内与 DIB 上一帧逐行比较，记录变化包围盒；`PresentFrame` 同窗口/尺寸/位置/透明度下用 `UpdateLayeredWindowIndirect(prcDirty)` 只提交变化区域，完全相同帧跳过上传；位置/透明度变化或脏区上传失败回退全量 `UpdateLayeredWindow` | 需保证无残影；脏区上传失败自动回退 | 中：需实机验证 `prcDirty` 无残影与部分更新收益 | 1–2 天 | ✅ 已推送 `f749c48`，已安装验证 |
 | P2-2 | 本地视频壁纸 `--d3d11va-zero-copy=yes`  | M3 | `mpv_process_controller.cpp:930, 1018`                                                    | 少一次 GPU 拷贝，同帧率同画质                                                                                         | 正向                 | 无                                                         | —     | ✅ 已是现状：`localVideo` 已覆盖全部非静态图本地视频，无需改动 |
-| P3-1 | 10-bit / HDR 交换链（scRGB）           | M4 | 全仓库 42 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 的呈现路径                                               | HDR 屏色域与渐变明显更好                                                                                            | 增强                 | 高：捕获仍 SDR，需色调映射                                           | 3 天   | ⬜ 待评估                                  |
-| P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | `platform/windows/material/materials/frosted-glass.h`（`compile-material-shaders` 自动重编）                     | 宽磨砂（Widget/覆盖面板/Dock）由 81 次单 mip 高斯改为 mip 金字塔两级 4-tap 样条核（8 次采样，按方差匹配原核）；全部磨砂输出加 IGN 有序抖动消 8-bit 暗部色带 | 光晕更干净、无色带；GPU 持平或下降 | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | 🔄 自测无回归；性能持平略降；观感差异接近不可见，待 B5 确认保留/回退 |
-| P3-3 | 本地视频壁纸改原生 Media Foundation 管线     | M5 | 新增原生渲染器，保留 mpv + `lume-mpv-stream.dll` 处理加密流                                              | 去掉 mpv 子进程                                                                                                | 增强（同画质）            | 很高                                                        | 1–2 周 | ⬜ 仅评估                                  |
+| P3-1 | 10-bit / HDR 交换链（scRGB）           | M4 | 实际 DComp 交换链仅 `material_engine.cpp`、`dock_genie_renderer.cpp` 2 处；其余 BGRA8 为 D2D1/WIC/ULW 8-bit 画布/纹理 | HDR 屏色域与渐变明显更好                                                                                            | 增强                 | 高：捕获仍 SDR，需全链路线性化 + 色调映射                                           | 3 天   | ⏸ 暂缓：评估完成，当前无 HDR 内容/捕获链路，收益不明确 |
+| P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | `platform/windows/material/materials/frosted-glass.h`（`compile-material-shaders` 自动重编）                     | 宽磨砂（Widget/覆盖面板/Dock）由 81 次单 mip 高斯改为 mip 金字塔两级 4-tap 样条核（8 次采样，按方差匹配原核）；全部磨砂输出加 IGN 有序抖动消 8-bit 暗部色带 | 光晕更干净、无色带；GPU 持平或下降 | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | ✅ 已接受：`c7924fb`，B5 人工确认无回归；接纳“视觉基本不变 + 性能持平略好” |
+| P3-3 | 本地视频壁纸改原生 Media Foundation 管线     | M5 | 新增原生渲染器，保留 mpv + `lume-mpv-stream.dll` 处理加密流                                              | 去掉 mpv 子进程                                                                                                | 增强（同画质）            | 很高                                                        | 1–2 周 | ⏸ 仅评估完成：无画质/帧率收益，风险与工期不划算 |
 
 ### P1-6 实际落地方式（2026-12-30，`e5da5ca`）
 
@@ -125,8 +125,8 @@
 | M1 纯减法 | P1-1、P1-3、P1-8、P1-9（P1-2/P1-5 暂缓） | 全部合并；B4/B5/B6 全过；CPU 不高于基线、动画帧不差于基线 | 2–3 天 | ✅ 已完成：4 项均构建验证，idle P95/P99/max 明显下降 |
 | M2 架构 | P1-4、P1-6、P1-7 | 共享捕获落地；帧时间不降；构建时间下降 | 4–6 天 | 🔄 P1-4 无需改动；P1-6 已完成验证；P1-7 已推送待构建验证 |
 | M3 调度与壁纸 | P2-1、P2-2、P2-3、P2-4、P2-5 | 后台线程 EcoQoS；动画帧分布不变；本地视频零拷贝；VBlank 调度与动画数学/局部更新落地 | 3–5 天 | ✅ P2-1/P2-3/P2-4/P2-5 均已安装验证；P2-2 已是现状 |
-| M4 观感增强  | P3-1、P3-2               | HDR / 模糊升级完成且 B5 人工确认改善             | 1 周   | ⬜                                        |
-| M5 深水区   | P3-3                    | 单独立项评估，不阻塞以上                        | 1–2 周 | ⬜ 仅评估                                    |
+| M4 观感增强  | P3-1、P3-2               | HDR / 模糊升级完成且 B5 人工确认改善             | 1 周   | 🔄 P3-2 已接受（`c7924fb`）；P3-1 评估后暂缓（需 HDR 专项） |
+| M5 深水区   | P3-3                    | 单独立项评估，不阻塞以上                        | 1–2 周 | ⏸ 评估完成，暂不实施                         |
 
 ## 5. 当前进度（2026-12-30）
 
@@ -165,9 +165,9 @@
 
 * 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
 
-* 完成度：已完成 / 确认 12 项（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-1、P2-2、P2-3、P2-4、P2-5），2 项暂缓（P1-2、P1-5）；P2-5 已推送 `f749c48` 并已安装验证；P3-2 原型 `c7924fb` 自测无回归、性能持平略降、观感差异接近不可见，待 B5 确认保留/回退；P3-1/P3-3 待评估。
+* 完成度：已完成 / 确认 13 项（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-1、P2-2、P2-3、P2-4、P2-5、P3-2），4 项暂缓（P1-2、P1-5、P3-1、P3-3，其中 P3-1/P3-3 已完成专项评估）；P3-2 `c7924fb` 已由 B5 人工确认并接受（视觉基本不变、性能持平略好）。
 
-* 下一步：根据 B5 确认结果处理 P3-2（若无明确观感改善则回退 `bac4c92` 的金字塔/抖动或仅保留确认有效的部分）；之后按顺序评估 P3-1 HDR/10-bit 交换链，P3-3 Media Foundation 仅作专项评估；P1-2、P1-5 维持暂缓。
+* 下一步：P1–P3 计划内项目已全部收口（13 项完成、4 项暂缓），无待实施的计划内改动；后续按用户新需求另行立项。P1-2、P1-5、P3-1、P3-3 维持暂缓。
 
 * 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
 
@@ -189,6 +189,19 @@
     * 无回归：桌面启动正常；music pause 后桌面音乐卡片保留标题/播放键，灵动岛紧凑胶囊保留标题/静置频谱，resume 恢复封面；Dock hover 预览正常；Widget/Dock 边缘、圆角、阴影、文字清晰度未见异常。
     * 视觉对比（同壁纸同位置，`p32-before-desktop.png` vs `p32-after-clean.png`）：背景区因飘雪动画本身 MAE 4.14/255；Widget 纯玻璃区域 MAE 0.25/255、max 1，双 Widget 间隙 MAE 0.22/255、max 2——输出基本一致，仅见 1 LSB 抖动差异；当前壁纸下未见明显光晕/格纹/色带改善，也未变糊。观感正向**尚未证明**，属于“不回归、差异接近不可见”；按 B5 人工确认决定保留或回退金字塔（若无可感知改善，建议只保留抖动或整体回退）。
     * 性能（干净桌面 120s，均 23 样本）：暂停 0.182% / P95 0.293% / P99 0.311% / max 0.421%，WS 174.2MB / private 131.5MB，threads 66 / handles 1079，DWM 0.025%（P2-5 暂停 0.189% / 0.31 / 0.33 / 0.33，DWM 0.033%，内存 +3.7MB/+2.1MB，在会话波动范围）；播放+频谱 0.689% / P95 0.844% / P99 0.936% / max 1.119%，WS 173.5MB / private 127.5MB，DWM 0.213%（P2-5 播放且设置窗口打开为 0.75% / 0.94 / 1.16，DWM 0.235%；窗口状态不完全相同，仅作趋势参考）。结论：性能方向轻微正向或持平，未测到倒退，GPU 收益幅度有限。
+  * 2026-12-30 B5 验收：用户肉眼确认“没什么大问题”，并接受保留 P3-2；接纳口径为“视觉基本不变、无回归、性能持平略好”，不宣称可感知画质提升。代码保留在 `c7924fb`（含 `bac4c92` 金字塔 + 抖动与 MSVC 字面量拆分修复）。
+
+* 2026-12-30 P3-1 评估（结论：暂缓，不在当前 M4 实施）：
+  * 真实可改的交换链只有 2 处：`material_engine.cpp` 的材质合成 `CreateSwapChainForComposition`（BGRA8 UNORM、2 buffer、PREMULTIPLIED、透明）与 `minimize_animation/dock_genie_renderer.cpp`；其余约 40 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 是 D2D1/WIC 位图、`widget_canvas`/`layered_surface`（`UpdateLayeredWindow` 8-bit DIB）、wallpaper texture、island_preview 等，并非 HDR 交换链，不能简单批量替换。
+  * 输入链路仍是 SDR 8-bit：WGC 桌面/窗口捕获返回 BGRA8，壁纸纹理/桌面 Widget D2D 画布/ULW 层都是 8-bit；即使把材质交换链改为 `R16G16B16A16_FLOAT` + scRGB，也只是把 SDR 8-bit 内容放进 FP16 容器，被捕获的下层玻璃仍 8-bit、上层 UI 仍 8-bit，不能产生真实 HDR/广色域内容。
+  * 色彩空间风险高：现 shader 直接在 sRGB 编码值上做模糊、色调和预乘 alpha 混合；切到 scRGB（线性 FP16）必须全链路线性化输入、在输出端做适当编码/色调映射并保持 premultiplied alpha，否则会出现整屏发灰/过暗、透明边缘色晕或颜色偏移；SDR/HDR 显示模式切换还需能力检测与回退。
+  * 收益与代价不匹配：当前主机为 RTX 5070 Ti + SKY F27G56Q Pro，桌面 2560×1440@240Hz、32-bit 模式；在当前 SDR 会话下 FP16 双缓冲约 56MB（BGRA8 约 28MB，净增约 28MB 仅 backbuffer），没有可见色域提升，反而增加带宽和合成复杂度。P3-2 的 1/255 抖动已覆盖玻璃 8-bit 暗部色带这一实际可见问题。
+  * 未来若明确启用 HDR 显示器/HDR 壁纸且需要 HDR 输出，再单独立项：先只改 `material_engine.cpp` 交换链做 HDR 能力检测 + scRGB + SDR 回退 + 色彩准确性/性能对比的隔离原型；不要在当前阶段碰 42 处画布。
+
+* 2026-12-30 P3-3 专项评估（结论：保持现状，暂缓原生 Media Foundation）：
+  * 现状链路：`mpv_process_controller.cpp` 仅对静态图走 Native 无进程后端；本地视频壁纸由 mpv 子进程 + `lume-mpv-stream.dll` 插件通过命名管道读取 `lume://` 加密流，已使用硬件解码/零拷贝呈现，并承担循环/暂停/音量/进度/多显示器 host/Job 生命周期等全部行为。
+  * 替换成本：Media Foundation 需自建自定义字节流/解密读取器、MP4/HEVC/AV1 等容器与编码兼容路径、精确 seek/循环、WGC/桌面窗口合成、多显示器同步、进程崩溃/权限清理，以及保留 Windows 版本兼容回退；工期估算 1–2 周且高风险。
+  * 收益有限：不会提升画质或帧率（现状已硬件零拷贝），只减少 1 个 mpv 子进程和少量句柄/内存；P1-6/P2-1 已降低 mpv 轮询与后台开销。风险/收益比不成立，保留 mpv，不进入 M5 施工。
 
 * 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 
