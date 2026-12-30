@@ -79,13 +79,21 @@
 | P1-9 | 静态帧跳过 overlay 加锁与拷贝 | M1 | `material_engine.cpp:120, 1058, 1188, 1551, 1946` | 新增 `overlayRevision`：未变化时渲染帧不再锁 `discsMutex`、不再拷贝 lenses/panels；timeline 每帧更新照常递增并拷贝 | 减少掉帧概率（正向） | 低：仅增加版本判断 | 已完成 | ✅ 已推送 `596d442`，已构建验证（12-30 14:21 构建） |
 | P1-4 | 共享 WGC 捕获层 `DesktopCaptureBroker` | M2 | `platform/windows/material/glass-capture.h`、`glass-scene.h` | 原版已按 HWND 共享 WGC 会话与帧纹理 | 无需改动 | — | — | ✅ 核查结论：`GlassCaptureRegistry::captures_` 按 HWND 复用同一 `Capture`，`operationMutex` 保证单一 worker 出帧，其余复用 `view` 并由 `FrameNotifications` 唤醒，原计划项原版已实现 |
 | P1-5 | 隐藏 / 遮挡时 `IDXGIDevice3::Trim()`   | M2 | 需要全局协调，见风险登记                                                                              | 闲置显存还给系统                                                                                                  | 不可见                | 中：同一适配器上多个玻璃实例共享一个 `Graphics` 设备，单个 worker 调用会牵连仍在显示的兄弟实例 | 1 天   | ⏸ 延后：改为进程级空闲时统一 Trim                   |
-| P1-6 | 轮询改事件驱动 + 长心跳                     | M2 | `dock_session.cpp:1090-1091`、`wallpaper_session.cpp:2322`                                 | 减少空转唤醒                                                                                                    | 响应延迟要求 ≤1 帧，不变     | 中：需确认 WinEventHook 无漏事件                                   | 1 天   | ⬜ 待执行                                  |
+| P1-6 | 轮询改事件驱动 + 长心跳 | M2 | `dock_session.cpp`（CreateHelper/DestroyHelper/HelperProc）、`wallpaper_session.cpp`（WindowWake/RunActor）、`visibility_policy.h` | 壁纸活动轮询 500ms→2s、锁屏/息屏 2s→10s；Dock 主轮询 3s→10s；补齐 WinEvent 唤醒 + 广播消息唤醒 | 响应延迟 ≤ 现状（典型场景反而更快） | 中：需确认 WinEventHook 无漏事件 | 1 天 | ✅ 已完成 `e5da5ca`，待构建与实测验证 |
 | P1-7 | 裁剪模块从构建中真正排除                      | M2 | `cmake/Account.cmake`、`MenuBar.cmake`、`SettingsShell.cmake`、`navigation.h`                | 缩短 CI 构建、减小体积                                                                                             | 运行时不变（本就未接入）       | 中：`upgrade_profile` 仍依赖 icons/menu-bar core 的反序列化         | 1 天   | ⬜ 待执行                                  |
 | P2-1 | EcoQoS 仅限后台空闲线程 + 线程命名            | M3 | 壁纸 actor、图标宿主、托盘轮询；`SetThreadDescription`                                                 | 省电、降后台功耗                                                                                                  | 动画 / 输入线程不碰        | 中：需 B4 证明帧分布不变                                            | 1 天   | ⬜ 待执行                                  |
 | P2-2 | 本地视频壁纸 `--d3d11va-zero-copy=yes`  | M3 | `mpv_process_controller.cpp:930, 1018`                                                    | 少一次 GPU 拷贝，同帧率同画质                                                                                         | 正向                 | 无                                                         | —     | ✅ 已是现状：`localVideo` 已覆盖全部非静态图本地视频，无需改动 |
 | P3-1 | 10-bit / HDR 交换链（scRGB）           | M4 | 全仓库 42 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 的呈现路径                                               | HDR 屏色域与渐变明显更好                                                                                            | 增强                 | 高：捕获仍 SDR，需色调映射                                           | 3 天   | ⬜ 待评估                                  |
 | P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | material Shader 源与 `compile-material-shaders.cpp`                                         | 光晕更干净、无色带；GPU 可能持平                                                                                        | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | ⬜ 待评估                                  |
 | P3-3 | 本地视频壁纸改原生 Media Foundation 管线     | M5 | 新增原生渲染器，保留 mpv + `lume-mpv-stream.dll` 处理加密流                                              | 去掉 mpv 子进程                                                                                                | 增强（同画质）            | 很高                                                        | 1–2 周 | ⬜ 仅评估                                  |
+
+### P1-6 实际落地方式（2026-12-30，`e5da5ca`）
+
+* **壁纸轮询**：`PollDelayMs` 活动 500ms→2000ms、锁屏/息屏 2000ms→10000ms，等待桌面仍 500ms。新增 `WindowWake`（out-of-context WinEventHook）监听顶层窗口 show/hide/destroy、位置尺寸变化、cloak/uncloak、最小化/还原、虚拟桌面切换，事件即唤醒 actor 并立即 `Poll()`；窗口拖动等突发事件按 150ms 合并。原有 `ForegroundWake`（前台切换）、`WM_DISPLAYCHANGE`、锁屏/电源通知、`TaskbarCreated` 保持。
+
+* **Dock 轮询**：`PollTimer` 3000ms→10000ms；新增 `EVENT_SYSTEM_FOREGROUND` 钩子，切换应用 40ms 内刷新运行列表/预览；新增隐藏顶层 `LumeDockBroadcast` 窗口接收 `WM_DISPLAYCHANGE`、`WM_SETTINGCHANGE(WorkingArea)`、`TaskbarCreated` 并 40ms 内刷新（比原来的 3s 轮询更快）；show/hide/destroy/minimize 仍走原有 WinEvent 钩子。原 `HWND_MESSAGE` helper 保持不变，兼容现有测试。
+
+* **顺带的成本下降**：`EnsurePlayback` 对 mpv 的 `get_property` IPC 由 4 次/秒降到 1 次/秒；`K32GetProcessMemoryInfo` 与 `EnumWindows` 覆盖扫描同步降到 1 次/2 秒；单测 `local_wallpaper_visibility_test` 的 `PollDelayMs` 断言同步更新。
 
 ### P1-3 实际落地方式（2026-12-30，`1164158`）
 
@@ -109,7 +117,7 @@
 | -------- | ----------------------- | ----------------------------------- | ----- | ---------------------------------------- |
 | M0 基线    | P0-1                    | B1–B4 有原版与当前两组数据                    | 0.5 天 | ⬜                                        |
 | M1 纯减法 | P1-1、P1-3、P1-8、P1-9（P1-2/P1-5 暂缓） | 全部合并；B4/B5/B6 全过；CPU 不高于基线、动画帧不差于基线 | 2–3 天 | ✅ 已完成：4 项均构建验证，idle P95/P99/max 明显下降 |
-| M2 架构    | P1-4、P1-6、P1-7          | 共享捕获落地；帧时间不降；构建时间下降                 | 4–6 天 | ⬜                                        |
+| M2 架构 | P1-4、P1-6、P1-7 | 共享捕获落地；帧时间不降；构建时间下降 | 4–6 天 | 🔄 P1-4 无需改动；P1-6 已推送待验证；P1-7 待做 |
 | M3 调度与壁纸 | P2-1、P2-2               | 后台线程 EcoQoS；动画帧分布不变；本地视频零拷贝         | 1–2 天 | ⬜                                        |
 | M4 观感增强  | P3-1、P3-2               | HDR / 模糊升级完成且 B5 人工确认改善             | 1 周   | ⬜                                        |
 | M5 深水区   | P3-3                    | 单独立项评估，不阻塞以上                        | 1–2 周 | ⬜ 仅评估                                    |
@@ -141,11 +149,11 @@
 
 * 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
 
-* 完成度：16 个工作项中 6 项完成 / 确认（P1-1、P1-3、P1-4、P1-8、P1-9、P2-2，约 38%），2 项暂缓（P1-2、P1-5），剩余 6 项待做（P1-6、P1-7、P2-1、P3-1、P3-2、P3-3）；M1 纯减法全部完成。
+* 完成度：16 个工作项中 7 项完成 / 确认（P1-1、P1-3、P1-4、P1-6、P1-8、P1-9、P2-2，约 44%），2 项暂缓（P1-2、P1-5），剩余 5 项待做（P1-7、P2-1、P3-1、P3-2、P3-3）。
 
 * 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
 
-* 下一步：M1 全部完成并验证，进入 M2 的 **P1-6 Dock/壁纸轮询改事件驱动 + 长心跳**（`dock_session.cpp` 3s/2.5s 定时器、`wallpaper_session.cpp` 轮询）。
+* 下一步：**P1-6 已推送 `e5da5ca`，等 Actions 构建成功后由用户安装并跑 idle 复测**；验证通过后进入 M2 最后一项 **P1-7 裁剪未接入模块（缩短构建、减小体积）**。
 
 * 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 
