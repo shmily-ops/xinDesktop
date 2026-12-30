@@ -1643,12 +1643,13 @@ struct DockSession::Impl {
             return;
         case dock::Kind::Pinned: {
             launchpad.Hide();
+            const bool newInstance = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             const auto resolved = item.orderIndex < targets.size() ? targets[item.orderIndex] : item.path;
             const auto launch = dock_sources::RepairDockTarget(item.path);
             const auto target = !item.runningProgram.empty() ? item.runningProgram :
                 launch != item.path ? launch : resolved;
             ActiveDock().RecordAppClick(index, target);
-            if (dock_sources::ActivateProgram(target, prefs.animation, click, item.appId)) {
+            if (!newInstance && dock_sources::ActivateProgram(target, prefs.animation, click, item.appId)) {
                 // Only persist a repaired executable after seeing its actual window.
                 if (launch != item.path && pathKey(launch) == pathKey(target)) RemapItemPaths(item.path, launch);
             } else if (dock_sources::IsWindowsSettings(target)) {
@@ -1664,8 +1665,9 @@ struct DockSession::Impl {
             launchpad.Hide();
             ActiveDock().RecordAppClick(index, item.path);
             // A running entry only switches windows. A stale entry or a focus
-            // refusal must never start another instance.
+            // refusal must never start another instance; Shift explicitly does.
             if (IsLumePath(item.path)) { if (openManager) openManager(); }
+            else if (GetAsyncKeyState(VK_SHIFT) < 0) OpenDesktopApplication(OrganizerWide(item.path));
             else dock_sources::ActivateProgram(item.path, prefs.animation, click, item.appId, dock_sources::MatchScope::Running);
             SetTimer(helper, SettleTimer, 600, nullptr);
             return;
