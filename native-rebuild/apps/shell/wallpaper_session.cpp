@@ -162,6 +162,55 @@ public:
 private:
     bool attempted_ = false;
 };
+// Window lifecycle and geometry events wake the actor immediately so the
+// steady-state poll interval never delays fullscreen or coverage detection.
+// Out-of-context callbacks run on the actor's own message pump and only flip
+// a flag; bursts (window dragging) are coalesced in the loop below.
+class WindowWake {
+    HWINEVENTHOOK lifecycle_ = nullptr, location_ = nullptr, cloaked_ = nullptr,
+        minimized_ = nullptr, desktop_ = nullptr;
+    inline static thread_local bool changed_ = false;
+    static void CALLBACK Changed(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) {
+        if (!window || object != OBJID_WINDOW || child != CHILDID_SELF) return;
+        const HWND root = GetAncestor(window, GA_ROOT);
+        if (root && root != window) return;
+        changed_ = true;
+    }
+    static void CALLBACK Raised(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
+        changed_ = true;
+    }
+    static void Drop(HWINEVENTHOOK& hook) {
+        if (hook) UnhookWinEvent(hook);
+        hook = nullptr;
+    }
+public:
+    ~WindowWake() { Enable(false); }
+    void Enable(bool enabled) {
+        if (enabled && !attempted_) {
+            attempted_ = true;
+            lifecycle_ = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, Changed,
+                0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            location_ = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, Changed,
+                0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            cloaked_ = SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, Changed,
+                0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            minimized_ = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, Raised,
+                0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            desktop_ = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, nullptr, Raised,
+                0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        } else if (!enabled) {
+            Drop(lifecycle_); Drop(location_); Drop(cloaked_); Drop(minimized_); Drop(desktop_);
+            attempted_ = changed_ = false;
+        }
+    }
+    bool Take() {
+        const bool pending = changed_;
+        changed_ = false;
+        return pending;
+    }
+private:
+    bool attempted_ = false;
+};
 struct DisplayWindowSnapshot {
     DWORD shellPid=0;
     std::vector<detail::WallpaperCoverageWindow> windows;
@@ -2301,10 +2350,12 @@ struct WallpaperSession::Impl {
         if(!work&&!NotificationPending())Publish();
         if(!stopping&&writable&&config.status=="loaded")RestoreSystemWallpaper();
         ForegroundWake foreground;
-        ULONGLONG nextPoll=0;
+        WindowWake windowWake;
+        ULONGLONG nextPoll=0, lastPollAt=0;
         while(!stopping) {
             foreground.Enable(!options.verification && !preferences.displays.empty() && !Inactive() &&
                 (performanceSettings.fullscreenBehavior=="pause" || performanceSettings.focusBehavior=="pause"));
+            windowWake.Enable(!options.verification && !preferences.displays.empty());
             const bool fading=controller->AdvanceFades(GetTickCount64());
             for(const auto& [id,still]:pendingStills) {
                 if(controller->IsRunning(id))
@@ -2334,15 +2385,22 @@ struct WallpaperSession::Impl {
             }
             for(auto& job:pending){if(stopping)break;job.run();--pendingCommands;}
             if(rejected.exchange(false)&&!stopping){error="WALLPAPER_BUSY";Publish();}
-            // Only policy changes, jobs and deadlines need a player health check.
-            // WM_PAINT, fade and other incidental messages keep their original cadence.
+            // Only policy changes, window events, jobs and deadlines need a poll.
+            // Window move bursts (dragging) coalesce to one poll per CoalesceMs.
+            constexpr ULONGLONG CoalesceMs=150;
             const bool foregroundChanged=foreground.Take();
+            const bool windowChanged=windowWake.Take();
             const auto pollAt=GetTickCount64();
-            if(!stopping&&(foregroundChanged||signal==WAIT_OBJECT_0||!pending.empty()||
+            const bool eventWake=foregroundChanged||windowChanged;
+            if(eventWake&&lastPollAt&&pollAt-lastPollAt<CoalesceMs)
+                nextPoll=std::min(nextPoll,lastPollAt+CoalesceMs);
+            const bool eventDue=eventWake&&(!lastPollAt||pollAt-lastPollAt>=CoalesceMs);
+            if(!stopping&&(eventDue||signal==WAIT_OBJECT_0||!pending.empty()||
                 (!preferences.displays.empty()&&pollAt>=nextPoll)||(frameSweepAt&&pollAt>=frameSweepAt))) {
                 AdvanceDownloads();
                 Poll();
-                nextPoll=GetTickCount64()+lume::wallpaper::PollDelayMs(
+                lastPollAt=GetTickCount64();
+                nextPoll=lastPollAt+lume::wallpaper::PollDelayMs(
                     Inactive(),WaitingForDesktop(),static_cast<unsigned>(DesktopRetryMs));
                 if(frameSweepAt&&GetTickCount64()>=frameSweepAt)SweepFrames();
             }

@@ -44,7 +44,11 @@ constexpr bool PauseAfterUnlock(bool suppressed, bool unlocked, bool resumeOnUnl
     return unlocked ? !resumeOnUnlock : suppressed;
 }
 constexpr bool PlaybackPaused(bool manual, bool system) { return manual || system; }
+// Steady-state heartbeat. The actor is woken immediately by foreground,
+// window lifecycle/geometry/cloak and desktop-switch events, by session/power
+// notifications, and by WM_DISPLAYCHANGE/TaskbarCreated; this deadline only
+// backs up events the shell does not deliver (for example a stuck player).
 constexpr unsigned PollDelayMs(bool inactive, bool waitingForDesktop, unsigned retryMs) {
-    return waitingForDesktop ? retryMs : inactive ? 2000u : 500u;
+    return waitingForDesktop ? retryMs : inactive ? 10000u : 2000u;
 }
 } // namespace lume::wallpaper

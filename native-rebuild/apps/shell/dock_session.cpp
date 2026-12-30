@@ -65,6 +65,7 @@ LRESULT CALLBACK RenameMenuFilter(int code, WPARAM w, LPARAM l) {
 }
 constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5, SummonedDockDismissed = WM_APP + 0x7b6;
 constexpr UINT EdgeSummonRequested = WM_APP + 0x7b7;
+const UINT TaskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
 constexpr UINT_PTR EdgeSummonTimer = 0x7b8;
 constexpr UINT_PTR MotionTimer = 0x7b9;
@@ -239,8 +240,8 @@ struct DockSession::Impl {
     std::vector<std::string> launchpadDesktop;
     using DesktopStamp = std::array<std::uint64_t,3>;
     std::map<std::string,DesktopStamp> launchpadDesktopStamps;
-    HWND helper = nullptr;
-    HWINEVENTHOOK hook = nullptr, minimizeHook = nullptr;
+    HWND helper = nullptr, broadcast = nullptr;
+    HWINEVENTHOOK hook = nullptr, minimizeHook = nullptr, foregroundHook = nullptr;
     HHOOK summonMouseHook = nullptr;
     bool summonCapturing = false, summoned = false, summonHotkeyRegistered = false;
     DockSummonEdge summonEdge;
@@ -1081,13 +1082,26 @@ struct DockSession::Impl {
         helper = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, this);
         if (!helper) return false;
         current = this;
+        // A separate hidden top-level window receives Explorer's display,
+        // work-area and TaskbarCreated broadcasts (message-only windows do
+        // not). It is never shown, so it stays out of Alt-Tab and enumeration.
+        WNDCLASSEXW bc{};
+        bc.cbSize = sizeof(bc);
+        bc.hInstance = instance;
+        bc.lpfnWndProc = BroadcastProcedure;
+        bc.lpszClassName = L"LumeDockBroadcast";
+        if (RegisterClassExW(&bc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS)
+            broadcast = CreateWindowExW(WS_EX_TOOLWINDOW, bc.lpszClassName, L"", 0, 0, 0, 0, 0, nullptr, nullptr, instance, this);
         hook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, WindowEvent, 0, 0,
                                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         // Minimized windows join and leave the Dock promptly.
         minimizeHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, WindowEvent, 0, 0,
                                        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        // Switching apps updates running order, titles and previews at once.
+        foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, ForegroundEvent, 0, 0,
+                                         WINEVENT_OUTOFCONTEXT);
         if (!gameIdle) {
-            SetTimer(helper, PollTimer, 3000, nullptr);
+            SetTimer(helper, PollTimer, 10000, nullptr);
             SetTimer(helper, PrepareTimer, 2500, nullptr);
         }
         return true;
@@ -1102,6 +1116,7 @@ struct DockSession::Impl {
         CancelEdgeSummon();
         if (hook) { UnhookWinEvent(hook); hook = nullptr; }
         if (minimizeHook) { UnhookWinEvent(minimizeHook); minimizeHook = nullptr; }
+        if (foregroundHook) { UnhookWinEvent(foregroundHook); foregroundHook = nullptr; }
         // Turning the Dock off must release workers, hooks and windows, but
         // completed icons remain useful for its next first paint. A full
         // shutdown still clears the cache.
@@ -1112,6 +1127,7 @@ struct DockSession::Impl {
         requestedIconPaths.clear();
         requestedIconPixels = 0;
         iconNotificationPending=std::make_shared<std::atomic_bool>(false);
+        if (broadcast) { DestroyWindow(broadcast); broadcast = nullptr; }
         if (helper) { DestroyWindow(helper); helper = nullptr; }
         if (current == this) current = nullptr;
     }
@@ -1121,6 +1137,24 @@ struct DockSession::Impl {
         if (GetAncestor(window, GA_PARENT) != GetDesktopWindow()) return;
         const bool minimize = event == EVENT_SYSTEM_MINIMIZESTART || event == EVENT_SYSTEM_MINIMIZEEND;
         SetTimer(current->helper, SettleTimer, minimize ? 40 : 250, nullptr);
+    }
+    static void CALLBACK ForegroundEvent(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
+        if (current && current->helper && !current->gameIdle) SetTimer(current->helper, SettleTimer, 40, nullptr);
+    }
+    static LRESULT CALLBACK BroadcastProcedure(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
+        auto* self = reinterpret_cast<Impl*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (message == WM_NCCREATE) {
+            self = static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        }
+        if (self && self->helper && !self->gameIdle &&
+            (message == WM_DISPLAYCHANGE || message == TaskbarCreatedMessage ||
+             (message == WM_SETTINGCHANGE && l &&
+              wcscmp(reinterpret_cast<const wchar_t*>(l), L"WorkingArea") == 0))) {
+            SetTimer(self->helper, SettleTimer, 40, nullptr);
+            return 0;
+        }
+        return DefWindowProcW(hwnd, message, w, l);
     }
     std::shared_ptr<const WidgetBitmap> Cover(const dock::Item& item) {
         if (item.kind != dock::Kind::Window || !options.nowPlaying) return nullptr;
@@ -1324,7 +1358,7 @@ struct DockSession::Impl {
             collectionPopup.Hide();
             playing.reset(); playingCheckedAt=0;
         } else {
-            SetTimer(helper,PollTimer,3000,nullptr);
+            SetTimer(helper,PollTimer,10000,nullptr);
             SetTimer(helper,PrepareTimer,2500,nullptr);
             Refresh(true);
         }

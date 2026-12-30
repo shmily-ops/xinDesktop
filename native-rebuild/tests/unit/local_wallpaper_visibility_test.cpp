@@ -46,8 +46,8 @@ void Verify() {
     Check(!PauseAfterUnlock(true,true,true) && PauseAfterUnlock(false,true,false), "unlock preference");
     Check(PauseAfterUnlock(true,false,true), "display notification cannot override lock policy");
     Check(PlaybackPaused(true,false) && PlaybackPaused(false,true) && !PlaybackPaused(false,false), "manual pause wins");
-    Check(PollDelayMs(false,false,500)==500 && PollDelayMs(true,false,500)==2000 &&
-          PollDelayMs(true,true,500)==500, "only inactive desktop backs off");
+    Check(PollDelayMs(false,false,500)==2000 && PollDelayMs(true,false,500)==10000 &&
+          PollDelayMs(true,true,500)==500, "event-driven heartbeat and desktop retry");
     std::mt19937 rng(42);
     std::uniform_int_distribution<int> xy(-14,14);
     const Rect screen{-6,-5,6,5};
