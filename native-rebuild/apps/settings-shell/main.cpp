@@ -1153,7 +1153,7 @@ private:
     void RefreshDesktopLevelWatcher() {
         const bool needed = dock_.Running() || timeWidget_.Running() || desktopWidgets_.Running();
         if (needed && !desktopLevelWatcherStarted_) {
-            desktopLevelWatcherStarted_ = desktopLevelWatcher_.Start(instance_, false);
+            desktopLevelWatcherStarted_ = desktopLevelWatcher_.Start(instance_);
         } else if (!needed && desktopLevelWatcherStarted_) {
             desktopLevelWatcher_.Stop();
             desktopLevelWatcherStarted_ = false;

@@ -108,7 +108,7 @@ bool DockController::Start(const dock::Preferences* requested) {
         }
         if (needsRuntime && options_.watchDesktop) {
             watcher_ = std::make_unique<desktop_level::Watcher>();
-            if (!watcher_->Start(instance_, false)) {
+            if (!watcher_->Start(instance_)) {
                 error_ = "runtime";
                 Stop();
                 return false;
