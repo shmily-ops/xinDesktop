@@ -7,6 +7,7 @@
 #include "platform/windows/widget_ui/windows_theme.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/menu_bar/menu_bar_motion.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <array>
@@ -27,7 +28,7 @@ constexpr wchar_t ClassName[] = L"LumeWidgetGalleryPanel";
 constexpr float Width=280, Height=638, Tip=10, Header=106, Footer=44;
 constexpr float Row=244, LensRadius=14;
 constexpr UINT Ink=0x262632;
-constexpr UINT_PTR Frame=1, MaterialStart=2, Feedback=3;
+constexpr UINT_PTR MaterialStart=2, Feedback=3;
 bool MemberStyle(const WidgetGalleryEntry& entry) {
     return (entry.component==DesktopWidgetComponent::Time&&shell::MemberClockStyle(entry.style))||
            (entry.component==DesktopWidgetComponent::Music&&shell::MemberMusicStyle(entry.style));
@@ -73,6 +74,7 @@ struct WidgetGalleryPanel::View {
     };
     WidgetGalleryPanel& owner;
     std::unique_ptr<Graphics> graphics;
+    win::VBlankTicker ticker;
     HWND hwnd=nullptr,bar=nullptr;
     POINT origin{};
     UINT dpi=96;
@@ -233,7 +235,8 @@ struct WidgetGalleryPanel::View {
         return true;
     }
     void Release() {
-        KillTimer(hwnd,Frame);KillTimer(hwnd,MaterialStart);KillTimer(hwnd,Feedback);
+        ticker.Stop();
+        if(hwnd){KillTimer(hwnd,MaterialStart);KillTimer(hwnd,Feedback);}
         graphics.reset();
     }
     void DisableFrost() {
@@ -434,8 +437,9 @@ struct WidgetGalleryPanel::View {
         c.SetBrush(ColorF(0xffffff,.12f));c.target->DrawGeometry(g.outline.Get(),c.brush.Get(),1);
         c.target->SetTransform(D2D1::Matrix3x2F::Identity());
         if(FAILED(c.target->EndDraw())||!g.surface.PresentFrame(hwnd,&origin,static_cast<BYTE>(std::lround(255*frame.opacity))))return false;
-        if(reveal.Active(now)||scroll.Active(now)||indicator.Active(now)||slide.Active(now))SetTimer(hwnd,Frame,15,nullptr);
-        else KillTimer(hwnd,Frame);
+        if(reveal.Active(now)||scroll.Active(now)||indicator.Active(now)||slide.Active(now))
+            ticker.Run(hwnd,[this]{Invalidate();});
+        else ticker.Pause();
         return true;
     }
     static LRESULT CALLBACK Procedure(HWND window,UINT msg,WPARAM w,LPARAM l) {
@@ -463,8 +467,7 @@ struct WidgetGalleryPanel::View {
                 self->graphics->surface.Dc(),0,0,SRCCOPY);
             return 0;
         case WM_TIMER:
-            if(w==Frame)self->Invalidate();
-            else if(w==MaterialStart)self->CheckFrost(true);
+            if(w==MaterialStart)self->CheckFrost(true);
             else if(w==Feedback){KillTimer(window,Feedback);self->added=self->failed=-1;self->Invalidate();}
             return 0;
         case LumeMaterialStatusChangedMessage:self->CheckFrost(false);return 0;

@@ -2,6 +2,7 @@
 #include "apps/settings-shell/general_icons.h"
 #include "apps/settings-shell/ui/settings_canvas.h"
 #include "apps/settings-shell/whats_new_content.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include <windowsx.h>
 #include <algorithm>
@@ -12,7 +13,6 @@ namespace {
 using labels::Text;
 constexpr wchar_t WindowClass[] = L"LumeWhatsNew";
 constexpr float WindowWidth = 460, WindowHeight = 436;
-constexpr UINT_PTR FrameTimer = 1;
 
 class WhatsNewWindow final {
 public:
@@ -71,7 +71,7 @@ public:
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        KillTimer(hwnd_, FrameTimer);
+        ticker_.Stop();
         if (ownerEnabled && IsWindow(owner_)) EnableWindow(owner_, TRUE);
         if (IsWindow(hwnd_)) DestroyWindow(hwnd_);
         if (IsWindow(owner_)) {
@@ -84,7 +84,7 @@ public:
 private:
     void Close() {
         done_ = true;
-        KillTimer(hwnd_, FrameTimer);
+        ticker_.Pause();
     }
 
     void RefreshMotionPreference() {
@@ -207,11 +207,13 @@ private:
             return false;
         }
         if (pagePosition_.Active(now)) {
-            if (!SetTimer(hwnd_, FrameTimer, 15, nullptr)) {
-                pagePosition_.Snap(static_cast<float>(page_));
-                return Render();
-            }
-        } else KillTimer(hwnd_, FrameTimer);
+            ticker_.Run(hwnd_, [this] {
+                Render();
+                if (done_) ticker_.Pause();
+            });
+        } else {
+            ticker_.Pause();
+        }
         return true;
     }
 
@@ -279,9 +281,6 @@ private:
         case WM_MOUSEHWHEEL:
             self->Wheel(-GET_WHEEL_DELTA_WPARAM(wParam));
             return 0;
-        case WM_TIMER:
-            if (wParam == FrameTimer) self->Render();
-            return 0;
         case WM_SETTINGCHANGE:
             self->RefreshMotionPreference();
             self->Render();
@@ -314,6 +313,7 @@ private:
     std::wstring version_;
     SettingsCanvas canvas_;
     platform::windows::LayeredSurface surface_;
+    platform::windows::VBlankTicker ticker_;
     MotionValue pagePosition_;
     float paintedPagePosition_ = 0.f;
     int page_ = 0, hover_ = -1, wheelRemainder_ = 0;

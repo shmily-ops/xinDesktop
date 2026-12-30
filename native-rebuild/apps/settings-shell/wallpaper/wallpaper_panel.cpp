@@ -5,6 +5,7 @@
 #include "platform/windows/menu_bar/menu_bar_motion.h"
 #include "platform/windows/widget_ui/windows_theme.h"
 #include "platform/windows/wallpaper/thumbnail_loader.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include <windowsx.h>
 #include <algorithm>
@@ -105,6 +106,7 @@ struct WallpaperPanel::View {
     WallpaperPanel& owner;
     WallpaperController& controller;
     std::unique_ptr<Graphics> graphics;
+    platform::windows::VBlankTicker ticker;
     HWND hwnd = nullptr, bar = nullptr;
     POINT origin{};
     UINT dpi = 96;
@@ -228,8 +230,8 @@ struct WallpaperPanel::View {
         return hwnd != nullptr;
     }
     void Release() {
-        KillTimer(hwnd,Frame);
-        KillTimer(hwnd,MaterialStart);
+        ticker.Stop();
+        if (hwnd) { KillTimer(hwnd,Frame); KillTimer(hwnd,MaterialStart); }
         graphics.reset();
         std::vector<std::size_t>().swap(entries);
         if (acquired) controller.ClosePanel();
@@ -843,15 +845,14 @@ struct WallpaperPanel::View {
         if (FAILED(c.target->EndDraw())) return false;
         if (!g.surface.PresentFrame(hwnd,&origin,static_cast<BYTE>(std::lround(255.f*frame.opacity)))) return false;
         const bool moving = reveal.Active(now) || slide.Active(now) || scroll.Active(now) || g.picker.Moving(now);
-        if (moving || (animate && spinnerVisible)) {
-            if (!SetTimer(hwnd,Frame,moving ? 15 : 90,nullptr) && moving) {
-                reveal.Snap(reveal.Target());
-                FinishSlide();
-                scroll.Snap(scroll.Target());
-                g.picker.Snap();
-                Invalidate();
-            }
-        } else KillTimer(hwnd,Frame);
+        if (moving) {
+            KillTimer(hwnd,Frame);
+            ticker.Run(hwnd,[this]{Invalidate();});
+        } else {
+            ticker.Pause();
+            if (animate && spinnerVisible) SetTimer(hwnd,Frame,90,nullptr);
+            else KillTimer(hwnd,Frame);
+        }
         return true;
     }
 

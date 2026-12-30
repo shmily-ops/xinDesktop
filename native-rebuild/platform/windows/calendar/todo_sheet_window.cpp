@@ -6,6 +6,7 @@
 #include "platform/windows/calendar/calendar_todo_ui.h"
 #include "platform/windows/calendar/calendar_todo_picker.h"
 #include "platform/windows/rounded_window_surface.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/ui_font.h"
 #include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
@@ -25,7 +26,6 @@ namespace lume::platform::windows {
 namespace {
 using Json = nlohmann::json;
 using Motion=ui::MotionValue;
-constexpr UINT_PTR kFormTimer=0x544f4446;
 constexpr wchar_t kClass[] = L"LumeTodoSheetWindow", kBodyClass[] = L"LumeTodoSheetBody";
 constexpr int kWidth=416,kHeight=534,kRow=44;
 constexpr float kRadius=12.f,kMargin=24.f,kHeader=60.f,kFooter=72.f;
@@ -152,6 +152,7 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
     std::array<Motion,4> shortcuts;
     Motion::TimePoint frameTime{};
     bool timer=false,followEnd=false,placingFocus=false,layoutMoving=false,resizing=false,aboveSource=false;
+    VBlankTicker formTicker;
     int quickChoice=0;
 
     std::wstring T(const wchar_t* zh,const wchar_t* translated,const wchar_t* traditional=nullptr)const {
@@ -360,9 +361,9 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
         }
         RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
         surface->Refresh();
-        if(!moving&&!painting&&timer){KillTimer(window,kFormTimer);timer=false;}
+        if(!moving&&!painting&&timer){formTicker.Pause();timer=false;}
         else if((moving||painting)&&!timer){
-            timer=SetTimer(window,kFormTimer,16,nullptr)!=0;
+            timer=formTicker.Run(window,[this]{if(!closing)SampleMotion();});
             if(!timer)Transition(false);
         }
     }
@@ -844,7 +845,7 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     void Close(bool restore) {
         auto keep=shared_from_this();if(closing)return;closing=true;
-        if(timer&&window){KillTimer(window,kFormTimer);timer=false;}
+        if(timer||window){formTicker.Stop();timer=false;}
         const auto old=window,oldOwner=owner,focus=returnFocus;const bool enable=ownerWasEnabled;auto notify=std::move(closed);picker.Close(false);
         window=nullptr;ownerWasEnabled=false;
         if(old){SetWindowLongPtrW(old,GWLP_USERDATA,0);if(form)SetWindowLongPtrW(form,GWLP_USERDATA,0);if(viewport)SetWindowLongPtrW(viewport,GWLP_USERDATA,0);DestroyWindow(old);}
@@ -864,9 +865,6 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
         if(message==WM_NCCREATE){raw=static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(raw));}
         if(!raw)return DefWindowProcW(hwnd,message,wp,lp);const auto self=raw->shared_from_this();
         switch(message){
-        case WM_TIMER:
-            if(wp==kFormTimer&&self->timer&&!self->closing){self->SampleMotion();return 0;}
-            break;
         case WM_SETTINGCHANGE:
             if(self->timer)self->Transition(false);
             break;

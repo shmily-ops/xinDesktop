@@ -18,6 +18,7 @@
 #include "platform/windows/widget_ui/LumeWidgetMenu.h"
 #include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/desktop_level.h"
 #include "platform/windows/widget_ui/widget_placement.h"
 #include <shellapi.h>
@@ -50,7 +51,6 @@ constexpr widget::Limits Limits{DefaultWidth,DefaultHeight,ExpandedMinWidth,Orga
 constexpr UINT SearchEditor=43101,TitleEditor=43102,CheckFocus=43103,ItemEditor=43110;
 constexpr UINT PresentEditorMessage=WM_APP+0x6b1;
 constexpr UINT_PTR EditorCaretTimer=43104;
-constexpr UINT_PTR MotionTimer=43105;
 constexpr UINT_PTR DropHoverTimer=43107;
 constexpr UINT_PTR IconRetryTimer=43108;
 constexpr UINT DropHoverMilliseconds=450;
@@ -343,8 +343,37 @@ struct OrganizerSession::Impl {
                     ((pointer->y<r.y+30&&view.scroll>0)||(pointer->y>r.y+r.height-30&&view.scroll<layout.maxScroll));
             }
             const bool needed=view.folding||view.unfold<1.f||motion.Active()||scrolling;
-            if(needed&&!motionTimer)motionTimer=SetTimer(hwnd,MotionTimer,16,nullptr)!=0;
-            else if(!needed&&motionTimer){KillTimer(hwnd,MotionTimer);motionTimer=false;lastScrollTick=0;}
+            if(needed&&!motionTimer)motionTimer=motionTicker.Run(hwnd,[this]{TickMotion();});
+            else if(!needed&&motionTimer){motionTicker.Pause();motionTimer=false;lastScrollTick=0;}
+        }
+        void TickMotion(){
+            const auto now=GetTickCount64();
+            if(view.folding||view.unfold<1.f){
+                const float target=view.folding?0.f:1.f;
+                const float duration=UnfoldMilliseconds*std::sqrt(std::max(.01f,std::abs(target-foldFrom)));
+                const float t=std::min(1.f,static_cast<float>(now-unfoldStart)/duration);
+                if(t>=1.f&&view.folding){
+                    // Only now resize the real HWND to the compact strip.
+                    view.folding=false;view.unfold=1.f;
+                    if(!Configure()){owner.error="runtime";owner.Publish(true);}
+                    return;
+                }
+                const float eased=(1.f-(1.f+8.f*t)*std::exp(-8.f*t))/(1.f-9.f*std::exp(-8.f));
+                view.unfold=t>=1.f?target:foldFrom+(target-foldFrom)*eased;
+            }
+            const float elapsed=lastScrollTick?std::min(.05f,static_cast<float>(now-lastScrollTick)/1000):.016f;
+            lastScrollTick=now;
+            if(pointer&&!Collapsed()&&(interaction.Dragging()||externalDrop||marquee)){
+                const auto layout=Layout();const auto r=layout.viewport;
+                if(pointer->x>=r.x&&pointer->x<r.x+r.width&&pointer->y>=r.y-12&&pointer->y<=r.y+r.height+12){
+                    float speed=0;
+                    if(pointer->y<r.y+30)speed=-420*std::clamp((r.y+30-pointer->y)/30,0.f,1.f);
+                    else if(pointer->y>r.y+r.height-30)speed=420*std::clamp((pointer->y-r.y-r.height+30)/30,0.f,1.f);
+                    const auto old=view.scroll;view.scroll=std::clamp(view.scroll+speed*elapsed,0.f,layout.maxScroll);
+                    if(old!=view.scroll){RefreshIcons();if(interaction.Dragging())PreviewDrag(*pointer);if(marquee)MarqueeSelection(*pointer);}
+                }
+            }
+            window.Paint();
         }
         void RefreshMotionSettings(){
             BOOL enabled=TRUE;
@@ -363,7 +392,7 @@ struct OrganizerSession::Impl {
                 if(folded)rect=window.PlacementFor(strip);
                 else if(view.folding)rect=foldedRect;
                 else{RECT live{};if(GetWindowRect(hwnd,&live))rect=live;}
-                if(rect&&foldFrom!=target&&!motionTimer)motionTimer=SetTimer(hwnd,MotionTimer,16,nullptr)!=0;
+                if(rect&&foldFrom!=target&&!motionTimer)motionTimer=motionTicker.Run(hwnd,[this]{TickMotion();});
                 if(rect&&foldFrom!=target&&motionTimer){
                     foldedRect=*rect;view.unfold=foldFrom;view.folding=folded;unfoldStart=GetTickCount64();
                 }else{view.folding=false;view.unfold=1.f;}
@@ -573,7 +602,7 @@ struct OrganizerSession::Impl {
             stopping=true;dropTarget.Detach();dropWindow=nullptr;HideTabGhost();HideRemoveGhost();
             if(nameTip&&IsWindow(nameTip))DestroyWindow(nameTip);
             nameTip=nullptr;nameTipHit={};nameTipText.clear();
-            if(window.Handle()){KillTimer(window.Handle(),MotionTimer);KillTimer(window.Handle(),TabPressTimer);KillTimer(window.Handle(),DropHoverTimer);}
+            if(window.Handle()){motionTicker.Stop();KillTimer(window.Handle(),TabPressTimer);KillTimer(window.Handle(),DropHoverTimer);}
             PlanIconRetry(false);missingIcons=false;
             shownId.clear();wasFolded=false;
             motionTimer=false;motion.Reset();interaction.Clear();interaction.EndDrag();pointer.reset();marquee.reset();
@@ -1351,35 +1380,6 @@ struct OrganizerSession::Impl {
                 if(++iconRetryChecks>=7)PlanIconRetry(false);
                 return 0;
             }
-            if(message==WM_TIMER&&w==MotionTimer){
-                const auto now=GetTickCount64();
-                if(view.folding||view.unfold<1.f){
-                    const float target=view.folding?0.f:1.f;
-                    const float duration=UnfoldMilliseconds*std::sqrt(std::max(.01f,std::abs(target-foldFrom)));
-                    const float t=std::min(1.f,static_cast<float>(now-unfoldStart)/duration);
-                    if(t>=1.f&&view.folding){
-                        // Only now resize the real HWND to the compact strip.
-                        view.folding=false;view.unfold=1.f;
-                        if(!Configure()){owner.error="runtime";owner.Publish(true);}
-                        return 0;
-                    }
-                    const float eased=(1.f-(1.f+8.f*t)*std::exp(-8.f*t))/(1.f-9.f*std::exp(-8.f));
-                    view.unfold=t>=1.f?target:foldFrom+(target-foldFrom)*eased;
-                }
-                const float elapsed=lastScrollTick?std::min(.05f,static_cast<float>(now-lastScrollTick)/1000):.016f;
-                lastScrollTick=now;
-                if(pointer&&!Collapsed()&&(interaction.Dragging()||externalDrop||marquee)){
-                    const auto layout=Layout();const auto r=layout.viewport;
-                    if(pointer->x>=r.x&&pointer->x<r.x+r.width&&pointer->y>=r.y-12&&pointer->y<=r.y+r.height+12){
-                        float speed=0;
-                        if(pointer->y<r.y+30)speed=-420*std::clamp((r.y+30-pointer->y)/30,0.f,1.f);
-                        else if(pointer->y>r.y+r.height-30)speed=420*std::clamp((pointer->y-r.y-r.height+30)/30,0.f,1.f);
-                        const auto old=view.scroll;view.scroll=std::clamp(view.scroll+speed*elapsed,0.f,layout.maxScroll);
-                        if(old!=view.scroll){RefreshIcons();if(interaction.Dragging())PreviewDrag(*pointer);if(marquee)MarqueeSelection(*pointer);}
-                    }
-                }
-                window.Paint();return 0;
-            }
             if(message==WM_CONTEXTMENU){Menu(l);return 0;}
             if(message==organizer_icon_ipc::ContextMenuFinishedMessage){
                 if(menuItem&&l==organizer_icon_ipc::PathToken(menuItem->path)){
@@ -1760,6 +1760,7 @@ struct OrganizerSession::Impl {
         std::optional<OrganizerPoint> pointer;OrganizerPoint dragOffset{};std::string dragPrimary;
         std::optional<WidgetRect> marquee;std::vector<std::string> marqueeBase,dragOriginal;float marqueeStartScroll=0;
         bool reducedMotion=false,motionTimer=false,externalDrop=false;std::size_t externalCount=0;
+        VBlankTicker motionTicker;
         RECT foldedRect{};ULONGLONG unfoldStart=0;float foldFrom=0;bool wasFolded=false;
         bool dropExpanded=false,dropHoverPending=false;std::string dropHoverTarget;
         ULONGLONG dropHoverDue=0;

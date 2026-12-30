@@ -40,7 +40,6 @@ constexpr UINT_PTR PreviewLeaveTimer = 0x7c4;
 constexpr UINT_PTR PreviewCloseTimer = 0x7c5;
 constexpr UINT FrameMessage = WM_APP + 0x7c1;
 constexpr UINT PaintMessage = WM_APP + 0x7c3;
-constexpr double MinFrameInterval = 1.0 / 90.0;
 constexpr int DragThreshold = 5;
 constexpr float DragLift = 12, DragScale = 1.12f;
 constexpr double RecycleAbsorbSeconds = .210, RecycleSettleSeconds = .200, RecycleStillSeconds = .150;
@@ -2099,11 +2098,7 @@ struct DockWindow::Impl {
             if (!self->recycling.started) self->clock.Pause();
             return 0;
         case FrameMessage: {
-            self->clock.Consumed();
             if (!self->visible || self->hiddenByLaunchpad) { self->clock.Pause(); return 0; }
-            // The bitmap path does a software draw, readback and layered-window
-            // update. On high-refresh displays, skip surplus vblanks.
-            if (AnimationSeconds() - self->lastFrame < MinFrameInterval) return 0;
             const bool tintMoving = self->launchpadReturnTint.Active(ui::MotionValue::Clock::now());
             const bool moving = self->Step();
             self->Paint();
@@ -2115,6 +2110,9 @@ struct DockWindow::Impl {
             // Holding it still needs no software bitmap or vblank polling.
             if (self->previewSlideStart) self->PresentPreviewFrame();
             if (!moving && !self->previewSlideStart && !tintMoving) self->clock.Pause();
+            // Consume after presenting so a slow software paint naturally
+            // skips surplus vblanks instead of queueing frame messages.
+            self->clock.Consumed();
             return 0;
         }
         case PaintMessage:self->paintPending=false;if(self->visible)self->Paint();return 0;

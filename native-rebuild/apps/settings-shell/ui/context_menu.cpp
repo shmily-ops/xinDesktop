@@ -3,6 +3,7 @@
 #include "apps/settings-shell/widgets/widget_popover_art.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/menu_bar/menu_bar_motion.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include "platform/windows/widget_ui/windows_theme.h"
@@ -23,7 +24,6 @@ using Entries = std::vector<Entry>;
 namespace window_layer = platform::windows::window_layer;
 namespace menu_motion = platform::windows::menu_bar_motion;
 constexpr wchar_t MenuClass[] = L"Lume.Remake.ContextMenu.v1";
-constexpr UINT_PTR FrameTimer = 0x43D2;
 constexpr UINT_PTR MaterialStartTimer = 0x43D3;
 constexpr float Shadow = 10.f, Padding = 5.f, RowHeight = 30.f, SeparatorHeight = 10.f;
 constexpr float LabelLeft = Shadow + 50.f, LabelRight = Shadow + 14.f;
@@ -161,6 +161,7 @@ public:
         activeMenu = previous;
         if (IsWindow(owner_)) RemoveWindowSubclass(owner_, OwnerProc, subclassId);
         if (!levels_.empty() && GetCapture() == levels_.front()->hwnd) ReleaseCapture();
+        ticker_.Stop();
         DestroyLevels(0);
         if (quit) PostQuitMessage(quitCode);
         return IsWindow(owner_) ? result_ : 0;
@@ -403,12 +404,12 @@ private:
         return true;
     }
     void DestroyLevels(std::size_t first) {
+        ticker_.Pause();
         while (levels_.size() > first) {
             auto& level = *levels_.back();
             level.material.Detach();
             if (IsWindow(level.hwnd)) {
                 SetWindowLongPtrW(level.hwnd, GWLP_USERDATA, 0);
-                KillTimer(level.hwnd, FrameTimer);
                 KillTimer(level.hwnd, MaterialStartTimer);
                 DestroyWindow(level.hwnd);
             }
@@ -624,17 +625,15 @@ private:
         for (const auto& level : levels_) moving = moving || level->progress < 1.f ||
             std::abs(level->hoverY - level->hoverTargetY) > .01f ||
             std::abs(level->hoverAlpha - level->hoverTargetAlpha) > .001f;
-        if (timerRunning_ == (!done_ && moving)) return;
-        if (!done_ && moving) {
-            if (!SetTimer(levels_.front()->hwnd, FrameTimer, 15, nullptr)) {
-                animated_ = false;
-                pending_ = false;
-                for (auto& level : levels_) { TickValues(*level); Render(*level); }
-                if (closing_) done_ = true;
-            } else timerRunning_ = true;
+        const bool want = !done_ && moving;
+        if (ticker_.Running() == want) return;
+        if (want) {
+            ticker_.Run(levels_.front()->hwnd, [this] {
+                Tick();
+                if (done_) ticker_.Pause();
+            });
         } else {
-            KillTimer(levels_.front()->hwnd, FrameTimer);
-            timerRunning_ = false;
+            ticker_.Pause();
         }
     }
     void DrawIcon(Level& level, const Entry& entry, float x, float y, D2D1_COLOR_F ink) {
@@ -852,7 +851,6 @@ private:
                     static_cast<int>(level->surface.Height()), level->surface.Dc(), 0, 0, SRCCOPY);
             return 0;
         case WM_TIMER:
-            if (wp == FrameTimer) { self.Tick(); return 0; }
             if (wp == MaterialStartTimer) {
                 KillTimer(hwnd, MaterialStartTimer);
                 self.CheckMaterial(*level, true);
@@ -920,7 +918,7 @@ private:
             if (!wp) self.Cancel();
             return 0;
         case WM_DESTROY:
-            KillTimer(hwnd, FrameTimer);
+            self.ticker_.Stop();
             KillTimer(hwnd, MaterialStartTimer);
             level->material.Detach();
             self.Cancel();
@@ -937,13 +935,14 @@ private:
     const SettingsCanvas* host_ = nullptr;
     ContextMenuAppearance appearance_ = ContextMenuAppearance::Settings;
     Microsoft::WRL::ComPtr<IDWriteFactory> writeFactory_;
+    platform::windows::VBlankTicker ticker_;
     std::vector<std::unique_ptr<Level>> levels_;
     std::size_t pendingDepth_ = 0;
     double pendingStart_ = 0., closeStart_ = 0.;
     int pendingRow_ = -1, pressedDepth_ = -1, pressedRow_ = -1;
     UINT result_ = 0;
     bool applicationScope_ = false, translate_ = true, animated_ = true;
-    bool cancelled_ = false, timerRunning_ = false, topBar_ = false;
+    bool cancelled_ = false, topBar_ = false;
     bool highContrast_ = false, ownerVisible_ = false, closing_ = false, done_ = false, pending_ = false;
 };
 }

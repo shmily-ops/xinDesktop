@@ -2,6 +2,7 @@
 #include "apps/settings-shell/widgets/desktop_widget_controller.h"
 #include "apps/settings-shell/widgets/widget_popover_glass.h"
 #include "apps/settings-shell/ui/settings_page.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include <windowsx.h>
@@ -14,7 +15,6 @@ using Clock = MotionValue::Clock;
 using Command = ui::PageCommand;
 using Widget = DesktopWidgetComponent;
 constexpr wchar_t WindowClass[] = L"Lume.OrganizerIconEditor";
-constexpr UINT_PTR FrameTimer = 1;
 constexpr float Width = 462.f, Side = PopoverGlass::Margin + 10.f, ContentTop = 52.f;
 constexpr float Footer = PopoverGlass::Margin + 14.f;
 constexpr labels::Text Icons{L"图标", L"圖示", L"Icons"};
@@ -225,7 +225,7 @@ private:
     bool Render() {
         if (!hwnd_ || done_ || !canvas_.target) return false;
         const auto now = Clock::now();
-        if (closing_ && !open_.Active(now)) { done_ = true; return true; }
+        if (closing_ && !open_.Active(now)) { done_ = true; ticker_.Pause(); return true; }
         canvas_.BeginFrame(now, animated_);
         auto* target = canvas_.target.Get();
         target->BeginDraw();
@@ -254,12 +254,13 @@ private:
         const BYTE opacity = static_cast<BYTE>(std::lround(255.f * open_.Value(now)));
         if (FAILED(result) || !surface_.PresentFrame(hwnd_, nullptr, opacity)) { done_ = true; return false; }
         if (open_.Active(now) || canvas_.HasAnimations(now)) {
-            if (!SetTimer(hwnd_, FrameTimer, 15, nullptr)) {
-                animated_ = false;
-                open_.Snap(open_.Target());
-                return Render();
-            }
-        } else KillTimer(hwnd_, FrameTimer);
+            ticker_.Run(hwnd_, [this] {
+                Render();
+                if (done_) ticker_.Pause();
+            });
+        } else {
+            ticker_.Pause();
+        }
         return true;
     }
 
@@ -292,9 +293,6 @@ private:
                 0.f, self->MaxScroll());
             self->Render();
             return 0;
-        case WM_TIMER:
-            if (parameter == FrameTimer) self->Render();
-            return 0;
         case WM_SETTINGCHANGE:
             if (!AnimationsEnabled()) {
                 self->animated_ = false;
@@ -313,7 +311,7 @@ private:
             self->Finish();
             return 0;
         case WM_DESTROY:
-            KillTimer(hwnd, FrameTimer);
+            self->ticker_.Stop();
             self->done_ = true;
             return 0;
         }
@@ -328,6 +326,7 @@ private:
     SettingsCanvas canvas_;
     PopoverGlass glass_;
     platform::windows::LayeredSurface surface_;
+    platform::windows::VBlankTicker ticker_;
     RECT bounds_{};
     UINT dpi_ = 96;
     float scale_ = 1.f, widthDips_ = 0.f, heightDips_ = 0.f, tip_ = 0.f, scroll_ = 0.f;

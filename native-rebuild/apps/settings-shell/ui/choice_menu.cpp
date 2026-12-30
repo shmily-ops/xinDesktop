@@ -1,5 +1,6 @@
 #include "apps/settings-shell/ui/choice_menu.h"
 #include "apps/settings-shell/ui/settings_canvas.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include <commctrl.h>
 #include <windowsx.h>
@@ -10,7 +11,6 @@
 namespace lume::remake {
 namespace {
 constexpr wchar_t MenuClass[] = L"Lume.Remake.ChoiceMenu.v1";
-constexpr UINT_PTR FrameTimer = 0x43D1;
 constexpr float Shadow = 6.f, Padding = 5.f, RowHeight = 30.f;
 constexpr double OpenDuration = 180., CloseDuration = 100., HoverDuration = 110.;
 
@@ -121,8 +121,8 @@ public:
         }
         if (IsWindow(owner_)) RemoveWindowSubclass(owner_, OwnerProc, subclassId);
         if (GetCapture() == hwnd_) ReleaseCapture();
+        ticker_.Stop();
         if (IsWindow(hwnd_)) {
-            KillTimer(hwnd_, FrameTimer);
             DestroyWindow(hwnd_);
         }
         canvas_.Reset();
@@ -260,7 +260,7 @@ private:
         start_ = Now();
         if (!animated_ || immediate) {
             done_ = true;
-            if (hwnd_) KillTimer(hwnd_, FrameTimer);
+            ticker_.Pause();
         } else {
             RefreshTimer();
         }
@@ -286,12 +286,14 @@ private:
             std::abs(hoverY_ - targetHoverY_) > .01f ||
             std::abs(hoverAlpha_ - targetHoverAlpha_) > .001f || canvas_.HasAnimations(MotionValue::Clock::now()));
         if (moving) {
-            if (!SetTimer(hwnd_, FrameTimer, 15, nullptr)) {
-                animated_ = false;
+            ticker_.Run(hwnd_, [this] {
                 TickValues();
                 Render();
-            }
-        } else KillTimer(hwnd_, FrameTimer);
+                RefreshTimer();
+            });
+        } else {
+            ticker_.Pause();
+        }
     }
 
     void Render() {
@@ -415,14 +417,6 @@ private:
                 BitBlt(reinterpret_cast<HDC>(wp), 0, 0, static_cast<int>(self->surface_.Width()),
                     static_cast<int>(self->surface_.Height()), self->surface_.Dc(), 0, 0, SRCCOPY);
             return 0;
-        case WM_TIMER:
-            if (wp == FrameTimer) {
-                self->TickValues();
-                self->Render();
-                self->RefreshTimer();
-                return 0;
-            }
-            break;
         case WM_SETTINGCHANGE:
             if (!AnimationsEnabled()) {
                 self->animated_ = false;
@@ -475,7 +469,7 @@ private:
         case WM_DISPLAYCHANGE: case WM_DPICHANGED: self->Finish(-1, true); return 0;
         case WM_DESTROY:
             self->done_ = true;
-            KillTimer(hwnd, FrameTimer);
+            self->ticker_.Stop();
             return 0;
         default: break;
         }
@@ -488,6 +482,7 @@ private:
     const std::string language_;
     SettingsCanvas canvas_;
     lume::platform::windows::LayeredSurface surface_;
+    lume::platform::windows::VBlankTicker ticker_;
     UINT dpi_ = 96;
     float scale_ = 1.f, width_ = 0.f, height_ = 0.f, currentHeight_ = 0.f;
     float viewport_ = 0.f, scroll_ = 0.f, progress_ = 0.f, fromProgress_ = 0.f;

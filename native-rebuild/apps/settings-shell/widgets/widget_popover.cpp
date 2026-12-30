@@ -5,6 +5,7 @@
 #include "apps/settings-shell/widgets/widget_popover_glass.h"
 #include "apps/settings-shell/ui/choice_menu.h"
 #include "platform/windows/dock/dock_menu_anchor.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include <windowsx.h>
@@ -20,7 +21,7 @@ using Clock = MotionValue::Clock;
 constexpr wchar_t ClassName[] = L"LumeWidgetPopover";
 constexpr float Margin = PopoverGlass::Margin, Inset = Margin + 21;
 constexpr float Top = Margin + 17, Footer = Margin + 64, Row = 36, Choice = 30;
-constexpr UINT_PTR Animation = 1, Hint = 2;
+constexpr UINT_PTR Hint = 2;
 constexpr std::array<Role, 4> Tools{Role::Lock, Role::Create, Role::Settings, Role::Close};
 thread_local std::string language;
 thread_local HWND active = nullptr;
@@ -491,19 +492,24 @@ private:
     bool Render(bool tick = false) {
         if (done_ || !canvas_.target) return false;
         const auto now = Clock::now();
-        if (closing_ && !open_.Active(now)) { done_ = true; return true; }
+        if (closing_ && !open_.Active(now)) {
+            done_ = true;
+            ticker_.Pause();
+            return true;
+        }
         if (!PaintFrame(now, tick) ||
             !surface_.PresentFrame(hwnd_, nullptr, static_cast<BYTE>(std::lround(255 * open_.Value(now))))) {
             Cancel();
             return false;
         }
         if (open_.Active(now) || slide_.Active(now)) {
-            if (!SetTimer(hwnd_, Animation, 15, nullptr)) {
-                open_.Snap(open_.Target());
-                slide_.Snap(0);
-                return Render();
-            }
-        } else KillTimer(hwnd_, Animation);
+            ticker_.Run(hwnd_, [this] {
+                Render(true);
+                if (done_) ticker_.Pause();
+            });
+        } else {
+            ticker_.Pause();
+        }
         return true;
     }
 
@@ -534,8 +540,7 @@ private:
         case WM_MOUSEWHEEL: self->Scroll(GET_WHEEL_DELTA_WPARAM(wp)); return 0;
         case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: self->Finish(0); return 0;
         case WM_TIMER:
-            if (wp == Hint) { KillTimer(hwnd, Hint); self->hint_ = true; }
-            if (wp == Animation || wp == Hint) self->Render(wp == Animation);
+            if (wp == Hint) { KillTimer(hwnd, Hint); self->hint_ = true; self->Render(); }
             return 0;
         case WM_SETTINGCHANGE:
             if (!Animate()) {
@@ -554,7 +559,8 @@ private:
         case WM_CLOSE: case WM_CANCELMODE: case WM_DISPLAYCHANGE: case WM_DPICHANGED:
             self->Cancel(); return 0;
         case WM_DESTROY:
-            KillTimer(hwnd, Animation); KillTimer(hwnd, Hint);
+            self->ticker_.Stop();
+            KillTimer(hwnd, Hint);
             self->done_ = true;
             return 0;
         }
@@ -573,6 +579,7 @@ private:
     SettingsCanvas canvas_;
     PopoverGlass glass_;
     platform::windows::LayeredSurface surface_;
+    platform::windows::VBlankTicker ticker_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> frame_;
     float paintedScale_ = 1;
     RECT rect_{};

@@ -8,6 +8,7 @@
 #include "platform/windows/widget_ui/direct_write_edit.h"
 #include "platform/windows/calendar/calendar_css_shadow.h"
 #include "platform/windows/rounded_window_surface.h"
+#include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include <objidl.h>
 #include <gdiplus.h>
@@ -25,7 +26,6 @@ constexpr wchar_t kOpenPicker[]=L"LumeTodoOpenPicker";
 constexpr UINT kPresentSurface=WM_APP+542;
 constexpr UINT_PTR kMaterialSubclass=0x544f444f,kCaretTimer=0x544f444f;
 constexpr UINT_PTR kFirstFrameTimer=0x544f4450;
-constexpr UINT_PTR kEntryTimer=0x544f4451,kExitTimer=0x544f4452;
 bool Animate(bool picker) {
     BOOL effects=TRUE,menus=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&effects,0);
@@ -112,6 +112,7 @@ struct Surface::MaterialLayer {
     HWND initialFocus=nullptr;
     HWND caretWindow=nullptr;
     UINT caretInterval=0;
+    VBlankTicker entryTicker,exitTicker;
     explicit MaterialLayer(Surface& value):surface(value){}
     ~MaterialLayer(){Detach();}
     struct Dib {
@@ -244,6 +245,7 @@ struct Surface::MaterialLayer {
     void Detach() {
         if(window&&trigger&&GetPropW(trigger,kOpenPicker)==window)RemovePropW(trigger,kOpenPicker);
         StopEntry();StopExit();
+        entryTicker.Stop();exitTicker.Stop();
         if(shadow){DestroyWindow(shadow);shadow=nullptr;}
         if(window){KillTimer(window,kCaretTimer);KillTimer(window,kFirstFrameTimer);RemovePropW(window,L"LumeTodoGlassActive");RemoveWindowSubclass(window,Proc,kMaterialSubclass);}
         window=nullptr;showRequested=false;initialFocus=nullptr;runtime.Detach();
@@ -357,7 +359,7 @@ struct Surface::MaterialLayer {
             bounds.top+bounds.bottom<anchor.top+anchor.bottom;
     }
     void StopEntry() {
-        if(window&&entry)KillTimer(window,kEntryTimer);
+        entryTicker.Pause();
         entry.reset();
     }
     void FinishEntry() {
@@ -376,7 +378,8 @@ struct Surface::MaterialLayer {
         if(!image)return false;
         const auto style=GetWindowLongPtrW(window,GWL_EXSTYLE);
         if(!(style&WS_EX_LAYERED))SetWindowLongPtrW(window,GWL_EXSTYLE,style|WS_EX_LAYERED);
-        if(showRequested&&surface.Light()&&Animate(trigger!=nullptr)&&SetTimer(window,kEntryTimer,15,nullptr)){
+        if(showRequested&&surface.Light()&&Animate(trigger!=nullptr)&&
+           entryTicker.Run(window,[this]{EntryFrame();})){
             entry=std::make_unique<Transition>();
             entry->picker=trigger!=nullptr;
             entry->above=Above();
@@ -397,7 +400,7 @@ struct Surface::MaterialLayer {
         return !failed;
     }
     void StopExit() {
-        if(window&&exit)KillTimer(window,kExitTimer);
+        exitTicker.Pause();
         if(exitWindow&&GetWindow(exitWindow,GW_OWNER)==window)DestroyWindow(exitWindow);
         exitWindow=nullptr;
         exit.reset();
@@ -421,7 +424,7 @@ struct Surface::MaterialLayer {
         if(!exitWindow)return;
         window_layer::Register(exitWindow,window_layer::Kind::Popup,window);
         exit=std::move(snapshot);
-        if(!exit->Present(exitWindow,progress)||!SetTimer(window,kExitTimer,15,nullptr)){StopExit();return;}
+        if(!exit->Present(exitWindow,progress)||!exitTicker.Run(window,[this]{ExitFrame();})){StopExit();return;}
         exit->amount.Snap(progress);
         exit->amount.Retarget(0.f,Motion::Clock::now(),Motion::Duration(100));
         ShowWindow(exitWindow,SW_SHOWNOACTIVATE);
@@ -537,8 +540,6 @@ struct Surface::MaterialLayer {
     static LRESULT CALLBACK Proc(HWND w,UINT m,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
         auto& self=*reinterpret_cast<MaterialLayer*>(data);
         if(m==WM_NCDESTROY){RemoveWindowSubclass(w,Proc,id);self.Detach();return DefSubclassProc(w,m,wp,lp);}
-        if(m==WM_TIMER&&wp==kEntryTimer){self.EntryFrame();return 0;}
-        if(m==WM_TIMER&&wp==kExitTimer){self.ExitFrame();return 0;}
         if(m==WM_SETTINGCHANGE||m==WM_DPICHANGED||m==WM_ENTERSIZEMOVE||
            (m==WM_SHOWWINDOW&&!wp)||(m==WM_ACTIVATEAPP&&!wp)){
             self.FinishEntry();self.StopExit();
