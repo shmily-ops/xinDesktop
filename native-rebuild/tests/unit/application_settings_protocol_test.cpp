@@ -29,6 +29,13 @@ int main() {
     Check(performance && performance->action == ApplicationSettingsAction::PerformanceSettings &&
           !performance->performanceSettings.restartAfterLockScreen,
           "current typed performance settings preserve false values");
+    const auto released = ParseApplicationSettingsPageJson(
+        LR"({"version":1,"scope":"app-settings","action":"performanceSettings","value":{"fullscreenBehavior":"stop","focusBehavior":"ignore","batteryBehavior":"pause","powerSaverBehavior":"pause","remoteDesktopBehavior":"ignore","restartAfterLockScreen":false,"displayPausePolicy":"per-display","algorithm":"foreground"}})");
+    Check(released && released->performanceSettings.fullscreenBehavior == "stop",
+          "full-screen release behavior reaches the typed backend");
+    Check(!ParseApplicationSettingsPageJson(
+        LR"({"version":1,"scope":"app-settings","action":"performanceSettings","value":{"fullscreenBehavior":"ignore","focusBehavior":"stop","batteryBehavior":"pause","powerSaverBehavior":"pause","remoteDesktopBehavior":"ignore","restartAfterLockScreen":false,"displayPausePolicy":"per-display","algorithm":"foreground"}})"),
+        "non-fullscreen policies reject release behavior");
     for(const auto* action:{L"interfaceScale",L"previewInterfaceScale"}) {
         for(const int percent:{50,62,75}) {
             const auto command=ParseApplicationSettingsPageJson(std::wstring(L"{\"version\":1,\"scope\":\"app-settings\",\"action\":\"")+

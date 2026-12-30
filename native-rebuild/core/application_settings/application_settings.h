@@ -20,7 +20,7 @@ inline constexpr char ManifestUrl[] = "https://lumedesktop.com/updates.json";
 struct Preferences {
     std::string language = "zh-CN";
     struct PerformanceSettings {
-        std::string fullscreenBehavior = "pause";
+        std::string fullscreenBehavior = "stop";
         std::string focusBehavior = "ignore";
         std::string batteryBehavior = "ignore";
         std::string powerSaverBehavior = "ignore";
@@ -57,7 +57,10 @@ inline bool IsValidPerformanceSettings(const Preferences::PerformanceSettings& s
     const auto validBehavior = [](const std::string& value) {
         return value == "pause" || value == "ignore";
     };
-    return validBehavior(settings.fullscreenBehavior) && validBehavior(settings.focusBehavior) &&
+    const auto validFullscreen = [](const std::string& value) {
+        return value == "pause" || value == "stop" || value == "ignore";
+    };
+    return validFullscreen(settings.fullscreenBehavior) && validBehavior(settings.focusBehavior) &&
         validBehavior(settings.batteryBehavior) && validBehavior(settings.powerSaverBehavior) &&
         validBehavior(settings.remoteDesktopBehavior) &&
         (settings.displayPausePolicy == "per-display" || settings.displayPausePolicy == "all") &&
@@ -164,7 +167,7 @@ public:
                     if constexpr (std::is_convertible_v<LegacyApply&, bool>) {
                         if (!legacy) return false;
                     }
-                    return legacy(settings.fullscreenBehavior == "pause");
+                    return legacy(settings.fullscreenBehavior != "ignore");
                 }), cancellation, restoreStartup) {}
     bool LoadPreferences();
     bool Load();

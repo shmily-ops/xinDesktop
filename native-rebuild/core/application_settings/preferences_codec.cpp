@@ -10,11 +10,14 @@ DecodedPreferences DecodePreferences(std::string_view bytes) noexcept {
         if (!json.contains("version") || !json["version"].is_number_integer())
             return {{}, "preferences-invalid"};
         // Version 3 adds interfaceScale, version 4 adds the interface theme,
-        // version 5 adds update reminders, and version 6 adds performance settings.
+        // version 5 adds update reminders, version 6 adds performance settings,
+        // and version 7 makes full-screen stop-and-release the default policy.
         if (json["version"] != 1 && json["version"] != 2 && json["version"] != 3 &&
-            json["version"] != 4 && json["version"] != 5 && json["version"] != 6)
+            json["version"] != 4 && json["version"] != 5 && json["version"] != 6 &&
+            json["version"] != 7)
             return {{}, "preferences-version"};
-        const bool current = json["version"] == 6;
+        const bool hasPerformanceSchema = json["version"] >= 6;
+        const bool previousPerformanceSchema = json["version"] == 6;
         const bool hasDirectory = json.contains("wallpaperDirectory");
         const bool hasScale = json.contains("interfaceScale");
         const bool hasTheme = json.contains("uiTheme");
@@ -25,18 +28,18 @@ DecodedPreferences DecodePreferences(std::string_view bytes) noexcept {
             (json["version"] < 3 && hasScale) || (json["version"] >= 4 && !hasTheme) ||
             (json["version"] < 4 && hasTheme) || (json["version"] == 5 && !hasUpdateReminders) ||
             (json["version"] < 5 && hasUpdateReminders) ||
-            (current && (!hasUpdateReminders || !hasPerformanceSettings || hasBalancedMode)) ||
-            (!current && (!hasBalancedMode || hasPerformanceSettings))) return {{}, "preferences-invalid"};
+            (hasPerformanceSchema && (!hasUpdateReminders || !hasPerformanceSettings || hasBalancedMode)) ||
+            (!hasPerformanceSchema && (!hasBalancedMode || hasPerformanceSettings))) return {{}, "preferences-invalid"};
         const bool hasGames=json.contains("gamePrograms");
-        const auto baseKeys = current ? 3u : 4u;
+        const auto baseKeys = hasPerformanceSchema ? 3u : 4u;
         if (json.size() != baseKeys + (hasGames ? 1u : 0u) + (hasDirectory ? 1u : 0u) +
                 (hasScale ? 1u : 0u) + (hasTheme ? 1u : 0u) + (hasUpdateReminders ? 1u : 0u) +
                 (hasPerformanceSettings ? 1u : 0u) || !json.at("language").is_string() ||
-            (!current && !json.at("balancedMode").is_boolean()) || !json.at("autostart").is_boolean())
+            (!hasPerformanceSchema && !json.at("balancedMode").is_boolean()) || !json.at("autostart").is_boolean())
             return {{}, "preferences-invalid"};
         Preferences preferences;
         preferences.language = json["language"].get<std::string>();
-        if (!current) {
+        if (!hasPerformanceSchema) {
             preferences.balancedMode = json["balancedMode"].get<bool>();
             // Preserve the old master switch's fullscreen intent when upgrading.
             // The new settings retain the screenshot defaults for fresh installs.
@@ -64,6 +67,8 @@ DecodedPreferences DecodePreferences(std::string_view bytes) noexcept {
             settings.restartAfterLockScreen = value["restartAfterLockScreen"].get<bool>();
             settings.displayPausePolicy = value["displayPausePolicy"].get<std::string>();
             settings.algorithm = value["algorithm"].get<std::string>();
+            if (previousPerformanceSchema && settings.fullscreenBehavior == "pause")
+                settings.fullscreenBehavior = "stop";
             if (!IsValidPerformanceSettings(settings)) return {{}, "preferences-invalid"};
         }
         if (hasUpdateReminders) {
@@ -108,7 +113,7 @@ DecodedPreferences DecodePreferences(std::string_view bytes) noexcept {
 }
 std::string EncodePreferences(const Preferences& preferences) {
     const auto& performance = preferences.performanceSettings;
-    auto json=nlohmann::json{{"version", 6}, {"language", preferences.language},
+    auto json=nlohmann::json{{"version", 7}, {"language", preferences.language},
         {"autostart", preferences.autostart},
         {"wallpaperDirectory", preferences.wallpaperDirectory}, {"interfaceScale", preferences.interfaceScale},
         {"uiTheme", preferences.uiTheme}, {"updateReminders", preferences.updateReminders},

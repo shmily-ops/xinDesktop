@@ -703,6 +703,32 @@ void FullscreenPerformance(const fs::path& base) {
         Expect(fixture.PlayerPid()==pid,"fullscreen exit keeps the same decoder");
     }
 }
+void FullscreenRelease(const fs::path& base) {
+    PlaybackFixture fixture(base,false,".mp4",false);
+    Expect(fixture.session->Restore(),"restore video for fullscreen release policy");
+    fixture.Ready(false);
+    const auto pid=fixture.PlayerPid();
+    Expect(pid!=0,"fullscreen release fixture starts a video player");
+    struct ProcessLease {
+        HANDLE value=nullptr;
+        explicit ProcessLease(HANDLE handle):value(handle){}
+        ~ProcessLease(){if(value)CloseHandle(value);}
+    } player{OpenProcess(SYNCHRONIZE,FALSE,pid)};
+    Expect(player.value!=nullptr,"open the fullscreen-release player process");
+    fixture.fullscreenApplication=true;
+    Expect(Wait([&] {
+        const auto screen=Screen(State(*fixture.session),fixture.display);
+        return fixture.PlayerPid()==0 && WaitForSingleObject(player.value,0)==WAIT_OBJECT_0 &&
+            screen.value("state","")=="stopped" && screen.value("autoPaused",false) &&
+            screen.value("error","").empty();
+    },8000),"fullscreen stop terminates the player, frees its memory and reports automatic stop");
+    fixture.fullscreenApplication=false;
+    Expect(Wait([&] {
+        const auto screen=Screen(State(*fixture.session),fixture.display);
+        return screen.value("state","")=="playing" && !screen.value("autoPaused",true) &&
+            fixture.PlayerPid()!=0 && fixture.PlayerRunning() && fixture.PlayerPid()!=pid;
+    },8000),"leaving fullscreen starts a fresh player and resumes playback");
+}
 void LockVisibility(const fs::path& base) {
     PlaybackFixture fixture(base,false,".mp4",false);
     Expect(fixture.session->Restore(),"restore for lock test");
@@ -1368,6 +1394,7 @@ int main(int argc,char** argv) {
     if(argc==2&&std::string_view(argv[1])=="--fullscreen-performance-only") {
         run("desktop-coverage",DesktopCoverage);
         run("fullscreen-performance",FullscreenPerformance);
+        run("fullscreen-release",FullscreenRelease);
         run("lock-visibility",LockVisibility);
         fs::remove_all(base);return failures?1:0;
     }

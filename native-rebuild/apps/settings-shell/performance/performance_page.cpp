@@ -9,6 +9,11 @@ struct Option {
     Text label;
 };
 
+constexpr Option FullscreenPlayback[]{
+    {"stop", {L"停止并释放内存", L"停止並釋放記憶體", L"Stop and free memory"}},
+    {"pause", {L"暂停壁纸", L"暫停桌布", L"Pause wallpaper"}},
+    {"ignore", {L"继续播放", L"繼續播放", L"Keep playing"}},
+};
 constexpr Option Playback[]{
     {"pause", {L"暂停壁纸", L"暫停桌布", L"Pause wallpaper"}},
     {"ignore", {L"继续播放", L"繼續播放", L"Keep playing"}},
@@ -82,7 +87,7 @@ void PerformancePage::Build() {
         return Save(next);
     });
     choice({L"其他应用全屏时", L"其他應用程式全螢幕時", L"When another app is full screen"},
-        &Settings::fullscreenBehavior, Playback);
+        &Settings::fullscreenBehavior, FullscreenPlayback);
     choice({L"其他应用获得焦点时", L"其他應用程式取得焦點時", L"When another app is in focus"},
         &Settings::focusBehavior, Playback);
     choice({L"使用电池供电时", L"使用電池供電時", L"When running on battery"},

@@ -57,7 +57,7 @@ public:
                     if constexpr (std::is_convertible_v<LegacyApply&, bool>) {
                         if (!legacy) return false;
                     }
-                    return legacy(settings.fullscreenBehavior == "pause");
+                    return legacy(settings.fullscreenBehavior != "ignore");
                 })) {}
     ~ApplicationSettingsSession();
     ApplicationSettingsSession(const ApplicationSettingsSession&) = delete;

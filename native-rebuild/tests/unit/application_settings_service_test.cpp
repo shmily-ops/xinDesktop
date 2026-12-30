@@ -80,10 +80,10 @@ struct RuntimeFixture {
         Check(service.Load(), "load known balanced preference before runtime mismatch");
         file.fail = true;
         failCall = calls + 2;
-        Check(!service.SetBalancedMode(false) && runtime == false &&
-              service.State().preferences.performanceSettings.fullscreenBehavior == "pause" &&
+        Check(!service.SetBalancedMode(false) && runtime == true &&
+              service.State().preferences.performanceSettings.fullscreenBehavior == "stop" &&
               service.State().error == "performance-rollback" &&
-              file.value.bytes == before, "failed rollback has no effect: runtime false and persisted preference true");
+              file.value.bytes == before, "failed rollback has no effect: runtime reset to the persisted release policy");
         file.fail = false;
     }
 };
@@ -345,9 +345,9 @@ void VerifyPersistentRuntimeMismatch() {
     RuntimeFixture mismatch;
     mismatch.FailRollback();
     const auto calls = mismatch.calls;
-    Check(mismatch.service.SetLanguage("en") && mismatch.runtime == false &&
+    Check(mismatch.service.SetLanguage("en") && mismatch.runtime == true &&
           mismatch.service.State().preferences.language == "en" &&
-          mismatch.service.State().preferences.performanceSettings.fullscreenBehavior == "pause" &&
+          mismatch.service.State().preferences.performanceSettings.fullscreenBehavior == "stop" &&
           mismatch.service.State().error == "performance-rollback",
           "successful language save cannot hide an unresolved runtime mismatch");
     Check(mismatch.service.BeginCheck() && mismatch.service.State().error == "performance-rollback",
@@ -427,12 +427,25 @@ int main(int argc, char** argv) {
     Check(!StartupCommand(L"") && !StartupCommand(L"C:\\bad\".exe") && !StartupCommand(L"relative.exe"), "reject unsafe executable paths");
     Check(!StartupCommand(L"C:\\" + std::wstring(260, L'a') + L"\\LumeShell.exe"),
           "Run command lines longer than 260 characters cannot claim working autostart");
+    auto migratedV6 = StoredPreferences("zh-CN", "pause", true);
+    const auto version = migratedV6.find("\"version\":7");
+    Check(version != std::string::npos, "current encoded preferences expose version 7");
+    migratedV6.replace(version, std::string("\"version\":7").size(), "\"version\":6");
+    Check(DecodePreferences(migratedV6).error.empty() &&
+          DecodePreferences(migratedV6).preferences.performanceSettings.fullscreenBehavior == "stop",
+          "version 6 fullscreen pause upgrades to stop-and-release");
+    Check(DecodePreferences(StoredPreferences("zh-CN", "pause", true)).
+          preferences.performanceSettings.fullscreenBehavior == "pause",
+          "version 7 explicit pause remains selectable");
+    Check(DecodePreferences(StoredPreferences("zh-CN", "stop", true)).
+          preferences.performanceSettings.fullscreenBehavior == "stop",
+          "version 7 stop-and-release round trips");
     Fixture f;
     Check(f.service.Load(), "small-file load succeeds before restoring runtime");
     Check(f.calls == 0 && f.startup.writes == 0 && f.file.writes == 0, "load is strictly read-only");
     Check(f.service.State().preferences.language == "zh-CN" &&
-          f.service.State().preferences.performanceSettings.fullscreenBehavior == "pause",
-          "Chinese and pause on fullscreen defaults");
+          f.service.State().preferences.performanceSettings.fullscreenBehavior == "stop",
+          "Chinese and stop-and-release on fullscreen defaults");
     Check(f.service.Restore() && f.calls == 1 && f.startup.writes == 1 && f.file.writes == 1,
           "首次恢复应用均衡模式并完成默认自启事务");
     Check(f.service.SetLanguage("en"), "persist language");
@@ -514,7 +527,7 @@ int main(int argc, char** argv) {
           rollback.service.State().preferences.autostart,
           "failed registry rollback reports the actual remaining registration, not the desired old value");
     Fixture protectedStorage;
-    protectedStorage.file.value = {ReadStatus::Loaded, R"({"version":7})"};
+    protectedStorage.file.value = {ReadStatus::Loaded, R"({"version":8})"};
     Check(!protectedStorage.service.Load() && protectedStorage.service.BeginCheck(), "corrupt preferences do not prevent read-only update checks");
     protectedStorage.service.FinishCheck({{"current", CurrentVersion, 0}, {}});
     Check(!protectedStorage.service.SetLanguage("en") && protectedStorage.file.writes == 0 &&
@@ -553,7 +566,7 @@ int main(int argc, char** argv) {
     const auto jsonText = SerializeSnapshot(startup.service.State());
     const auto json = nlohmann::json::parse(jsonText);
     Check(json.size() == 15 && json.at("gamePrograms").is_array() && json.at("uiTheme") == "dark-violet" &&
-          !json.contains("balancedMode") && json.at("performanceSettings").at("fullscreenBehavior") == "pause" &&
+          !json.contains("balancedMode") && json.at("performanceSettings").at("fullscreenBehavior") == "stop" &&
           json.at("updateReminders").is_boolean() && json.at("updateReminders").get<bool>() &&
           json.at("version") == 1 && json.at("type") == "app-settings-state" &&
           json.at("revision").is_number_unsigned() && json.at("update").size() == 3 &&

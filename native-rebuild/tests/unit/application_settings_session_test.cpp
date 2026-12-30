@@ -352,7 +352,7 @@ void VerifyPreferenceSaveOnExit() {
               "language accepted before exit survives restart");
         const auto persisted = nlohmann::json::parse(file->value.bytes);
         const auto& expected = performance ? requested : initial.performanceSettings;
-        Check(persisted.at("version") == 6 && HasPerformance(persisted, expected) &&
+        Check(persisted.at("version") == 7 && HasPerformance(persisted, expected) &&
               saved.preferences.performanceSettings == expected, "complete performance policy survives exit");
         Check(action != ApplicationSettingsAction::Autostart || !saved.preferences.autostart,
               "unchecked autostart accepted before exit survives restart");
@@ -427,7 +427,7 @@ int main(int argc, char** argv) {
           session.Preferences().interfaceScale==50&&DecodePreferences(file->value.bytes).preferences.interfaceScale==50,
           "interface scale reaches the settings worker and persists independently of wallpaper policy");
     const auto upgraded = nlohmann::json::parse(file->value.bytes);
-    Check(upgraded.at("version") == 6 && HasPerformance(upgraded, migrated),
+    Check(upgraded.at("version") == 7 && HasPerformance(upgraded, migrated),
           "first save migrates the old fullscreen intent without writing the legacy switch");
     file->fail=true;scale.scalePercent=75;
     Check(session.HandlePage(scale).has_value()&&Pump([&]{return !session.HasWork();})&&

@@ -404,6 +404,11 @@ struct WallpaperSession::Impl {
     std::map<std::uint64_t,std::uint64_t> lastPlayerGpuGeneration;
     std::set<std::uint64_t> pendingGpuRefresh;
     std::set<std::uint64_t> lockSuppressed;
+    // Players intentionally stopped while an external app is full screen.
+    // Kept separate from automaticPause so Poll does not mistake the release
+    // for a crashed player and restart it while the fullscreen app still owns
+    // the display.
+    std::set<std::uint64_t> releasedForFullscreen;
     std::uint64_t observedResumeGeneration=0;
     // Right after sign-in Lume can start before Explorer has a desktop to
     // attach to. Until this tick that case is retried every DesktopRetryMs and
@@ -459,6 +464,7 @@ struct WallpaperSession::Impl {
     struct PausePass {
         std::optional<DisplayWindowSnapshot> snapshot;
         std::optional<bool> allDisplays;
+        std::optional<bool> allReleased;
     };
     bool OnBatteryPower()const{
         if(options.verification)return false;
@@ -473,17 +479,19 @@ struct WallpaperSession::Impl {
     bool RemoteDesktopActive()const{
         return !options.verification&&GetSystemMetrics(SM_REMOTESESSION)!=0;
     }
-    bool PolicyPauseForDisplay(const MpvDisplay& display,PausePass& pass){
-        if(performanceSettings.fullscreenBehavior=="pause") {
-            if(options.verification) {
-                if(options.verificationParent&&options.verificationFullscreen&&options.verificationFullscreen(display.id))return true;
-            }else if(performanceSettings.algorithm=="foreground") {
-                if(ForegroundFullscreen(display.bounds))return true;
-            }else {
-                if(!pass.snapshot)pass.snapshot=ReadDisplayWindowSnapshot(display.bounds,&displays);
-                if(SnapshotCovered(*pass.snapshot,display.bounds,performanceSettings.algorithm=="grid"))return true;
-            }
+    bool FullscreenPolicyTriggered(const MpvDisplay& display,PausePass& pass){
+        if(options.verification) {
+            if(options.verificationParent&&options.verificationFullscreen&&options.verificationFullscreen(display.id))return true;
+        }else if(performanceSettings.algorithm=="foreground") {
+            if(ForegroundFullscreen(display.bounds))return true;
+        }else {
+            if(!pass.snapshot)pass.snapshot=ReadDisplayWindowSnapshot(display.bounds,&displays);
+            if(SnapshotCovered(*pass.snapshot,display.bounds,performanceSettings.algorithm=="grid"))return true;
         }
+        return false;
+    }
+    bool PolicyPauseForDisplay(const MpvDisplay& display,PausePass& pass){
+        if(performanceSettings.fullscreenBehavior=="pause"&&FullscreenPolicyTriggered(display,pass))return true;
         return performanceSettings.focusBehavior=="pause"&&ForegroundApplicationActive(&display);
     }
     bool ShouldPause(const MpvDisplay& display,PausePass& pass,bool manualResume=false){
@@ -499,6 +507,20 @@ struct WallpaperSession::Impl {
     bool ShouldPause(const MpvDisplay& display){
         PausePass pass;
         return ShouldPause(display,pass);
+    }
+    bool ReleasePolicyForDisplay(const MpvDisplay& display,PausePass& pass){
+        if(performanceSettings.fullscreenBehavior!="stop")return false;
+        if(performanceSettings.displayPausePolicy!="all")return FullscreenPolicyTriggered(display,pass);
+        if(!pass.allReleased)pass.allReleased=std::any_of(displays.begin(),displays.end(),
+            [&](const auto& candidate){return FullscreenPolicyTriggered(candidate,pass);});
+        return *pass.allReleased;
+    }
+    bool ShouldRelease(const MpvDisplay& display,PausePass& pass){
+        return ReleasePolicyForDisplay(display,pass);
+    }
+    bool ShouldRelease(const MpvDisplay& display){
+        PausePass pass;
+        return ShouldRelease(display,pass);
     }
     void ResetRecovery(std::uint64_t id,ULONGLONG now){
         retries[id]=0;retryAfter[id]=now;healthySince.erase(id);
@@ -1094,6 +1116,15 @@ struct WallpaperSession::Impl {
         if(post&&window&&!stopping)PostMessageW(window,NotifyMessage,0,0);
     }
     bool StartPlayback(const lume::wallpaper::PlaybackPreference& pref,bool updateStill=true,int fadeMs=0) {
+        const auto monitor=std::find_if(displays.begin(),displays.end(),[&](const auto& d){return d.id==pref.display;});
+        if(monitor!=displays.end()&&ShouldRelease(*monitor)) {
+            releasedForFullscreen.insert(pref.display);
+            if(!pref.paused)automaticPause.insert(pref.display);else automaticPause.erase(pref.display);
+            errors.erase(pref.display);
+            diag::Log("wallpaper","display "+std::to_string(pref.display)+" waiting for fullscreen app before starting player");
+            return true;
+        }
+        releasedForFullscreen.erase(pref.display);
         const bool started=StartPlaybackOnce(pref,fadeMs);
         if(started&&updateStill)ApplySignInStill(pref);
         diag::Log("wallpaper",started?"display "+std::to_string(pref.display)+" playing "+pref.wallpaperId:
@@ -1161,6 +1192,7 @@ struct WallpaperSession::Impl {
             if(Save(next)){
                 for(auto id:controller->ActiveDisplays())controller->Stop(id);
                 errors.clear();automaticPause.clear();lockSuppressed.clear();healthySince.clear();
+                releasedForFullscreen.clear();
                 ReleaseMedia();RestoreSystemWallpaper();
                 if(!options.verification)WidgetMaterialRuntime::SetWallpaper(nullptr,nullptr);
             }
@@ -1193,43 +1225,52 @@ struct WallpaperSession::Impl {
                 if(wasLockSuppressed)lockSuppressed.insert(command.display);
                 controller->Stop(command.display);
                 for(const auto& previous:preferences.displays)if(previous.display==command.display)StartPlayback(previous);
-            }else {ApplySignInStill(*pref,false,fadeMs>0);}
+            }else {
+                if(releasedForFullscreen.count(command.display)) {
+                    if(!pref->paused)automaticPause.insert(command.display);else automaticPause.erase(command.display);
+                }else ApplySignInStill(*pref,false,fadeMs>0);
+            }
         } else if(pref==next.displays.end()){error="WALLPAPER_NOT_PLAYING";}
         else if(command.action==Action::Stop) {
             next.displays.erase(pref);
             if(Save(next)){
                 controller->Stop(command.display);errors.erase(command.display);automaticPause.erase(command.display);
+                releasedForFullscreen.erase(command.display);
                 lockSuppressed.erase(command.display);healthySince.erase(command.display);
                 RestoreSystemWallpaper(command.display);
                 if(!options.verification)WidgetMaterialRuntime::SetWallpaper(&display->bounds,nullptr);
             }
         } else {
             const auto original=*pref;bool applied=false;
+            const bool released=releasedForFullscreen.count(command.display)!=0;
             const bool wasSuppressed=lockSuppressed.count(command.display)!=0;
             bool stillCovered=false;
-            if(command.action==Action::Pause){pref->paused=true;applied=controller->Command(command.display,lume::wallpaper::MpvCommand::Pause);}
+            if(command.action==Action::Pause){pref->paused=true;applied=released||controller->Command(command.display,lume::wallpaper::MpvCommand::Pause);}
             else if(command.action==Action::Resume){
                 pref->paused=false;
                 PausePass pass;
                 stillCovered=ShouldPause(*display,pass,true);
-                applied=controller->Command(command.display,stillCovered?lume::wallpaper::MpvCommand::Pause:
+                applied=released||controller->Command(command.display,stillCovered?lume::wallpaper::MpvCommand::Pause:
                     lume::wallpaper::MpvCommand::Resume);
             }
-            else if(command.action==Action::Fit){pref->cover=command.flag;applied=controller->SetFit(command.display,command.flag);}
-            else if(command.action==Action::Volume){pref->volume=command.volume;applied=controller->SetVolume(command.display,command.volume);}
+            else if(command.action==Action::Fit){pref->cover=command.flag;applied=released||controller->SetFit(command.display,command.flag);}
+            else if(command.action==Action::Volume){pref->volume=command.volume;applied=released||controller->SetVolume(command.display,command.volume);}
             if(!applied)error=controller->LastError();
             else if(!Save(next)) {
-                controller->SetFit(original.display,original.cover);controller->SetVolume(original.display,original.volume);
-                controller->Command(original.display,(original.paused||wasSuppressed||stillCovered||automaticPause.count(original.display))?
-                    lume::wallpaper::MpvCommand::Pause:lume::wallpaper::MpvCommand::Resume);
+                if(!released) {
+                    controller->SetFit(original.display,original.cover);controller->SetVolume(original.display,original.volume);
+                    controller->Command(original.display,(original.paused||wasSuppressed||stillCovered||automaticPause.count(original.display))?
+                        lume::wallpaper::MpvCommand::Pause:lume::wallpaper::MpvCommand::Resume);
+                }
             }else if(command.action==Action::Pause||command.action==Action::Resume){
                 automaticPause.erase(command.display);
                 if(command.action==Action::Resume){
                     lockSuppressed.erase(command.display);
                     if(stillCovered)automaticPause.insert(command.display);
                 }
+                if(released&&!pref->paused)automaticPause.insert(command.display);
             }
-            else if(command.action==Action::Fit)ApplySignInStill(*pref);
+            else if(command.action==Action::Fit&&!released)ApplySignInStill(*pref);
         }
         ResetRecovery(command.display,GetTickCount64());
         ReleaseMedia();Publish();
@@ -1269,7 +1310,7 @@ struct WallpaperSession::Impl {
             const auto pref=std::find_if(preferences.displays.begin(),preferences.displays.end(),
                 [&](const auto& p){return p.display==display.id;});
             if(pref!=preferences.displays.end()&&(pref->paused||pref->wallpaperId==id))continue;
-            if(ShouldPause(display,pass))continue;
+            if(ShouldPause(display,pass)||ShouldRelease(display,pass))continue;
             targets.push_back(display.id);
         }
         BOOL animate=TRUE;
@@ -1949,7 +1990,7 @@ struct WallpaperSession::Impl {
         }
         for(const auto id:controller->ActiveDisplays()) {
             if(std::none_of(displays.begin(),displays.end(),[&](const auto& d){return d.id==id;})){
-                controller->Stop(id);automaticPause.erase(id);changed=true;
+                controller->Stop(id);automaticPause.erase(id);releasedForFullscreen.erase(id);changed=true;
             }
         }
         for(const auto& pref:preferences.displays) {
@@ -1957,8 +1998,34 @@ struct WallpaperSession::Impl {
             if(display==displays.end())continue;
             const auto entry=MediaLibrary(pref.wallpaperId).Find(pref.wallpaperId);
             const bool shouldPause=ShouldPause(*display,pass);
+            const bool shouldRelease=ShouldRelease(*display,pass);
             auto& pausedSince=systemPausedSince[pref.display];
-            if(shouldPause){if(!pausedSince)pausedSince=now;}else pausedSince=0;
+            if(shouldPause||shouldRelease){if(!pausedSince)pausedSince=now;}else pausedSince=0;
+            if(shouldRelease) {
+                const bool wasAuto=automaticPause.count(pref.display)!=0;
+                const bool alreadyReleased=releasedForFullscreen.count(pref.display)!=0;
+                if(!alreadyReleased) {
+                    releasedForFullscreen.insert(pref.display);
+                    ResetRecovery(pref.display,now);
+                    errors.erase(pref.display);
+                    pendingGpuRefresh.erase(pref.display);
+                }
+                if(controller->IsRunning(pref.display)) {
+                    controller->Stop(pref.display);
+                    diag::Log("wallpaper","display "+std::to_string(pref.display)+
+                        " stopped player and released memory while another app is fullscreen");
+                    changed=true;
+                } else if(!alreadyReleased) changed=true;
+                if(!pref.paused)automaticPause.insert(pref.display);else automaticPause.erase(pref.display);
+                changed=changed||(wasAuto!=(automaticPause.count(pref.display)!=0));
+                continue;
+            }
+            bool resumedFromRelease=releasedForFullscreen.erase(pref.display)!=0;
+            if(resumedFromRelease) {
+                ResetRecovery(pref.display,now);
+                errors.erase(pref.display);
+                changed=true;
+            }
             // A normal fullscreen/desktop transition only changes pause. Keep
             // the healthy player and its last frame attached; rebuilding here
             // exposes the static wallpaper on every return or taskbar switch.
@@ -1982,7 +2049,7 @@ struct WallpaperSession::Impl {
                 }
             }
             if(!controller->IsRunning(pref.display)) {
-                if(errors[pref.display].empty()){
+                if(!resumedFromRelease&&errors[pref.display].empty()){
                     errors[pref.display]="WALLPAPER_PLAYER_EXITED";changed=true;
                     const auto code=controller->ExitCode(pref.display);
                     diag::Log("wallpaper","display "+std::to_string(pref.display)+" player exited, code "+
@@ -2003,8 +2070,8 @@ struct WallpaperSession::Impl {
                     }
                     continue;
                 }
-                if(GetTickCount64()>=retryAfter[pref.display]) {
-                    if(desktop&&GetTickCount64()<desktopWaitUntil)
+                if(resumedFromRelease||GetTickCount64()>=retryAfter[pref.display]) {
+                    if(!resumedFromRelease&&desktop&&GetTickCount64()<desktopWaitUntil)
                         retryAfter[pref.display]=GetTickCount64()+DesktopRetryMs;
                     else RecoveryAttempt(pref.display,GetTickCount64());
                     StartPlayback(pref);changed=true;
@@ -2362,7 +2429,8 @@ struct WallpaperSession::Impl {
         ULONGLONG nextPoll=0, lastPollAt=0;
         while(!stopping) {
             foreground.Enable(!options.verification && !preferences.displays.empty() && !Inactive() &&
-                (performanceSettings.fullscreenBehavior=="pause" || performanceSettings.focusBehavior=="pause"));
+                (performanceSettings.fullscreenBehavior=="pause" || performanceSettings.fullscreenBehavior=="stop" ||
+                    performanceSettings.focusBehavior=="pause"));
             windowWake.Enable(!options.verification && !preferences.displays.empty());
             const bool fading=controller->AdvanceFades(GetTickCount64());
             for(const auto& [id,still]:pendingStills) {
