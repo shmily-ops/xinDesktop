@@ -409,7 +409,7 @@ struct IslandWindow::Impl {
     std::vector<WorkspaceWidgetHit> workspaceWidgets;
     // Calendar module: the shown month and selected day reset to today on
     // every expansion. Transitions are short time-based curves repainted by
-    // CalendarTimer only while they run.
+    // the shared vblank clock only while they run.
     static constexpr int CalendarDayHit=900,CalendarPrevHit=940,CalendarNextHit=941,CalendarTodayHit=942,CalendarAreaHit=950;
     static constexpr int VinylAreaHit=740;
     static constexpr int WorkspaceEditFirst=1000;
@@ -423,6 +423,8 @@ struct IslandWindow::Impl {
     bool calendarPill=false;
     float viewSlide=0;  // Horizontal page offset applied around the expanded content.
     FrameClock clock;
+    bool clockRunning = false;
+    bool contentRequested = false;
     HMONITOR refreshMonitor = nullptr;
     LONGLONG refreshPeriod = 0;
     ULONGLONG refreshRetryAt = 0;
@@ -668,7 +670,11 @@ struct IslandWindow::Impl {
         // Let the vblank callback draw the first and every subsequent frame:
         // drawing synchronously here used to anchor the trajectory to a stale
         // or unaligned vblank and could update the same refresh twice.
-        if (!animating) { animating = true; lastSeconds = Seconds(); clock.Start(hwnd, FrameMessage); }
+        if (!animating) {
+            animating = true;
+            lastSeconds = Seconds();
+            if (!clockRunning) { clock.Start(hwnd, FrameMessage); clockRunning = true; }
+        }
     }
     void Settle() {
         if (!hwnd) return;
@@ -687,11 +693,59 @@ struct IslandWindow::Impl {
         Place();
     }
     void StopClock() {
-        if (animating) { animating = false; clock.Pause(); }
+        if (animating) animating = false;
         if (hwnd) KillTimer(hwnd, AnimationTimer);
         trajectory.clear();
         keyframes.clear();
         shapeFrames.clear();
+        PauseClockIfIdle();
+    }
+    // Secondary motion inside the island (calendar transitions, clock flip,
+    // tool reorder, file arrival) shares the shell's vblank clock instead of
+    // waking a 15/16 ms timer. The single FrameClock thread stops as soon as
+    // neither the shell nor any content animation needs a frame.
+    bool ContentAnimating() const {
+        const ULONGLONG tick = GetTickCount64();
+        return CalendarAnimating() ||
+            (ClockFlipShown() && clockFlip.Active(tick)) ||
+            (fileArrivalAt >= 0 && Seconds() - fileArrivalAt <= .42) ||
+            (expanded && ToolPage() && (toolMotion.Active() || toolInteraction.Dragging()));
+    }
+    void EnsureContentClock() {
+        if (!hwnd) return;
+        contentRequested = true;
+        if (!clockRunning) { clock.Start(hwnd, FrameMessage); clockRunning = true; }
+    }
+    void PauseClockIfIdle() {
+        if (!clockRunning) return;
+        if (!animating && !contentRequested && !ContentAnimating()) {
+            clock.Pause();
+            clockRunning = false;
+        }
+    }
+    void ContentTick() {
+        if (!hwnd) return;
+        const bool wasRequested = contentRequested;
+        if (fileArrivalAt >= 0 && Seconds() - fileArrivalAt > .42) {
+            fileArrivalAt = -1;
+            arrivingFiles.clear();
+        }
+        if (ClockFlipShown()) {
+            if (!clockFlip.Active(GetTickCount64())) clockFlip.Stop();
+        } else clockFlip.Stop();
+        if (toolInteraction.Dragging() && (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) {
+            EndToolDrag(false);
+        } else if (expanded && ToolPage()) {
+            if (const int direction = ToolScrollDirection(); direction && Seconds() - toolScrollAt >= .16) {
+                auto& offset = page == IslandPage::Clipboard ? clipboardOffset : fileOffset;
+                if (direction < 0) --offset; else ++offset;
+                toolScrollAt = Seconds();
+                PreviewToolDrag();
+            }
+        }
+        contentRequested = ContentAnimating();
+        if (!animating && (contentRequested || wasRequested)) Place();
+        PauseClockIfIdle();
     }
     // The motion is sampled ahead (every TrajectoryStepMs, from the current
     // state to rest) whenever it starts or its targets change. Each frame reads
@@ -1398,8 +1452,8 @@ struct IslandWindow::Impl {
             toolDragOffset,toolMotionAt?static_cast<float>(now-toolMotionAt):.016f,!Animations());
         toolMotionAt=now;
         if(hwnd){
-            if(toolMotion.Active()||toolInteraction.Dragging())SetTimer(hwnd,ToolReorderTimer,16,nullptr);
-            else KillTimer(hwnd,ToolReorderTimer);
+            if(toolMotion.Active()||toolInteraction.Dragging())EnsureContentClock();
+            else PauseClockIfIdle();
         }
         const auto addHit=[&](WidgetRect r,int action){
             const float right=std::min(w-14,r.x+r.width),bottom=std::min(h-30,r.y+r.height);
@@ -1530,14 +1584,9 @@ struct IslandWindow::Impl {
         return live(monthMotion.start,MonthSeconds)||live(dayMotion.start,DaySeconds)||
             live(calendarHoverAt,HoverSeconds)||live(calendarPillAt,PillSeconds);
     }
-    void CalendarTick() {
-        if(!hwnd)return;
-        if(!CalendarAnimating()){KillTimer(hwnd,CalendarTimer);if(!animating)Place();return;}
-        if(!animating)Place();
-    }
     double StartCalendarMotion() {
         if(!hwnd||!Animations())return -1;
-        SetTimer(hwnd,CalendarTimer,15,nullptr);
+        EnsureContentClock();
         return Seconds();
     }
     void ShiftCalendarMonth(int step) {
@@ -1888,13 +1937,13 @@ struct IslandWindow::Impl {
             page==IslandPage::Music&&display.clockStyle==IslandClockStyle::Flip&&
             dynamic_island::HasExpandedWidget(display.expandedWidgets,dynamic_island::ExpandedWidget::Clock)&&WidgetsShown();
     }
-    void StopClockFlip(){clockFlip.Stop();if(hwnd)KillTimer(hwnd,ClockFlipTimer);}
+    void StopClockFlip(){clockFlip.Stop();PauseClockIfIdle();}
     void TickClockFlip(){
         const auto now=GetTickCount64();
         if(clockFlip.Observe(compactData.time,now,ClockFlipShown())){
-            // A short-lived timer for this transition only; no idle polling or worker.
-            if(!SetTimer(hwnd,ClockFlipTimer,16,nullptr))clockFlip.Stop();
-        }else if(!clockFlip.Active(now))KillTimer(hwnd,ClockFlipTimer);
+            // A short-lived transition on the shared vblank clock; no idle polling.
+            EnsureContentClock();
+        }else if(!clockFlip.Active(now))PauseClockIfIdle();
     }
     void ClockCard(WidgetRect card,float alpha) {
         if(const auto style=DesktopClockStyle(display.clockStyle)){
@@ -2087,14 +2136,15 @@ struct IslandWindow::Impl {
         }
         if(square)workspaceHits.push_back({art,VinylAreaHit,{}});
     }
-    void WorkspaceView(float w,float,float alpha) {
+    void WorkspaceView(float w,float,float alpha,float reveal=1.f) {
         workspaceHits.clear();
         workspaceWidgets.clear();
         if(alpha<=.01f)return;
         using W=dynamic_island::ExpandedWidget;
         auto& c=*canvas;
+        float itemAlpha=alpha;
         const auto text=[&](const std::wstring& value,WidgetRect r,float size=12,std::uint32_t color=0xffffff,float opacity=1.f){
-            c.Text(FitWeightedText(c,value,r.width,size,WidgetTextWeight::Medium),r,size,color,alpha*opacity,WidgetTextWeight::Medium);
+            c.Text(FitWeightedText(c,value,r.width,size,WidgetTextWeight::Medium),r,size,color,itemAlpha*opacity,WidgetTextWeight::Medium);
         };
         const float naturalWidth=WorkspaceNaturalWidth();
         // Lay out the cards once at their settled fit. Scaling every glyph by
@@ -2115,21 +2165,27 @@ struct IslandWindow::Impl {
             text(view.english?L"Enable music in island settings":L"可在灵动岛设置中启用音乐",{24,122,layoutWidth-48,22},12,0xa1a1a6);
         }
         float nextX=WorkspacePad;
-        for(std::size_t index=0;index<display.expandedWidgets.size();++index){
+        const std::size_t count=display.expandedWidgets.size();
+        const float spread=std::min(.36f,.09f*static_cast<float>(count>1?count-1:0));
+        for(std::size_t index=0;index<count;++index){
+            const float delay=count>1?spread*static_cast<float>(index)/static_cast<float>(count-1):0.f;
+            const float local=std::clamp((reveal-delay)/std::max(.35f,1.f-spread),0.f,1.f);
+            const float itemReveal=EaseOut(local);
+            itemAlpha=alpha*itemReveal;
             const auto kind=display.expandedWidgets[index];
             const float cardWidth=WidgetWidth(kind),cardHeight=WidgetHeight(kind),x=nextX,
-                y=WorkspaceTop*panelScale/rowScale+(WorkspaceHeight()-cardHeight)/2;
+                y=WorkspaceTop*panelScale/rowScale+(WorkspaceHeight()-cardHeight)/2-(1.f-itemReveal)*6.f;
             nextX+=cardWidth+WorkspaceGap;
             const WidgetRect card{x,y,cardWidth,cardHeight};
             workspaceWidgets.push_back({card,kind});
-            if(kind==W::Countdown){CountdownCard(card,alpha);continue;}
-            if(kind==W::CalendarWeather){CalendarCard(card,alpha);continue;}
-            if(kind==W::Clock){ClockCard(card,alpha);continue;}
-            if(kind==W::Music&&display.musicStyle!=IslandMusicStyle::Standard){VinylCard(card,alpha);continue;}
+            if(kind==W::Countdown){CountdownCard(card,itemAlpha);continue;}
+            if(kind==W::CalendarWeather){CalendarCard(card,itemAlpha);continue;}
+            if(kind==W::Clock){ClockCard(card,itemAlpha);continue;}
+            if(kind==W::Music&&display.musicStyle!=IslandMusicStyle::Standard){VinylCard(card,itemAlpha);continue;}
             if(kind==W::System){
                 c.Offset(viewSlide+x,y);
                 PerformanceLook look;look.style=2;
-                DrawPerformance(c,cardWidth,cardHeight,performanceSample,false,alpha,look);
+                DrawPerformance(c,cardWidth,cardHeight,performanceSample,false,itemAlpha,look);
                 c.Offset(viewSlide,0);
                 continue;
             }
@@ -2137,45 +2193,45 @@ struct IslandWindow::Impl {
             const float inner=cardWidth-24,cx=x+cardWidth/2;
             if(kind==W::Music){
                 if(HasMedia()){
-                    FadeImage(cover,{x,y+4,52,52},11,alpha);
+                    FadeImage(cover,{x,y+4,52,52},11,itemAlpha);
                     c.Text(FitWeightedText(c,view.media.title,cardWidth-64,13,WidgetTextWeight::Semibold),{x+64,y+11,cardWidth-64,20},13,
-                        0xffffff,alpha,WidgetTextWeight::Semibold);
-                    if(ShowLyric())Lyric({x+64,y+33,cardWidth-64,18},11,0xe5e5ea,alpha);
+                        0xffffff,itemAlpha,WidgetTextWeight::Semibold);
+                    if(ShowLyric())Lyric({x+64,y+33,cardWidth-64,18},11,0xe5e5ea,itemAlpha);
                     else text(view.media.artist,{x+64,y+33,cardWidth-64,18},11,0xffffff,.58f);
-                    Timeline({x+38,y+85,cardWidth-76,3},alpha,true);
+                    Timeline({x+38,y+85,cardWidth-76,3},itemAlpha,true);
                     for(int id=1;id<=3;++id){
                         const float at=cx+static_cast<float>(id-2)*56;
-                        Control(id,at,y+124,alpha);
+                        Control(id,at,y+124,itemAlpha);
                         workspaceHits.push_back({{at-20,y+106,40,36},id,{}});
                     }
                 }else{
-                    c.AnnularSector(cx,y+46,0,23,0,360,0xffffff,.07f*alpha);
-                    c.Line(cx+4,y+32,cx+4,y+54,0xffffff,.7f*alpha,2);
-                    c.Line(cx+4,y+32,cx+12,y+36,0xffffff,.7f*alpha,2);
-                    c.AnnularSector(cx,y+55,0,5,0,360,0xffffff,.7f*alpha);
-                    c.Text(view.english?L"Nothing playing":L"暂无播放内容",{x,y+86,cardWidth,20},13,0xffffff,alpha,
+                    c.AnnularSector(cx,y+46,0,23,0,360,0xffffff,.07f*itemAlpha);
+                    c.Line(cx+4,y+32,cx+4,y+54,0xffffff,.7f*itemAlpha,2);
+                    c.Line(cx+4,y+32,cx+12,y+36,0xffffff,.7f*itemAlpha,2);
+                    c.AnnularSector(cx,y+55,0,5,0,360,0xffffff,.7f*itemAlpha);
+                    c.Text(view.english?L"Nothing playing":L"暂无播放内容",{x,y+86,cardWidth,20},13,0xffffff,itemAlpha,
                         WidgetTextWeight::Semibold,WidgetTextAlign::Center);
-                    c.Text(view.english?L"Play a song to begin":L"播放音乐后显示控制",{x,y+109,cardWidth,18},11,0xffffff,.45f*alpha,
+                    c.Text(view.english?L"Play a song to begin":L"播放音乐后显示控制",{x,y+109,cardWidth,18},11,0xffffff,.45f*itemAlpha,
                         WidgetTextWeight::Normal,WidgetTextAlign::Center);
                 }
             }else if(kind==W::Focus){
-                c.Text(Duration(view.focusing?view.remaining:view.finished?0:1500),{x+10,y+23,cardWidth-20,30},24,0xffffff,alpha,WidgetTextWeight::Bold,WidgetTextAlign::Center);
+                c.Text(Duration(view.focusing?view.remaining:view.finished?0:1500),{x+10,y+23,cardWidth-20,30},24,0xffffff,itemAlpha,WidgetTextWeight::Bold,WidgetTextAlign::Center);
                 text(view.focusing?(view.english?L"in focus":L"专注中"):view.finished?(view.english?L"well done":L"专注完成"):(view.english?L"a little focus":L"一段专注"),
                     {x+13,y+53,inner,17},9,0xe9a16b,.9f);
                 const float progress=view.focusing?static_cast<float>(view.remaining)/1500.f:view.finished?0.f:1.f;
                 const float arm=cardWidth-36,angle=(-18-24*(1-progress))*3.14159265f/180;
                 const float pivotX=x+17,pivotY=y+112;
-                c.Line(pivotX,pivotY,x+cardWidth-15,pivotY+2,0xb57e4d,.5f*alpha,2);
-                c.Line(pivotX,pivotY,pivotX+std::cos(angle)*arm,pivotY+std::sin(angle)*arm,0xe8b885,.85f*alpha,2);
-                c.AnnularSector(pivotX,pivotY,0,4,0,360,0xe2b36f,alpha);
-                c.AnnularSector(pivotX+std::cos(angle)*arm,pivotY+std::sin(angle)*arm,0,2.5f,0,360,0xffd6ad,alpha);
+                c.Line(pivotX,pivotY,x+cardWidth-15,pivotY+2,0xb57e4d,.5f*itemAlpha,2);
+                c.Line(pivotX,pivotY,pivotX+std::cos(angle)*arm,pivotY+std::sin(angle)*arm,0xe8b885,.85f*itemAlpha,2);
+                c.AnnularSector(pivotX,pivotY,0,4,0,360,0xe2b36f,itemAlpha);
+                c.AnnularSector(pivotX+std::cos(angle)*arm,pivotY+std::sin(angle)*arm,0,2.5f,0,360,0xffd6ad,itemAlpha);
                 const int action=view.focusing?701:700;
                 const WidgetRect control{x+12,y+128,inner,26};
-                if(hoverHit==action)c.Rounded(control,13,0xffffff,.07f*alpha);
-                if(view.focusing)c.Rounded({cx-5,y+136,10,10},2,0xffffff,.85f*alpha);
-                else Triangle(c,cx,y+141,10,12,false,.9f*alpha);
+                if(hoverHit==action)c.Rounded(control,13,0xffffff,.07f*itemAlpha);
+                if(view.focusing)c.Rounded({cx-5,y+136,10,10},2,0xffffff,.85f*itemAlpha);
+                else Triangle(c,cx,y+141,10,12,false,.9f*itemAlpha);
                 workspaceHits.push_back({control,action,{}});
-            }else if(kind==W::Todos){c.PopClip();TodoCard(card,alpha);continue;
+            }else if(kind==W::Todos){c.PopClip();TodoCard(card,itemAlpha);continue;
             }
             c.PopClip();
         }
@@ -2936,7 +2992,7 @@ struct IslandWindow::Impl {
         viewSlide = slide;
         canvas->Offset(slide, 0);
         switch (page) {
-        case IslandPage::Music: if(Workspace())WorkspaceView(w,h,content);
+        case IslandPage::Music: if(Workspace())WorkspaceView(w,h,content,workspaceReveal*revealed);
             else {
                 // Keep artwork, text and transport controls anchored while the
                 // surrounding capsule springs past its final width.
@@ -3164,7 +3220,10 @@ struct IslandWindow::Impl {
         performance.Stop();
         performanceSample.reset();
         sampleFresh=false;
+        contentRequested=false;
         StopClock();
+        clock.Pause();
+        clockRunning=false;
         InvalidateDisplayTiming();
         WatchOutside(false);
         DetachGlass();
@@ -3429,7 +3488,7 @@ struct IslandWindow::Impl {
         }
         fileDragOver=false;fileDragCount=0;stagedCount=static_cast<unsigned>(arrivingFiles.size());
         fileArrivalAt=stagedCount && Animations()?Seconds():-1;
-        if(fileArrivalAt>=0)SetTimer(hwnd,ToolMotionTimer,16,nullptr);
+        if(fileArrivalAt>=0)EnsureContentClock();
         if(stagedCount){
             SetTimer(hwnd,StageFeedbackTimer,1800,nullptr);
             SyncFileIcons();NotifyTools();
@@ -3782,7 +3841,8 @@ struct IslandWindow::Impl {
                 self->PresentNotice(false);
                 self->copyFeedback=false;self->copiedHit=-1;self->notice.reset();self->queued.clear();self->SyncNoticeLayer();
                 self->expanded=self->hoverExpanded=self->notificationDetail=false;self->WatchOutside(false);
-                self->DetachGlass();self->clock.Pause();self->animating=false;
+                self->DetachGlass();self->clock.Pause();self->clockRunning=false;
+                self->contentRequested=false;self->animating=false;
                 self->SyncPerformance();
                 ForgetAcrylicWindow(hwnd);
             }
@@ -3808,6 +3868,7 @@ struct IslandWindow::Impl {
         case FrameMessage:
             self->clock.Consumed();
             if (self->animating) self->Frame();
+            self->ContentTick();
             return 0;
         case WM_MOUSEWHEEL: self->Wheel(GET_WHEEL_DELTA_WPARAM(w),false,l); return 0;
         // Tilting the wheel or swiping sideways on a touchpad: right moves to the next page.
@@ -3830,24 +3891,9 @@ struct IslandWindow::Impl {
                 KillTimer(hwnd,CopyFeedbackTimer);self->copyFeedback=false;self->copiedHit=-1;self->SyncNoticeLayer();self->Animate();return 0;
             case ClipboardRetryTimer:
                 KillTimer(hwnd,ClipboardRetryTimer);self->CaptureClipboardText();return 0;
-            case ToolMotionTimer:
-                if(self->fileArrivalAt<0||Seconds()-self->fileArrivalAt>.42){
-                    KillTimer(hwnd,ToolMotionTimer);self->fileArrivalAt=-1;self->arrivingFiles.clear();
-                }
-                if(self->expanded&&self->page==IslandPage::Files&&!self->animating)self->Place();return 0;
             case StageFeedbackTimer:
                 KillTimer(hwnd,StageFeedbackTimer);self->stagedCount=0;
                 if(self->expanded&&self->page==IslandPage::Files&&!self->animating)self->Place();return 0;
-            case ToolReorderTimer:
-                if(self->toolInteraction.Dragging()&&(GetAsyncKeyState(VK_ESCAPE)&0x8000)){self->EndToolDrag(false);return 0;}
-                if(const int direction=self->ToolScrollDirection();direction&&Seconds()-self->toolScrollAt>=.16){
-                    auto& offset=self->page==IslandPage::Clipboard?self->clipboardOffset:self->fileOffset;
-                    if(direction<0)--offset;else ++offset;
-                    self->toolScrollAt=Seconds();self->PreviewToolDrag();
-                }
-                if(self->expanded&&self->ToolPage()&&!self->animating)self->Place();
-                else if(!self->expanded||!self->ToolPage())KillTimer(hwnd,ToolReorderTimer);
-                return 0;
             case TickTimer:
                 if (window_layer::balancedIdle) {
                     self->SyncPerformance();
@@ -3861,12 +3907,6 @@ struct IslandWindow::Impl {
                 if (self->act) self->act(dynamic_island::Action::Tick);
                 return 0;
             case AnimationTimer: self->Frame(); return 0;
-            case CalendarTimer: self->CalendarTick(); return 0;
-            case ClockFlipTimer:
-                if(!self->ClockFlipShown()){self->StopClockFlip();return 0;}
-                if(!self->clockFlip.Active(GetTickCount64()))self->StopClockFlip();
-                if(!self->animating)self->Place();
-                return 0;
             case BarsTimer:
                 if (!self->BarsShown()) {
                     // Commit the final caption even when audio could not start.
