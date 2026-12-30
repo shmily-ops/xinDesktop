@@ -118,6 +118,20 @@ struct DesktopIconsRuntime::Impl {
         inputDevices = 0;
         return ok;
     }
+    // A background raw-input sink is the one global input path icon hiding
+    // owns. Keep it off while a fullscreen game is foreground so the game's
+    // cursor/input path is left untouched; reattach after leaving fullscreen.
+    void SyncFullscreenInput() {
+        if (!window || preferences.fullyHidden) return;
+        if (fullscreen) {
+            if (!inputSuspendedForFullscreen) {
+                inputSuspendedForFullscreen = true;
+                if (inputDevices && !ReleaseInput()) error = DesktopIconsError::Startup;
+            }
+        } else if (inputSuspendedForFullscreen) {
+            if (AcquireInput()) inputSuspendedForFullscreen = false;
+        }
+    }
     void ReleaseHooks() {
         for (auto hook : hooks) UnhookWinEvent(hook);
         hooks.clear();
@@ -216,9 +230,12 @@ struct DesktopIconsRuntime::Impl {
     void Refresh() {
         const auto now = GetTickCount64();
         due = desktops.empty() ? now + 1000 : Never;
+        bool anyObserved = false, observedFullscreen = false;
         for (auto& desktop : desktops) {
             auto observation = observe(desktop.target);
             if (!observation.available) { rescan = true; due = std::min(due, now + 1000); continue; }
+            anyObserved = true;
+            observedFullscreen = observedFullscreen || observation.fullscreen;
             if (now >= retryAfter) {
                 const auto change = desktop.policy.Tick(observation);
                 if (change != Change::None) {
@@ -229,6 +246,9 @@ struct DesktopIconsRuntime::Impl {
             if (const auto delay = desktop.policy.NextWake(observation))
                 due = std::min(due, std::max(now + *delay, retryAfter));
         }
+        if (anyObserved) fullscreen = observedFullscreen;
+        SyncFullscreenInput();
+        if (!fullscreen && inputSuspendedForFullscreen) due = std::min(due, now + 1000);
         Publish();
     }
     void RawInput(HRAWINPUT handle) {
@@ -289,9 +309,9 @@ struct DesktopIconsRuntime::Impl {
         // Acquire before committing so an input conflict leaves full hiding
         // intact. Release only our registrations if the preference write fails.
         const bool resumeInput = preferences.fullyHidden && !next.fullyHidden;
-        if (resumeInput && !AcquireInput()) return false;
+        if (resumeInput && !fullscreen && !AcquireInput()) return false;
         if (!Save(next)) {
-            error = resumeInput && !ReleaseInput() ? DesktopIconsError::Rollback : DesktopIconsError::Save;
+            error = resumeInput && inputDevices && !ReleaseInput() ? DesktopIconsError::Rollback : DesktopIconsError::Save;
             return false;
         }
         error = DesktopIconsError::None;
@@ -299,7 +319,12 @@ struct DesktopIconsRuntime::Impl {
             clicks.Reset();
             inputCount = 0;
             retryAfter = 0;
-            if (next.fullyHidden && !ReleaseInput()) error = DesktopIconsError::Startup;
+            if (next.fullyHidden) {
+                if (!ReleaseInput()) error = DesktopIconsError::Startup;
+                inputSuspendedForFullscreen = false;
+            } else {
+                inputSuspendedForFullscreen = fullscreen;
+            }
         }
         preferences = next;
         for (auto& desktop : desktops) desktop.policy.Configure(next);
@@ -434,6 +459,7 @@ struct DesktopIconsRuntime::Impl {
         error = rescanError = DesktopIconsError::None;
         retryAfter = 0; due = rescanDue = Never; rescan = false;
         inputCount = 0; clicks.Reset(); restoreOk = true;
+        fullscreen = false; inputSuspendedForFullscreen = false;
         cancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (!cancel || !wake) {
@@ -498,6 +524,7 @@ struct DesktopIconsRuntime::Impl {
     UINT taskbarCreated = 0;
     unsigned inputDevices = 0;
     bool running = false, rescan = false, restoreOk = true;
+    bool fullscreen = false, inputSuspendedForFullscreen = false;
     DesktopIconsError error = DesktopIconsError::None;
     DesktopIconsError rescanError = DesktopIconsError::None;
     ULONGLONG due = Never, rescanDue = Never, retryAfter = 0;

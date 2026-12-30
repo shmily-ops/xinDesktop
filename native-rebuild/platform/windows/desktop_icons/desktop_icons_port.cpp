@@ -43,6 +43,39 @@ bool Cancelled(HANDLE handle) {
     return handle && WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
 }
 
+bool FullscreenForeground() {
+    QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
+    if (FAILED(SHQueryUserNotificationState(&state)) || state == QUNS_NOT_PRESENT ||
+        state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_BUSY) return true;
+    const HWND foreground = GetForegroundWindow();
+    if (!foreground || !IsWindowVisible(foreground) || IsIconic(foreground)) return false;
+    DWORD process = 0, shell = 0;
+    GetWindowThreadProcessId(foreground, &process);
+    GetWindowThreadProcessId(GetShellWindow(), &shell);
+    if (!process || process == GetCurrentProcessId() || (shell && process == shell)) return false;
+    RECT bounds{};
+    if (!GetWindowRect(foreground, &bounds)) return false;
+    const LONG style = static_cast<LONG>(GetWindowLongPtrW(foreground, GWL_STYLE));
+    const bool ordinaryFrame = !(style & WS_POPUP) &&
+        ((style & WS_THICKFRAME) || (style & WS_CAPTION) == WS_CAPTION);
+    if (IsZoomed(foreground) && ordinaryFrame) return false;
+    // Catch borderless fullscreen games too: they cover a monitor without
+    // switching Windows to QUNS_RUNNING_D3D_FULL_SCREEN.
+    struct Scan { const RECT* bounds; bool covered; } scan{&bounds, false};
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        auto& scan = *reinterpret_cast<Scan*>(data);
+        MONITORINFO info{sizeof(info)};
+        if (GetMonitorInfoW(monitor, &info) && scan.bounds->left <= info.rcMonitor.left &&
+            scan.bounds->top <= info.rcMonitor.top && scan.bounds->right >= info.rcMonitor.right &&
+            scan.bounds->bottom >= info.rcMonitor.bottom) {
+            scan.covered = true;
+            return FALSE;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&scan));
+    return scan.covered;
+}
+
 }  // namespace
 
 bool ValidDesktopIconsTarget(const DesktopIconsTarget& target) {
@@ -91,9 +124,7 @@ desktop_icons::Observation ObserveDesktopIcons(const DesktopIconsTarget& target)
     GetCursorPos(&cursor);
     output.mouseX = cursor.x;
     output.mouseY = cursor.y;
-    QUERY_USER_NOTIFICATION_STATE state{};
-    output.fullscreen = FAILED(SHQueryUserNotificationState(&state)) ||
-        state == QUNS_NOT_PRESENT || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_BUSY;
+    output.fullscreen = FullscreenForeground();
     return output;
 }
 

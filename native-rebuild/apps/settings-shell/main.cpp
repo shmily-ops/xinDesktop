@@ -2795,6 +2795,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         CloseHandle(mutex);
         return 0;
     }
+    // Clear runtime SetSystemCursor overrides left by older pointer-theme
+    // sessions. Reloading the saved HKCU scheme changes neither the user's
+    // cursor theme nor any foreground application's ShowCursor counter.
+    SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0);
     int result = 1;
     if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
         privateSettings = PrivateSettingsDirectory();
