@@ -2120,7 +2120,7 @@ struct DockSession::Impl {
                 const auto name = OrganizerWide(item.name);
                 const auto question = name.empty() ? std::wstring(message) : name + L"\n\n" + message;
                 const auto caption = dock_ui::Text(L"结束任务", L"結束工作", L"End task");
-                if (MessageBoxW(ActiveDock().Handle(), question.c_str(), caption.c_str(),
+                if (MessageBoxW(ActiveDock().Handle(), question.c_str(), caption,
                                 MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) != IDOK)
                     break;
             }
@@ -2144,7 +2144,7 @@ struct DockSession::Impl {
     void DockAppMenu(const dock::Item& item, HWND owner, POINT point) {
         if (!IsWindow(owner)) return;
         using Menu = LumeGlassMenu;
-        using Icon = LumeGlassMenu::Icon;
+        using MenuIcon = LumeGlassMenu::Icon;
         using Command = AppMenuCommand;
         const bool running = item.kind == dock::Kind::Running || item.running;
         const bool pinned = item.kind == dock::Kind::Pinned;
@@ -2174,17 +2174,16 @@ struct DockSession::Impl {
         appearance.reducedMotion = !prefs.animation;
         appearance.cornerRadius = 14.f;
         if (running) {
-            if (windowCount == 0) {
-                appearance.subtitle = dock_ui::Text(L"运行中", L"執行中", L"Running");
-            } else {
-                const auto count = std::to_wstring(windowCount);
-                appearance.subtitle = dock_ui::Text(L"运行中", L"執行中", L"Running") + L" · " + count +
+            std::wstring subtitle = dock_ui::Text(L"运行中", L"執行中", L"Running");
+            if (windowCount != 0) {
+                subtitle += L" · " + std::to_wstring(windowCount) +
                     dock_ui::Text(L" 个窗口", L" 個視窗", L" windows");
             }
+            appearance.subtitle = std::move(subtitle);
         }
 
         std::vector<Menu::Item> entries;
-        auto add = [&](std::wstring label, Command command, Icon icon = Icon::None,
+        auto add = [&](std::wstring label, Command command, MenuIcon icon = MenuIcon::None,
                        bool danger = false, std::uint64_t window = 0, bool checked = false) {
             Menu::Item entry;
             entry.label = std::move(label);
@@ -2208,26 +2207,26 @@ struct DockSession::Impl {
             auto windowTitle = OrganizerWide(window.title);
             if (windowTitle.empty()) windowTitle = title;
             const HWND handle = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window.handle));
-            add(std::move(windowTitle), Command::ActivateWindow, Icon::None, false,
+            add(std::move(windowTitle), Command::ActivateWindow, MenuIcon::None, false,
                 window.handle, handle && handle == foreground);
         }
         if (!windows.empty()) separator();
 
         if (running && !windows.empty()) {
-            add(dock_ui::Text(L"新窗口", L"新視窗", L"New window"), Command::NewWindow, Icon::NewWindow);
+            add(dock_ui::Text(L"新窗口", L"新視窗", L"New window"), Command::NewWindow, MenuIcon::NewWindow);
         } else {
-            add(dock_ui::Text(L"打开", L"開啟", L"Open"), Command::Open, Icon::Open);
+            add(dock_ui::Text(L"打开", L"開啟", L"Open"), Command::Open, MenuIcon::Open);
         }
         if (pinned)
-            add(dock_ui::Text(L"从 Dock 移除", L"從 Dock 移除", L"Remove from Dock"), Command::Unpin, Icon::Unpin);
+            add(dock_ui::Text(L"从 Dock 移除", L"從 Dock 移除", L"Remove from Dock"), Command::Unpin, MenuIcon::Unpin);
         else
-            add(dock_ui::Text(L"固定到 Dock", L"固定到 Dock", L"Pin to Dock"), Command::Pin, Icon::Pin);
+            add(dock_ui::Text(L"固定到 Dock", L"固定到 Dock", L"Pin to Dock"), Command::Pin, MenuIcon::Pin);
 
         const auto contextPath = ContextPath(item);
         const bool localFile = LocalExistingPath(contextPath);
         if (localFile)
             add(dock_ui::Text(L"打开文件所在位置", L"開啟檔案所在位置", L"Show in folder"),
-                Command::Reveal, Icon::Reveal);
+                Command::Reveal, MenuIcon::Reveal);
 
         std::vector<Menu::Item> more;
         const std::wstring copyPath = contextPath.empty() ? OrganizerWide(item.path) : contextPath;
@@ -2235,25 +2234,25 @@ struct DockSession::Impl {
             Menu::Item entry;
             entry.label = dock_ui::Text(L"复制路径", L"複製路徑", L"Copy path");
             entry.command = static_cast<int>(Command::CopyPath);
-            entry.icon = Icon::Copy;
+            entry.icon = MenuIcon::Copy;
             more.push_back(std::move(entry));
         }
         if (localFile) {
             Menu::Item runAs;
             runAs.label = dock_ui::Text(L"以管理员身份运行", L"以管理員身分執行", L"Run as administrator");
             runAs.command = static_cast<int>(Command::RunAsAdmin);
-            runAs.icon = Icon::Shield;
+            runAs.icon = MenuIcon::Shield;
             more.push_back(std::move(runAs));
             Menu::Item properties;
             properties.label = dock_ui::Text(L"属性", L"屬性", L"Properties");
             properties.command = static_cast<int>(Command::Properties);
-            properties.icon = Icon::Properties;
+            properties.icon = MenuIcon::Properties;
             more.push_back(std::move(properties));
         }
         if (!more.empty()) {
             Menu::Item entry;
             entry.label = dock_ui::Text(L"更多操作", L"更多操作", L"More actions");
-            entry.icon = Icon::More;
+            entry.icon = MenuIcon::More;
             entry.children = std::move(more);
             entries.push_back(std::move(entry));
         }
@@ -2261,14 +2260,14 @@ struct DockSession::Impl {
         if (running && !windows.empty()) {
             separator();
             add(dock_ui::Text(L"最小化所有窗口", L"最小化所有視窗", L"Minimize all windows"),
-                Command::MinimizeAll, Icon::Minimize);
+                Command::MinimizeAll, MenuIcon::Minimize);
             add(dock_ui::Text(L"关闭所有窗口", L"關閉所有視窗", L"Close all windows"),
-                Command::CloseAll, Icon::Close);
+                Command::CloseAll, MenuIcon::Close);
         }
         if (running && CanEndTask(item)) {
             separator();
             add(dock_ui::Text(L"结束任务…", L"結束工作…", L"End task…"),
-                Command::EndTask, Icon::EndTask, true);
+                Command::EndTask, MenuIcon::EndTask, true);
         }
 
         const auto result = LumeGlassMenu::Show(owner, point, appearance, std::move(entries));
