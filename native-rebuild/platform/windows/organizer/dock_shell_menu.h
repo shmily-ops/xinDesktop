@@ -44,8 +44,6 @@ inline constexpr bool ValidDockShellMenuOptions(const DockShellMenuOptions& opti
 inline bool AppendDockShellMenu(HMENU root,DockShellMenuOptions options,UINT commandBase) {
     using A=DockShellMenuAction;
     if(!ValidDockShellMenuOptions(options))return false;
-    const auto menu=CreatePopupMenu();
-    if(!menu)return false;
     const auto text=[&](const wchar_t* simplified,const wchar_t* traditional,const wchar_t* english){
         return options.english?english:options.traditional?traditional:simplified;
     };
@@ -67,6 +65,8 @@ inline bool AppendDockShellMenu(HMENU root,DockShellMenuOptions options,UINT com
         return ok&&add(root,A::CloseWindow,L"关闭窗口",L"關閉視窗",L"Close window")&&
             add(root,A::EndTask,L"结束任务",L"結束工作",L"End task");
     }
+    const auto menu=CreatePopupMenu();
+    if(!menu)return false;
     bool ok=add(menu,A::Open,L"打开",L"開啟",L"Open")&&
         add(menu,A::Reveal,L"打开文件所在位置",L"開啟檔案所在位置",L"Open file location")&&
         add(menu,A::Pin,L"固定到 Dock",L"固定至 Dock",L"Pin to Dock")&&

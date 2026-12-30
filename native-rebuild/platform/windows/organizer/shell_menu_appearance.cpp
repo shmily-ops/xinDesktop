@@ -78,6 +78,7 @@ struct ShellMenuAppearance::State {
         MENUITEMINFOW original{sizeof(MENUITEMINFOW)};
         std::wstring text;
         bool title = false;
+        bool checked = false;
     };
     struct Menu {
         HMENU handle = nullptr;
@@ -343,7 +344,7 @@ struct ShellMenuAppearance::State {
         const auto count = GetMenuItemCount(popup);
         for (int index = 0; index < count; ++index) {
             MENUITEMINFOW info{sizeof(info)};
-            info.fMask = MIIM_FTYPE | MIIM_DATA | MIIM_ID | MIIM_BITMAP | MIIM_CHECKMARKS | MIIM_SUBMENU;
+            info.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_DATA | MIIM_ID | MIIM_BITMAP | MIIM_CHECKMARKS | MIIM_SUBMENU;
             if (!GetMenuItemInfoW(popup, static_cast<UINT>(index), TRUE, &info)) continue;
             if (Find(info.dwItemData) ||
                 (info.fType & (MFT_MENUBREAK | MFT_MENUBARBREAK | MFT_RIGHTJUSTIFY | MFT_RIGHTORDER))) continue;
@@ -361,6 +362,7 @@ struct ShellMenuAppearance::State {
             item.original = info;
             item.text = std::move(text);
             item.title = header;
+            item.checked = (info.fState & MFS_CHECKED) != 0;
             item.accessible.dwMSAASignature = MSAA_MENU_SIG;
             item.accessible.cchWText = static_cast<DWORD>(item.text.size());
             item.accessible.pszWText = item.text.data();
@@ -392,7 +394,7 @@ struct ShellMenuAppearance::State {
             DT_CALCRECT | DT_SINGLELINE | DT_EXPANDTABS | DT_NOPREFIX);
         SelectObject(dc, previous);
         ReleaseDC(owner, dc);
-        const int chrome = item->title ? Px(34) : Px(44);
+        const int chrome = item->title ? Px(34) : Px(item->checked ? 44 : 34);
         measure.itemWidth = static_cast<UINT>(std::min(maximumWidth,
             std::max(Px(214), static_cast<int>(text.right - text.left) + chrome)));
         measure.itemHeight = static_cast<UINT>(Px(item->title ? 26 : 28));
