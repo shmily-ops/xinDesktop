@@ -21,6 +21,7 @@
 #include "platform/windows/organizer/organizer_drop_target.h"
 #include "platform/windows/organizer/organizer_text.h"
 #include "platform/windows/organizer/item_rename_dialog.h"
+#include "platform/windows/widget_ui/LumeGlassMenu.h"
 #include "platform/windows/widget_ui/LumeWidgetMenu.h"
 #include "vendor/nlohmann/json.hpp"
 #include <shlobj.h>
@@ -1956,6 +1957,324 @@ struct DockSession::Impl {
             ExecuteIconMenu(menu, action);
         }
     }
+    enum class AppMenuCommand : int {
+        ActivateWindow = 1, Open, NewWindow, Pin, Unpin, Reveal,
+        MinimizeAll, CloseAll, EndTask, CopyPath, RunAsAdmin, Properties
+    };
+
+    bool LocalExistingPath(const std::wstring& path) const {
+        return !path.empty() && organizer::NormalizeLocalPath(OrganizerUtf8(path)) &&
+               GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    }
+
+    bool CanEndTask(const dock::Item& item) const {
+        const auto program = item.runningProgram.empty() ? item.path : item.runningProgram;
+        if (program.empty() || item.kind == dock::Kind::Lume || IsLumePath(program)) return false;
+        auto inspection = OrganizerWide(program);
+        if (inspection.empty()) return false;
+        if (LnkPath(std::filesystem::path(inspection))) {
+            const auto target = OrganizerWide(dock_sources::ShortcutTarget(program));
+            if (!target.empty()) inspection = target;
+        }
+        const auto filename = std::filesystem::path(inspection).filename().wstring();
+        static constexpr const wchar_t* blocked[] = {
+            L"explorer.exe", L"ShellExperienceHost.exe", L"StartMenuExperienceHost.exe",
+            L"SearchHost.exe", L"SearchApp.exe", L"TextInputHost.exe",
+            L"ApplicationFrameHost.exe", L"RuntimeBroker.exe", L"sihost.exe",
+            L"dwm.exe", L"csrss.exe", L"winlogon.exe"
+        };
+        for (const auto* name : blocked)
+            if (!filename.empty() && _wcsicmp(filename.c_str(), name) == 0) return false;
+        wchar_t self[32768]{};
+        if (GetModuleFileNameW(nullptr, self, static_cast<DWORD>(sizeof(self) / sizeof(self[0]))) > 0 &&
+            pathKey(OrganizerUtf8(self)) == pathKey(program)) return false;
+        return true;
+    }
+
+    void LaunchDockItem(const dock::Item& item) {
+        if (item.kind == dock::Kind::Pinned) {
+            const auto launch = dock_sources::RepairDockTarget(item.path);
+            if (dock_sources::IsWindowsSettings(launch)) {
+                OpenOrganizerTarget(L"ms-settings:");
+                SetTimer(helper, SettleTimer, 600, nullptr);
+                return;
+            }
+            const auto dispatch = shortcutCache.LaunchPath(launch);
+            if (!dispatch.empty()) OpenDesktopApplication(OrganizerWide(dispatch));
+            else OpenOrganizerTarget(OrganizerWide(launch));
+        } else {
+            OpenDesktopApplication(OrganizerWide(item.path));
+        }
+        SetTimer(helper, SettleTimer, 600, nullptr);
+    }
+
+    void OpenAppFromMenu(const dock::Item& item, bool newWindow) {
+        const auto program = item.runningProgram.empty() ? item.path : item.runningProgram;
+        const bool running = item.kind == dock::Kind::Running || item.running;
+        const auto scope = item.kind == dock::Kind::Pinned ? dock_sources::MatchScope::Pin :
+                                                             dock_sources::MatchScope::Running;
+        const dock_sources::Activation click{nullptr, GetForegroundWindow()};
+        if (!newWindow && running && !program.empty() &&
+            dock_sources::ActivateProgram(program, prefs.animation, click, item.appId, scope)) {
+            SetTimer(helper, SettleTimer, 600, nullptr);
+            return;
+        }
+        LaunchDockItem(item);
+    }
+
+    void MinimizeAppWindows(const dock::Item& item) {
+        const auto program = item.runningProgram.empty() ? item.path : item.runningProgram;
+        const auto scope = item.kind == dock::Kind::Pinned ? dock_sources::MatchScope::Pin :
+                                                             dock_sources::MatchScope::Running;
+        for (const auto& window : dock_sources::ProgramWindowsFor(program, item.appId, scope)) {
+            const HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window.handle));
+            if (hwnd && IsWindow(hwnd) && IsWindowVisible(hwnd) && !IsIconic(hwnd))
+                ShowWindow(hwnd, SW_MINIMIZE);
+        }
+        SetTimer(helper, SettleTimer, 400, nullptr);
+    }
+
+    bool CopyTextToClipboard(HWND owner, const std::wstring& text) const {
+        if (text.empty() || !OpenClipboard(owner)) return false;
+        EmptyClipboard();
+        const SIZE_T bytes = (text.size() + 1) * sizeof(wchar_t);
+        HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        bool copied = false;
+        if (memory) {
+            if (void* data = GlobalLock(memory)) {
+                CopyMemory(data, text.c_str(), bytes);
+                GlobalUnlock(memory);
+                if (SetClipboardData(CF_UNICODETEXT, memory)) {
+                    copied = true;
+                    memory = nullptr;
+                }
+            }
+            if (memory) GlobalFree(memory);
+        }
+        CloseClipboard();
+        return copied;
+    }
+
+    bool InvokeShellVerb(const std::wstring& path, const wchar_t* verb) const {
+        if (!LocalExistingPath(path)) return false;
+        SHELLEXECUTEINFOW execute{};
+        execute.cbSize = sizeof(execute);
+        execute.fMask = SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI;
+        execute.hwnd = ActiveDock().Handle();
+        execute.lpVerb = verb;
+        execute.lpFile = path.c_str();
+        execute.nShow = SW_SHOWNORMAL;
+        return ShellExecuteExW(&execute) != FALSE;
+    }
+
+    void ApplyDockAppMenuResult(const dock::Item& item, const LumeGlassMenu::Result& result) {
+        if (stopped || !ready || !result.command) return;
+        const DockMenuAnchorScope anchor(ActiveDock().Handle(), ActiveDock().ScreenBounds(), prefs.edge);
+        using C = AppMenuCommand;
+        switch (static_cast<C>(result.command)) {
+        case C::ActivateWindow: {
+            const HWND window = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(result.window));
+            if (window && IsWindow(window))
+                dock_sources::ActivateWindow(result.window, prefs.animation,
+                                             dock_sources::Activation{nullptr, GetForegroundWindow()});
+            SetTimer(helper, SettleTimer, 40, nullptr);
+            break;
+        }
+        case C::Open: OpenAppFromMenu(item, false); break;
+        case C::NewWindow: OpenAppFromMenu(item, true); break;
+        case C::Pin: {
+            auto next = prefs;
+            if (const auto path = PinPath(item.path);
+                path && dock::Pin(next, *path, pathKey) == dock::Change::Changed)
+                Update(next);
+            break;
+        }
+        case C::Unpin: {
+            auto next = prefs;
+            if (dock::Unpin(next, item.path, pathKey) == dock::Change::Changed) Update(next);
+            break;
+        }
+        case C::Reveal: {
+            auto path = ContextPath(item);
+            if (path.empty()) path = OrganizerWide(item.path);
+            RevealPath(OrganizerUtf8(path));
+            break;
+        }
+        case C::MinimizeAll: MinimizeAppWindows(item); break;
+        case C::CloseAll: {
+            const auto program = item.runningProgram.empty() ? item.path : item.runningProgram;
+            const auto scope = item.kind == dock::Kind::Pinned ? dock_sources::MatchScope::Pin :
+                                                                 dock_sources::MatchScope::Running;
+            dock_sources::CloseProgram(program, item.appId, scope);
+            SetTimer(helper, SettleTimer, 600, nullptr);
+            break;
+        }
+        case C::EndTask: {
+            if (!CanEndTask(item)) break;
+            const auto program = item.runningProgram.empty() ? item.path : item.runningProgram;
+            if (!options.verification) {
+                const auto message = dock_ui::Text(
+                    L"结束该应用的所有进程？未保存的数据可能丢失。",
+                    L"結束該應用的所有處理程序？未儲存的資料可能遺失。",
+                    L"End all processes for this app? Unsaved data may be lost.");
+                const auto name = OrganizerWide(item.name);
+                const auto question = name.empty() ? std::wstring(message) : name + L"\n\n" + message;
+                const auto caption = dock_ui::Text(L"结束任务", L"結束工作", L"End task");
+                if (MessageBoxW(ActiveDock().Handle(), question.c_str(), caption.c_str(),
+                                MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) != IDOK)
+                    break;
+            }
+            const auto scope = item.kind == dock::Kind::Pinned ? dock_sources::MatchScope::Pin :
+                                                                 dock_sources::MatchScope::Running;
+            dock_sources::EndTask(program, item.appId, scope);
+            SetTimer(helper, SettleTimer, 600, nullptr);
+            break;
+        }
+        case C::CopyPath: {
+            auto path = ContextPath(item);
+            if (path.empty()) path = OrganizerWide(item.path);
+            CopyTextToClipboard(ActiveDock().Handle(), path);
+            break;
+        }
+        case C::RunAsAdmin: InvokeShellVerb(ContextPath(item), L"runas"); break;
+        case C::Properties: InvokeShellVerb(ContextPath(item), L"properties"); break;
+        }
+    }
+
+    void DockAppMenu(const dock::Item& item, HWND owner, POINT point) {
+        if (!IsWindow(owner)) return;
+        using Menu = LumeGlassMenu;
+        using Icon = LumeGlassMenu::Icon;
+        using Command = AppMenuCommand;
+        const bool running = item.kind == dock::Kind::Running || item.running;
+        const bool pinned = item.kind == dock::Kind::Pinned;
+        const auto program = item.runningProgram.empty() ? item.path : item.runningProgram;
+        const auto scope = pinned ? dock_sources::MatchScope::Pin : dock_sources::MatchScope::Running;
+
+        std::vector<dock::ProgramWindow> windows;
+        if (running && !program.empty())
+            windows = dock_sources::ProgramWindowsFor(program, item.appId, scope);
+        if (const HWND foreground = GetForegroundWindow()) {
+            const auto active = std::find_if(windows.begin(), windows.end(), [&](const auto& window) {
+                return window.handle == static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(foreground));
+            });
+            if (active != windows.end() && active != windows.begin())
+                std::rotate(windows.begin(), active, active + 1);
+        }
+        const std::size_t windowCount = windows.size();
+        if (windows.size() > 10) windows.resize(10);
+
+        std::wstring title = OrganizerWide(item.name);
+        if (title.empty()) title = dock_ui::Text(L"应用", L"應用", L"App");
+        Menu::Options appearance;
+        appearance.title = title;
+        appearance.icon = Icon(item);
+        appearance.frosted = prefs.frosted && !prefs.transparent && !prefs.acrylic;
+        appearance.solid = prefs.transparent || prefs.acrylic;
+        appearance.reducedMotion = !prefs.animation;
+        appearance.cornerRadius = 14.f;
+        if (running) {
+            if (windowCount == 0) {
+                appearance.subtitle = dock_ui::Text(L"运行中", L"執行中", L"Running");
+            } else {
+                const auto count = std::to_wstring(windowCount);
+                appearance.subtitle = dock_ui::Text(L"运行中", L"執行中", L"Running") + L" · " + count +
+                    dock_ui::Text(L" 个窗口", L" 個視窗", L" windows");
+            }
+        }
+
+        std::vector<Menu::Item> entries;
+        auto add = [&](std::wstring label, Command command, Icon icon = Icon::None,
+                       bool danger = false, std::uint64_t window = 0, bool checked = false) {
+            Menu::Item entry;
+            entry.label = std::move(label);
+            entry.command = static_cast<int>(command);
+            entry.window = window;
+            entry.icon = icon;
+            entry.enabled = true;
+            entry.danger = danger;
+            entry.checked = checked;
+            entries.push_back(std::move(entry));
+        };
+        auto separator = [&] {
+            if (entries.empty() || entries.back().separator) return;
+            Menu::Item entry;
+            entry.separator = true;
+            entries.push_back(std::move(entry));
+        };
+
+        const HWND foreground = GetForegroundWindow();
+        for (const auto& window : windows) {
+            auto windowTitle = OrganizerWide(window.title);
+            if (windowTitle.empty()) windowTitle = title;
+            const HWND handle = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window.handle));
+            add(std::move(windowTitle), Command::ActivateWindow, Icon::None, false,
+                window.handle, handle && handle == foreground);
+        }
+        if (!windows.empty()) separator();
+
+        if (running && !windows.empty()) {
+            add(dock_ui::Text(L"新窗口", L"新視窗", L"New window"), Command::NewWindow, Icon::NewWindow);
+        } else {
+            add(dock_ui::Text(L"打开", L"開啟", L"Open"), Command::Open, Icon::Open);
+        }
+        if (pinned)
+            add(dock_ui::Text(L"从 Dock 移除", L"從 Dock 移除", L"Remove from Dock"), Command::Unpin, Icon::Unpin);
+        else
+            add(dock_ui::Text(L"固定到 Dock", L"固定到 Dock", L"Pin to Dock"), Command::Pin, Icon::Pin);
+
+        const auto contextPath = ContextPath(item);
+        const bool localFile = LocalExistingPath(contextPath);
+        if (localFile)
+            add(dock_ui::Text(L"打开文件所在位置", L"開啟檔案所在位置", L"Show in folder"),
+                Command::Reveal, Icon::Reveal);
+
+        std::vector<Menu::Item> more;
+        const std::wstring copyPath = contextPath.empty() ? OrganizerWide(item.path) : contextPath;
+        if (!copyPath.empty()) {
+            Menu::Item entry;
+            entry.label = dock_ui::Text(L"复制路径", L"複製路徑", L"Copy path");
+            entry.command = static_cast<int>(Command::CopyPath);
+            entry.icon = Icon::Copy;
+            more.push_back(std::move(entry));
+        }
+        if (localFile) {
+            Menu::Item runAs;
+            runAs.label = dock_ui::Text(L"以管理员身份运行", L"以管理員身分執行", L"Run as administrator");
+            runAs.command = static_cast<int>(Command::RunAsAdmin);
+            runAs.icon = Icon::Shield;
+            more.push_back(std::move(runAs));
+            Menu::Item properties;
+            properties.label = dock_ui::Text(L"属性", L"屬性", L"Properties");
+            properties.command = static_cast<int>(Command::Properties);
+            properties.icon = Icon::Properties;
+            more.push_back(std::move(properties));
+        }
+        if (!more.empty()) {
+            Menu::Item entry;
+            entry.label = dock_ui::Text(L"更多操作", L"更多操作", L"More actions");
+            entry.icon = Icon::More;
+            entry.children = std::move(more);
+            entries.push_back(std::move(entry));
+        }
+
+        if (running && !windows.empty()) {
+            separator();
+            add(dock_ui::Text(L"最小化所有窗口", L"最小化所有視窗", L"Minimize all windows"),
+                Command::MinimizeAll, Icon::Minimize);
+            add(dock_ui::Text(L"关闭所有窗口", L"關閉所有視窗", L"Close all windows"),
+                Command::CloseAll, Icon::Close);
+        }
+        if (running && CanEndTask(item)) {
+            separator();
+            add(dock_ui::Text(L"结束任务…", L"結束工作…", L"End task…"),
+                Command::EndTask, Icon::EndTask, true);
+        }
+
+        const auto result = LumeGlassMenu::Show(owner, point, appearance, std::move(entries));
+        ApplyDockAppMenuResult(item, result);
+    }
+
     void SubmitIconMenu(HWND owner, POINT point, const std::wstring& path, const dock::Item& item,
                         DockShellMenuOptions commands, const std::string& collection = {}) {
         if (++nextMenuToken == 0) ++nextMenuToken;
@@ -1990,6 +2309,13 @@ struct DockSession::Impl {
                                                 prefs.showStartMenu, true, prefs.acrylic);
             });
             ApplyDockMenuCommand(command, std::nullopt, point);
+            return;
+        }
+        const bool dockAppItem = item &&
+            (item->kind == dock::Kind::Pinned || item->kind == dock::Kind::Running) &&
+            !item->path.empty() && !IsLumePath(item->path);
+        if (dockAppItem) {
+            DockAppMenu(*item, ActiveDock().Handle(), point);
             return;
         }
         if (!options.verification || options.shellContextMenu) {

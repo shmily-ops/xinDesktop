@@ -8,21 +8,14 @@ namespace lume::remake {
 class MaterialPage final : public SettingsPage {
 public:
     explicit MaterialPage(MaterialSettings& settings,
-                          lume::platform::windows::MenuStyleSettings& menuStyle)
-        : settings_(settings), menuStyle_(menuStyle) {}
-
-    D2D1_RECT_F GuideTarget(PageBounds bounds, GuideAnchor a) const override {
-        if (kind_ == MaterialKind::Frosted && a.group == 1 && a.row == 4) a.row = 1;
-        return rows_.GuideTarget(bounds, a);
-    }
+                          lume::platform::windows::MenuStyleSettings&)
+        : settings_(settings) {}
 
 private:
     void Build() override;
-    void MenuStyleRows();
     void CancelPreview() override { settings_.CancelPreview(); }
 
     MaterialSettings& settings_;
-    lume::platform::windows::MenuStyleSettings& menuStyle_;
     MaterialKind kind_ = MaterialKind::Liquid;
 };
 

@@ -33,12 +33,13 @@ add_library(lume-widget-ui STATIC
   platform/windows/widget_ui/vinyl_record.cpp
   platform/windows/widget_ui/icon_art.cpp
   platform/windows/widget_ui/direct_write_text.cpp
+  platform/windows/widget_ui/LumeGlassMenu.cpp
   platform/windows/widget_ui/LumeWidgetMenu.cpp
   platform/windows/organizer/shell_menu_appearance.cpp
 )
 target_include_directories(lume-widget-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-widget-ui PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-widget-ui PRIVATE lume-wallpaper-static-image gdiplus dwmapi user32 gdi32 comctl32 uxtheme d2d1 dwrite windowscodecs ole32 uuid imm32 msimg32 shell32)
+target_link_libraries(lume-widget-ui PRIVATE lume-wallpaper-static-image lume-widget-material gdiplus dwmapi user32 gdi32 comctl32 uxtheme d2d1 dwrite windowscodecs ole32 uuid imm32 msimg32 shell32)
 lume_enable_native_warnings(lume-widget-ui)
 
 find_program(LUME_POWERSHELL NAMES pwsh powershell REQUIRED)

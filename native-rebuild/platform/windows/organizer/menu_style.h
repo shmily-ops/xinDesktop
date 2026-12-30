@@ -22,7 +22,7 @@ struct MenuStyleOptions {
     std::uint32_t blur = 28;          // Backdrop blur, 0..60.
     std::uint32_t opacity = 72;       // Glass tint strength, 30..100.
     std::uint32_t endTaskAccent = 0;  // Draw "End task" in warning red.
-    std::uint32_t streamline = 1;     // Running apps get the flat 4-item menu.
+    std::uint32_t streamline = 1;     // Legacy Shell-menu app mode; Dock app icons now use LumeGlassMenu.
 };
 
 inline constexpr MenuStyleOptions DefaultMenuStyle{0, 14, 28, 72, 0, 1};
