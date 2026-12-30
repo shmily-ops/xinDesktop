@@ -164,6 +164,7 @@ struct DynamicIslandSession::Impl {
     bool weatherRequested = false, previewActive = false;
     // True while the island shows another player's Windows media session.
     bool external = false, refreshingMedia = false;
+    ULONGLONG externalMissingAt = 0;
     std::atomic<bool> analysisVisible{false};
     void RefreshAnalysisVisibility(){
         bool visible=false;
@@ -1170,8 +1171,16 @@ struct DynamicIslandSession::Impl {
            (model.Playback().available&&!external)||!options.externalMedia)return;
         refreshingMedia=true;
         struct Reset { bool& flag; ~Reset() { flag=false; } } reset{refreshingMedia};
-        if(auto media=options.externalMedia())UpdateExternalMedia(std::move(*media));
-        else if(external)UpdateExternalMedia({});
+        if(auto media=options.externalMedia()) {
+            externalMissingAt=0;
+            UpdateExternalMedia(std::move(*media));
+        } else if(external) {
+            // A paused player may briefly drop its SMTC session. Hold the last
+            // track/artwork for a beat instead of flashing "nothing playing".
+            const auto now=GetTickCount64();
+            if(!externalMissingAt) externalMissingAt=now;
+            if(now-externalMissingAt>=1500) { externalMissingAt=0; UpdateExternalMedia({}); }
+        }
     }
     bool Commit(widget::Preferences next) {
         if(stopped)return false;

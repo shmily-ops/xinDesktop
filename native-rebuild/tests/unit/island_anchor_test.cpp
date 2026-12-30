@@ -111,9 +111,14 @@ void CheckCompactPlayback() {
         Check(!window.Expanded() && !window.Frame().pixels.empty(),"player stays collapsed");
         return window.Frame().pixels;
     };
+    display.compactPlayback=false;
     const auto date=render(false);
+    display.compactPlayback=true;
+    Check(window.SetDisplay(display),"enable compact playback");
     Check(render(true)!=date,"playing replaces the compact date without adding an expanded widget");
-    Check(render(false)==date,"pausing restores the selected readout");
+    const auto paused=render(false);
+    Check(paused!=date,"pausing keeps the compact music capsule");
+    Check(render(false)==paused,"paused compact capsule stays stable");
     display.compactPlayback=false;
     Check(window.SetDisplay(display) && render(true)==date,"compact playback opt-out keeps the readout");
     // Recreating a window while reading history can leave the last selected

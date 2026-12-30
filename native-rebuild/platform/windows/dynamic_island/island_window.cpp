@@ -489,11 +489,14 @@ struct IslandWindow::Impl {
         return floating+(static_cast<float>(info.rcMonitor.top)-floating)*mix+static_cast<float>(offset);
     }
     bool HasMedia() const { return view.media.available; }
-    bool PlayingCompact() const {
-        return display.compactPlayback && !sampleRendering && HasMedia() && view.media.playing;
+    // A paused track keeps its compact music capsule (cover, title, resting
+    // bars). Hiding it on pause made the capsule flash back to the selected
+    // readout and look like the artwork had been lost.
+    bool CompactPlaybackShown() const {
+        return display.compactPlayback && !sampleRendering && HasMedia();
     }
     bool CompactMedia() const {
-        return PlayingCompact() || (HasMedia() && !display.compactWidgetsOnly && !HasCompactWidgets());
+        return CompactPlaybackShown() || (HasMedia() && !display.compactWidgetsOnly && !HasCompactWidgets());
     }
     bool HasCompactWidgets() const {
         return display.leftWidget!=dynamic_island::CompactWidget::None||display.rightWidget!=dynamic_island::CompactWidget::None;
@@ -594,7 +597,7 @@ struct IslandWindow::Impl {
             width.target = IdleWidth + (hovered ? HoverGrowWidth * .5f : 0);
             height.target = IdleHeight + (hovered ? HoverGrowHeight * .5f : 0);
         }
-        if(!expanded&&!notice&&!PlayingCompact()&&HasCompactWidgets()){
+        if(!expanded&&!notice&&!CompactPlaybackShown()&&HasCompactWidgets()){
             width.target=260.f;height.target=36.f;
         }
         presence.target = Wanted() ? 1.f : 0.f;
@@ -1106,7 +1109,7 @@ struct IslandWindow::Impl {
     }
     void Compact(float w, float h, float alpha) {
         if(alpha<=.01f)return;
-        if(!PlayingCompact()&&HasCompactWidgets()){
+        if(!CompactPlaybackShown()&&HasCompactWidgets()){
             const float inset=12+dynamic_island::IslandShoulder(h)*std::clamp(shape.x,0.f,1.f);
             const bool single=display.compactWidgetsOnly&&
                 (display.leftWidget==dynamic_island::CompactWidget::None||
@@ -3085,7 +3088,7 @@ struct IslandWindow::Impl {
             performanceSample.reset();sampleFresh=false;
             return;
         }
-        if (!preview && (!WidgetsShown() || (!expanded && PlayingCompact()))) demand={};
+        if (!preview && (!WidgetsShown() || (!expanded && CompactPlaybackShown()))) demand={};
         performanceTarget=demand.Any() ? hwnd : nullptr;
         performance.SetDemand(demand);
         if (demand.Any() && !performance.Running()) performance.Start();
@@ -3103,7 +3106,7 @@ struct IslandWindow::Impl {
     // The visible sampler supplies the one-second beat when present. Keep the
     // timer as a fallback if a provider stalls, including the stale -> N/A edge.
     bool RefreshReadouts(bool timer=false) {
-        if (!WidgetsShown() || (!expanded && PlayingCompact())) return false;
+        if (!WidgetsShown() || (!expanded && CompactPlaybackShown())) return false;
         const auto use=ReadoutsFor(display,expanded);
         if (timer && use.performance.Any() && performanceSample &&
             GetTickCount64()-performanceSample->monotonicMillis<1200) return false;
@@ -3284,7 +3287,7 @@ struct IslandWindow::Impl {
         if(dynamic_island::MorphShapeDistance(x,y,drawnWidth,drawnHeight,Radius(),shape.x,ShapeScale(drawnHeight))>0)return -1;
         if(copyFeedback)return 299;
         if (notice && !expanded) return 400;
-        if(!expanded && !PlayingCompact()){
+        if(!expanded && !CompactPlaybackShown()){
             if(display.compactWidgetsOnly&&HasCompactWidgets()&&
                (display.leftWidget==dynamic_island::CompactWidget::None||
                 display.rightWidget==dynamic_island::CompactWidget::None))
@@ -4087,7 +4090,7 @@ void IslandWindow::SetAutoPopupEnabled(bool enabled) {
 }
 void IslandWindow::Update(IslandPresentation view) {
     const bool had = impl_->HasMedia();
-    const bool compact = impl_->PlayingCompact();
+    const bool compact = impl_->CompactPlaybackShown();
     const bool languageChanged=impl_->view.english!=view.english;
     const bool focusChanged=impl_->view.focusing!=view.focusing || impl_->view.finished!=view.finished ||
         impl_->view.remaining!=view.remaining;
@@ -4105,7 +4108,7 @@ void IslandWindow::Update(IslandPresentation view) {
     impl_->Pulse();
     // A new track or a play/pause change briefly brings a tucked island out.
     if (oldId != impl_->view.media.id || oldPlaying != impl_->view.media.playing) impl_->AutomaticActivity();
-    if (had != impl_->HasMedia() || (!impl_->expanded && compact != impl_->PlayingCompact())) { impl_->Animate(); return; }
+    if (had != impl_->HasMedia() || (!impl_->expanded && compact != impl_->CompactPlaybackShown())) { impl_->Animate(); return; }
     if (impl_->animating || !impl_->ContentShown()) return;
     using W=dynamic_island::ExpandedWidget;
     const auto& widgets=impl_->display.expandedWidgets;

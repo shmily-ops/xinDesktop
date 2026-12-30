@@ -84,6 +84,11 @@ struct DesktopWidgetController::Impl {
     win::TodoSheetWindow editor;
     bool weatherRequested = false, islandWeather = false, clockWeather = false, closing = false;
     bool updatingMusic = false;
+    bool haveLastMusic = false;
+    music::MusicSnapshot lastMusic;
+    win::MusicDesktopCapabilities lastMusicCapabilities;
+    std::wstring lastMusicLyric;
+    ULONGLONG lastMusicAt = 0;
     std::string weatherCity;
 
     ~Impl() {
@@ -379,7 +384,8 @@ struct DesktopWidgetController::Impl {
         }
         music::MusicSnapshot shown;
         win::MusicDesktopCapabilities capabilities;
-        if (current && current->available && !current->id.empty() && current->id.size() <= 128) {
+        const bool valid = current && current->available && !current->id.empty() && current->id.size() <= 128;
+        if (valid) {
             music::Track track;
             track.id = current->id;
             track.title = text::Utf8(current->title);
@@ -397,6 +403,19 @@ struct DesktopWidgetController::Impl {
             capabilities.canToggle = current->canToggle;
             capabilities.canPrevious = current->canPrevious;
             capabilities.canNext = current->canNext;
+            lastMusic = shown;
+            lastMusicCapabilities = capabilities;
+            lastMusicLyric = lyric;
+            lastMusicAt = GetTickCount64();
+            haveLastMusic = true;
+        } else if (haveLastMusic && GetTickCount64() - lastMusicAt <= 1500) {
+            // SMTC can briefly drop a session while a player pauses. Keep the
+            // last frame instead of flashing the widget empty and losing art.
+            shown = lastMusic;
+            capabilities = lastMusicCapabilities;
+            lyric = lastMusicLyric;
+        } else {
+            haveLastMusic = false;
         }
         tracks->ForEach([&](auto& session) {
             if (session.Running()) session.Update(shown, lyric, capabilities);
