@@ -51,6 +51,9 @@ class GlassScene {
       std::shared_ptr<lume_glass::FrameNotifications::Subscription>> feedSubscriptions;
   int left = 0, top = 0, width = 1, height = 1;
   std::vector<Source> previousSources;
+  // Render-thread scratch for the current frame's source list; keeps its
+  // capacity between frames instead of allocating on every render.
+  std::vector<Source> visibleSources;
   RECT previousLens{};
   bool pendingScene = false;
   bool presentable = false;
@@ -84,25 +87,29 @@ class GlassScene {
     return true;
   }
 
-  static std::vector<RECT> Subtract(RECT source, const RECT& cut) {
+  static void Subtract(RECT source, const RECT& cut, std::vector<RECT>& result) {
+    result.clear();
     RECT overlap{};
-    if (!IntersectRect(&overlap, &source, &cut)) return {source};
-    std::vector<RECT> result;
+    if (!IntersectRect(&overlap, &source, &cut)) { result.push_back(source); return; }
     if (source.top < overlap.top) result.push_back({source.left, source.top, source.right, overlap.top});
     if (overlap.bottom < source.bottom) result.push_back({source.left, overlap.bottom, source.right, source.bottom});
     if (source.left < overlap.left) result.push_back({source.left, overlap.top, overlap.left, overlap.bottom});
     if (overlap.right < source.right) result.push_back({overlap.right, overlap.top, source.right, overlap.bottom});
-    return result;
   }
 
-  std::vector<Source> SourcesBelow(HWND owner, HWND surface, const RECT& lens) {
-    std::vector<Source> sources;
+  // Fills `sources` (cleared and reused by the caller) instead of returning a
+  // fresh vector: this walks the Z-order on every rendered frame.
+  void SourcesBelow(HWND owner, HWND surface, const RECT& lens, std::vector<Source>& sources) {
+    sources.clear();
     std::vector<HWND> lowerGlassOwners;
+    lowerGlassOwners.reserve(4);
     const HWND desktopHost = FindDesktopHost();
     const HWND desktopIconView = FindDesktopIconView(desktopHost);
     // Opening a nearby stream allocates full-window WGC buffers, even if none
     // of its pixels are sampled. Only capture the lens and its optical margin.
-    std::vector<RECT> uncovered = {lens};
+    std::vector<RECT> uncovered;
+    uncovered.reserve(8);
+    uncovered.push_back(lens);
     for (HWND hwnd = GetWindow(owner, GW_HWNDNEXT); hwnd; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
       const bool isDesktopHost = hwnd == desktopHost;
       // Add Explorer's desktop layers explicitly below. Their child view is
@@ -156,8 +163,10 @@ class GlassScene {
         InflateRect(&interior, -16, -16);
         if (!IsRectEmpty(&interior)) {
           std::vector<RECT> remaining;
+          remaining.reserve(uncovered.size() + 3);
+          thread_local std::vector<RECT> pieces;
           for (const auto& region : uncovered) {
-            auto pieces = Subtract(region, interior);
+            Subtract(region, interior, pieces);
             remaining.insert(remaining.end(), pieces.begin(), pieces.end());
           }
           uncovered = std::move(remaining);
@@ -188,7 +197,6 @@ class GlassScene {
     // irrelevant. Capturing it anyway keeps a static lens awake when wallpaper
     // animates (and needlessly allocates another full-desktop capture stream).
     if (!uncovered.empty()) appendDesktopLayer(desktopHost, true, desktopIconView != nullptr);
-    return sources;
   }
 
   Layer* OpenLayer(HWND hwnd) {
@@ -321,7 +329,8 @@ public:
   template<class BindPipeline>
   bool Render(HWND owner, HWND surface, const RECT& lens, ID3D11Device* device, ID3D11DeviceContext* context,
       std::unique_lock<lume::material::ContextMutex>& contextLock,BindPipeline&& bindPipeline) {
-    const auto visible = SourcesBelow(owner, surface, lens);
+    SourcesBelow(owner, surface, lens, visibleSources);
+    const auto& visible = visibleSources;
     const unsigned beforeFrames = captureFrames;
     bool changed = pendingScene || !texture || !EqualRect(&lens, &previousLens) || visible.size() != previousSources.size();
     if (!changed) {
