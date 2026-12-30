@@ -90,7 +90,7 @@
 | P2-5 | 局部更新：`LayeredSurface` 脏矩形 / Dock 图标层 | M3 | `platform/windows/widget_ui/layered_surface.h`、`layered_surface_diff.h`、`widget_canvas.cpp`、`tests/unit/layered_surface_dirty_test.cpp` | WIC 帧锁内与 DIB 上一帧逐行比较，记录变化包围盒；`PresentFrame` 同窗口/尺寸/位置/透明度下用 `UpdateLayeredWindowIndirect(prcDirty)` 只提交变化区域，完全相同帧跳过上传；位置/透明度变化或脏区上传失败回退全量 `UpdateLayeredWindow` | 需保证无残影；脏区上传失败自动回退 | 中：需实机验证 `prcDirty` 无残影与部分更新收益 | 1–2 天 | ✅ 已推送 `f749c48`，已安装验证 |
 | P2-2 | 本地视频壁纸 `--d3d11va-zero-copy=yes`  | M3 | `mpv_process_controller.cpp:930, 1018`                                                    | 少一次 GPU 拷贝，同帧率同画质                                                                                         | 正向                 | 无                                                         | —     | ✅ 已是现状：`localVideo` 已覆盖全部非静态图本地视频，无需改动 |
 | P3-1 | 10-bit / HDR 交换链（scRGB）           | M4 | 全仓库 42 处 `DXGI_FORMAT_B8G8R8A8_UNORM` 的呈现路径                                               | HDR 屏色域与渐变明显更好                                                                                            | 增强                 | 高：捕获仍 SDR，需色调映射                                           | 3 天   | ⬜ 待评估                                  |
-| P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | material Shader 源与 `compile-material-shaders.cpp`                                         | 光晕更干净、无色带；GPU 可能持平                                                                                        | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | ⬜ 待评估                                  |
+| P3-2 | 模糊质量升级（金字塔）+ 暗部抖动                 | M4 | `platform/windows/material/materials/frosted-glass.h`（`compile-material-shaders` 自动重编）                     | 宽磨砂（Widget/覆盖面板/Dock）由 81 次单 mip 高斯改为 mip 金字塔两级 4-tap 样条核（8 次采样，按方差匹配原核）；全部磨砂输出加 IGN 有序抖动消 8-bit 暗部色带 | 光晕更干净、无色带；GPU 持平或下降 | 增强                 | 中：需 B5 人工确认                                               | 2–3 天 | 🔄 原型已实现，待安装前后对比确认                                  |
 | P3-3 | 本地视频壁纸改原生 Media Foundation 管线     | M5 | 新增原生渲染器，保留 mpv + `lume-mpv-stream.dll` 处理加密流                                              | 去掉 mpv 子进程                                                                                                | 增强（同画质）            | 很高                                                        | 1–2 周 | ⬜ 仅评估                                  |
 
 ### P1-6 实际落地方式（2026-12-30，`e5da5ca`）
@@ -165,9 +165,9 @@
 
 * 已完成的前置工作：分支裁剪、5 个上游 bug 修复、光标修复、ice 品牌、菜单样式与安装器校验（合计 30 余个提交，见 `git log`）。
 
-* 完成度：已完成 / 确认 12 项（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-1、P2-2、P2-3、P2-4、P2-5），2 项暂缓（P1-2、P1-5）；P2-5 已推送 `f749c48` 并已安装验证；P3-1/P3-2/P3-3 待评估。
+* 完成度：已完成 / 确认 12 项（P1-1、P1-3、P1-4、P1-6、P1-7、P1-8、P1-9、P2-1、P2-2、P2-3、P2-4、P2-5），2 项暂缓（P1-2、P1-5）；P2-5 已推送 `f749c48` 并已安装验证；P3-2 原型已实现待构建/安装后 B5 前后对比确认；P3-1/P3-3 待评估。
 
-* 下一步：进入 P3 观感增强评估，先做 P3-2 模糊质量升级（金字塔）+ 暗部抖动小范围原型与前后对比截图，再评估 P3-1 HDR/10-bit 交换链，P3-3 Media Foundation 仅作专项评估；P1-2、P1-5 维持暂缓。
+* 下一步：P3-2 原型安装后做前后对比截图与 B5 人工确认；通过后按顺序评估 P3-1 HDR/10-bit 交换链，P3-3 Media Foundation 仅作专项评估；P1-2、P1-5 维持暂缓。
 
 * 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
 
@@ -179,6 +179,11 @@
   * 局部更新视觉验证通过：音乐卡片播放键 hover 出现圆形高亮与“播放”提示、移出后无残留；性能卡片数值刷新与桌面时钟分钟变化无残影；Dock 图标 hover 出现窗口预览、移出后无拖影；音乐暂停/恢复时灵动岛紧凑音乐胶囊保持封面/标题，频谱与频谱条绘制完整；关闭设置窗口后桌面正常。
   * idle 120s（音乐暂停、设置窗口关闭、23 样本）：CPU 均值 0.189% / P95 0.31% / P99 0.33% / 最大 0.33%，WS 170.5MB / 私有 129.4MB，线程 65 / 句柄 1174，DWM 0.033%；对比 `6106325` 的 0.18% / 0.28% / 0.29%，CPU 基本持平（差值在采样噪声内），内存差值约 +3.9MB / +2.6MB。
   * 音乐播放 + 频谱动画 120s（设置窗口打开，22 样本）：CPU 均值 0.75% / P95 0.94% / 最大 1.16%，WS 189.2MB / 私有 159.9MB，DWM 0.235%；作为对比，P2-5 前同一播放状态记录为 1.097%。
+
+* 2026-12-30 P3-2 原型（待 Actions 构建 + 安装后做 B5 前后对比）：
+  * `frosted-glass.h` 新增 `sampleMipQuad` / `sampleFrostedPyramid`：`dockPane || tinted` 的宽模糊不再用 9×9=81 次单 mip（`level=log2(spread*scale*1.98)`）高斯采样，改为在硬件 mip 链上取相邻两级（每级 4 个半 texel 偏移采样，合计 8 tap）；按原核方差 `15.6*R²` 在相邻两级间线性混合权重（每级有效方差约 `0.5*T²`，`T=2^level`），保持模糊强度与原 Gaussian 一致，同时用整数 mip 的 4-tap 样条足迹替代粗 mip 格状预滤波；非宽模糊路径（普通 overlay `spread=1`）仍保留原 81 次采样，`launchpadBackdrop` 早退路径不动。
+  * 新增 `FrostNoise`（interleaved gradient noise `frac(52.9829189*frac(dot(pixel,(0.06711056,0.00583715))))`）与 `FrostOutput`：对 premultiplied color（三通道相位偏移 0/0.382/0.618）与 body/shadow alpha 做无偏 1/255 有序抖动，减少 8-bit 暗部渐变色带；`mask<=0` 的纯阴影分支同样抖动，纯透明 `mask<=0`/`sum.a<0.0001` 仍输出 `(0,0,0,0)`，`alpha=0` 时 RGB 仍为 0。
+  * 本地无 MSVC/HLSL 编译器，只做了源码/数学核对；基线截图已存 `%TEMP%\p32-before-desktop.png`（2560×1440）及 `p32-before-widgets.jpg`/`p32-before-dock.jpg`；待安装后同壁纸/同窗口布局截 after，对比 Widget/Dock 毛玻璃光晕、暗部色带、边缘与文字清晰度，并由 B5 人工确认是否保留。
 
 * 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 

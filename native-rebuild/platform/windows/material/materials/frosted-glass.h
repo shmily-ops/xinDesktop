@@ -34,6 +34,54 @@ float2 sampleUv(float2 samplePoint) {
   return clampSampleUv((samplePoint - outputOrigin) / outputSize);
 }
 
+float4 sampleMipQuad(float2 uv, float level, float2 texel) {
+  float2 offset = 0.5 * exp2(level) * texel;
+  float4 sum = desktopTexture.SampleLevel(linearClamp, clampSampleUv(uv + float2(offset.x, offset.y)), level);
+  sum += desktopTexture.SampleLevel(linearClamp, clampSampleUv(uv + float2(-offset.x, offset.y)), level);
+  sum += desktopTexture.SampleLevel(linearClamp, clampSampleUv(uv + float2(offset.x, -offset.y)), level);
+  sum += desktopTexture.SampleLevel(linearClamp, clampSampleUv(uv + float2(-offset.x, -offset.y)), level);
+  return sum * 0.25;
+}
+
+// A Gaussian-like blur built from two octaves of the hardware mip pyramid.
+// Each integer mip level is sampled at four half-texel offsets (a cubic
+// B-spline footprint), and two adjacent octaves are mixed to hit the same
+// variance as the old 9 x 9 Gaussian without its coarse mip grid or trilinear
+// mip cost. radiusPixels is the old spread * scale radius.
+float4 sampleFrostedPyramid(float2 samplePoint, float2 texel, float radiusPixels) {
+  float radius = max(radiusPixels, 1.0);
+  float baseLevel = ceil(log2(radius));
+  float baseSize = exp2(baseLevel);
+  float varianceUnits = 15.6 * radius * radius / max(0.5 * baseSize * baseSize, 0.0001);
+  float fineStep = clamp(floor(log2(max(varianceUnits, 1.0)) * 0.5), 0.0, 2.0);
+  float fineVariance = exp2(2.0 * fineStep);
+  float coarseVariance = fineVariance * 4.0;
+  float fineWeight = saturate((coarseVariance - varianceUnits) / (coarseVariance - fineVariance));
+  float2 uv = sampleUv(samplePoint);
+  float fineLevel = baseLevel + fineStep;
+  float4 fine = sampleMipQuad(uv, fineLevel, texel);
+  float4 coarse = sampleMipQuad(uv, fineLevel + 1.0, texel);
+  return fine * fineWeight + coarse * (1.0 - fineWeight);
+}
+
+float FrostNoise(float2 pixel) {
+  // Interleaved gradient noise: stable, sub-LSB dither for 8-bit gradients.
+  return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+}
+
+float QuantizeDithered(float value, float threshold) {
+  return floor(saturate(value) * 255.0 + threshold) / 255.0;
+}
+
+float4 FrostOutput(float3 color, float bodyAlpha, float shadow, float2 pixel) {
+  float pattern = FrostNoise(pixel);
+  float3 threshold = frac(pattern + float3(0.0, 0.381966, 0.618034));
+  float3 quantized = floor(saturate(color) * 255.0 + threshold) / 255.0;
+  float alpha = QuantizeDithered(bodyAlpha, pattern);
+  float shadowAlpha = QuantizeDithered(shadow, frac(pattern + 0.5));
+  return float4(quantized * alpha, saturate(alpha + shadowAlpha * (1.0 - alpha)));
+}
+
 float3 knownColor(float2 samplePoint, float3 fallback) {
   float4 tap = desktopTexture.SampleLevel(linearClamp, sampleUv(samplePoint), 0);
   return lerp(fallback, tap.rgb / max(tap.a, 0.0001), saturate(tap.a));
@@ -243,12 +291,11 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       * smoothstep(-0.65, 0.8, p.y / radius) * (1.0 - mask);
   if(optical.y<-.5)shadow=0;
   if (optical.x > 0.0) shadow = 0.0;
-  if (mask <= 0.0) return float4(0, 0, 0, shadow);
+  if (mask <= 0.0) return float4(0, 0, 0, QuantizeDithered(shadow, FrostNoise(position.xy)));
   float edge = 1.0 - smoothstep(0.0, 6.5 * scale, inside);
   float2 samplePoint = pane ? screenPoint : screenPoint + direction * edge * 2.8 * scale;
   // Contiguous bilinear Gaussian taps prevent fine desktop detail from
   // aliasing into separate bands while the small lens moves.
-  float4 sum = 0.0;
   // The Dock and launchpad (profile 3) blur much more broadly, like a macOS
   // dock: only soft colour fields of the wallpaper remain.
   bool dockPane = pane && optical.y >= 2.5;
@@ -262,14 +309,19 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       0.1771513, 0.1388139, 0.0894924, 0.0474670};
   static const float offsets[9] = {-7.408452, -5.432513, -3.456897, -1.481490, 0.0,
       1.481490, 3.456897, 5.432513, 7.408452};
-  // At spread 1 the taps lie about 2 px apart. Spread wider, read a mip level
-  // that far down, so each tap already averages its gap instead of picking
-  // single pixels of fine detail (which showed as grain).
-  float level = dockPane || tinted ? log2(max(spread * scale * 1.98, 1.0)) : 0.0;
-  [unroll] for (int y = 0; y < 9; ++y) {
-    [unroll] for (int x = 0; x < 9; ++x) {
-      float2 tap = samplePoint + float2(offsets[x], offsets[y]) * scale * spread;
-      sum += desktopTexture.SampleLevel(linearClamp, sampleUv(tap), level) * weights[x] * weights[y];
+  float4 sum = 0.0;
+  bool wideFrost = dockPane || tinted;
+  if (wideFrost) {
+    // Wide frosts use two octaves of the mip pyramid instead of sampling one
+    // fractional mip with an 81-tap Gaussian; smooth spline footprints avoid
+    // the coarse mip lattice and keep the same blur variance.
+    sum = sampleFrostedPyramid(samplePoint, 1.0 / outputSize, scale * spread);
+  } else {
+    [unroll] for (int y = 0; y < 9; ++y) {
+      [unroll] for (int x = 0; x < 9; ++x) {
+        float2 tap = samplePoint + float2(offsets[x], offsets[y]) * scale * spread;
+        sum += desktopTexture.SampleLevel(linearClamp, sampleUv(tap), 0.0) * weights[x] * weights[y];
+      }
     }
   }
   if (sum.a < 0.0001) return float4(0, 0, 0, 0);
@@ -290,7 +342,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       color += sheen;
       color = lerp(color, float3(1.0, 1.0, 1.0), paneBorder * 0.28);
       float dockAlpha = mask * saturate(sum.a);
-      return float4(saturate(color) * dockAlpha, dockAlpha + shadow * (1.0 - dockAlpha));
+      return FrostOutput(color, dockAlpha, shadow, position.xy);
     } else {
       // Scale the backdrop, never add to it: an additive lift compresses the
       // channel differences and turns a blue wallpaper into neutral grey.
@@ -302,7 +354,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     if (tinted) color *= 0.97 + 0.06 * topness;
     color = lerp(color, float3(1.0, 1.0, 1.0), paneBorder * (tinted ? 0.20 + 0.16 * topness : 0.10));
     float alpha = mask * saturate(sum.a);
-    return float4(saturate(color) * alpha, alpha + shadow * (1.0 - alpha));
+    return FrostOutput(color, alpha, shadow, position.xy);
   }
   // Profile 3 (Dock, launchpad): no colour fringe or lower shade band at the rim.
   float softEdge = step(2.5, optical.y);
@@ -325,7 +377,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   color += (rim * (0.025 + key * 0.52 + fill * 0.25) + halo * key * 0.08)
       * (0.75 + environmentLight * 0.5);
   float alpha = mask * saturate(sum.a);
-  return float4(saturate(color) * alpha, alpha + shadow * (1.0 - alpha));
+  return FrostOutput(color, alpha, shadow, position.xy);
 }
 )";
 
