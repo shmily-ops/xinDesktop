@@ -110,6 +110,7 @@ float3 ambientColor(float2 samplePoint, float3 fallback) {
   if (sum.a < 0.0001) return fallback;
   return sum.rgb / sum.a;
 }
+)" R"(
 
 // The colour of 磨砂玻璃: the blurred backdrop pulled towards the wallpaper's
 // own colour, a little richer and lighter, never so light that white text is
@@ -238,6 +239,7 @@ float4 launchpadBackdrop(float2 screenPoint, float dpi) {
   color *= 0.82 / (1.0 + 0.78 * luma * luma);
   return float4(color, 1);
 }
+)" R"(
 float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   float2 screenPoint = surfaceOrigin + uv * surfaceSize;
   float2 p = screenPoint - lensOrigin - lensSize * 0.5;

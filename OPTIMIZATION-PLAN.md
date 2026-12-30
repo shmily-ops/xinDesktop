@@ -184,6 +184,7 @@
   * `frosted-glass.h` 新增 `sampleMipQuad` / `sampleFrostedPyramid`：`dockPane || tinted` 的宽模糊不再用 9×9=81 次单 mip（`level=log2(spread*scale*1.98)`）高斯采样，改为在硬件 mip 链上取相邻两级（每级 4 个半 texel 偏移采样，合计 8 tap）；按原核方差 `15.6*R²` 在相邻两级间线性混合权重（每级有效方差约 `0.5*T²`，`T=2^level`），保持模糊强度与原 Gaussian 一致，同时用整数 mip 的 4-tap 样条足迹替代粗 mip 格状预滤波；非宽模糊路径（普通 overlay `spread=1`）仍保留原 81 次采样，`launchpadBackdrop` 早退路径不动。
   * 新增 `FrostNoise`（interleaved gradient noise `frac(52.9829189*frac(dot(pixel,(0.06711056,0.00583715))))`）与 `FrostOutput`：对 premultiplied color（三通道相位偏移 0/0.382/0.618）与 body/shadow alpha 做无偏 1/255 有序抖动，减少 8-bit 暗部渐变色带；`mask<=0` 的纯阴影分支同样抖动，纯透明 `mask<=0`/`sum.a<0.0001` 仍输出 `(0,0,0,0)`，`alpha=0` 时 RGB 仍为 0。
   * 本地无 MSVC/HLSL 编译器，只做了源码/数学核对；基线截图已存 `%TEMP%\p32-before-desktop.png`（2560×1440）及 `p32-before-widgets.jpg`/`p32-before-dock.jpg`；待安装后同壁纸/同窗口布局截 after，对比 Widget/Dock 毛玻璃光晕、暗部色带、边缘与文字清晰度，并由 B5 人工确认是否保留。
+  * 首次 Actions（run 52729842442）在构建 `compile-material-shaders.cpp` 时失败（MSVC `cl` 退出码 2）：改动新增约 2.6KB 后单个 raw string 达 18,526 字符，超过 MSVC 单字符串字面量 16,380 字符上限（旧版 16,262 刚好未超）。已把 `kFrostedGlassPixelShader` 拆成 3 段相邻 raw string 拼接（4,584 / 6,052 / 7,890 字符），总长不变；重新推送后需确认 Actions 通过 C++ 编译并继续到 HLSL `D3DCompile`。
 
 * 待用户配合：① 提供最新一次 Actions（含 `ac339a8`、`1164158`）的运行结果截图或失败日志；② 安装原版 1.2.0 并运行 P0-1 基线脚本，提供 `*-summary-*.csv`。
 
