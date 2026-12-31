@@ -307,7 +307,7 @@ LegacyProfileRoots GetLegacyProfileRoots(const std::wstring& programFolder) noex
                     const auto folder = fs::u8path(roots.customData);
                     const auto previous = folder.parent_path();
                     if (_wcsicmp(folder.filename().c_str(), L"Data") == 0 &&
-                        fs::is_regular_file(previous / L"LumeShell.exe", ec) &&
+                        fs::is_regular_file(previous / L"IceShell.exe", ec) &&
                         fs::is_regular_file(previous / L"LumeLauncher.exe", ec)) {
                         roots.previousProgram = previous.u8string();
                         roots.customData.clear();

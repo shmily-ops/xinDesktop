@@ -2,8 +2,8 @@
 #include "apps/shell/picker_graphics.h"
 #include "apps/shell/widget_shell.h"
 #include "platform/windows/countdown/countdown_view.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "platform/windows/widget_ui/resource.h"
 #include "vendor/nlohmann/json.hpp"
 #include <utility>
@@ -84,22 +84,22 @@ struct CountdownSession::Impl{
             shownDay=today();DrawCountdown(canvas,w,h,countdown::Read(stored.event,shownDay),stored.look);
         };
         ports.menu=[this](HWND owner,POINT point,const widget::Preferences& prefs,bool canCreate){
-            std::vector<LumeWidgetMenu::PanelEntry> actions{
-                {L"编辑倒数日",LumeWidgetMenu::PanelIcon::None,LumeWidgetMenu::CountdownEditCommand},
-                {L"基础色",LumeWidgetMenu::PanelIcon::Color,IDM_LUME_WIDGET_COLOR,
+            std::vector<IceWidgetMenu::PanelEntry> actions{
+                {L"编辑倒数日",IceWidgetMenu::PanelIcon::None,IceWidgetMenu::CountdownEditCommand},
+                {L"基础色",IceWidgetMenu::PanelIcon::Color,IDM_LUME_WIDGET_COLOR,
                     static_cast<unsigned>(stored.look.BaseColor())},
-                {L"强调色",LumeWidgetMenu::PanelIcon::Color,LumeWidgetMenu::PanelAccentColorCommand,
+                {L"强调色",IceWidgetMenu::PanelIcon::Color,IceWidgetMenu::PanelAccentColorCommand,
                     static_cast<unsigned>(stored.look.AccentColor())}
             };
             if(stored.look.style==4)actions.push_back(
-                {L"显示网格线",LumeWidgetMenu::PanelIcon::None,LumeWidgetMenu::CountdownGridCommand,{},stored.look.grid});
-            return LumeWidgetMenu::ShowPanel(owner,point,actions,L"倒数日样式",kStyleNames,
+                {L"显示网格线",IceWidgetMenu::PanelIcon::None,IceWidgetMenu::CountdownGridCommand,{},stored.look.grid});
+            return IceWidgetMenu::ShowPanel(owner,point,actions,L"倒数日样式",kStyleNames,
                 stored.look.style,prefs.frosted,prefs.locked,canCreate?L"新建倒数日":nullptr,prefs.transparent,true,prefs.acrylic,
                 widget::ScalePercent(prefs,CountdownIsSquare(stored.look.style)?190:400));
         };
         ports.command=[this](UINT command){
-            if(command==LumeWidgetMenu::CountdownEditCommand){Edit(shell.Handle());return;}
-            if(command==LumeWidgetMenu::CountdownGridCommand){
+            if(command==IceWidgetMenu::CountdownEditCommand){Edit(shell.Handle());return;}
+            if(command==IceWidgetMenu::CountdownGridCommand){
                 auto next=stored;next.look.grid=!next.look.grid;
                 const bool ok=Store(next);shell.Paint();shell.Notify_(!ok);return;
             }
@@ -109,12 +109,12 @@ struct CountdownSession::Impl{
                     static_cast<int>(ui::PageCommand::CountdownScaleFirst)+percent-widget::MinScalePercent));
                 shell.Notify_(!reply.has_value());return;
             }
-            if(command==IDM_LUME_WIDGET_COLOR||command==LumeWidgetMenu::PanelAccentColorCommand){
-                Pick(shell.Handle(),command==LumeWidgetMenu::PanelAccentColorCommand,true);
+            if(command==IDM_LUME_WIDGET_COLOR||command==IceWidgetMenu::PanelAccentColorCommand){
+                Pick(shell.Handle(),command==IceWidgetMenu::PanelAccentColorCommand,true);
                 return;
             }
-            if(command>=LumeWidgetMenu::PanelStyleCommand&&command<LumeWidgetMenu::PanelStyleCommand+kCountdownStyles){
-                const bool ok=ApplyStyle(static_cast<int>(command-LumeWidgetMenu::PanelStyleCommand)+1);shell.Notify_(!ok);
+            if(command>=IceWidgetMenu::PanelStyleCommand&&command<IceWidgetMenu::PanelStyleCommand+kCountdownStyles){
+                const bool ok=ApplyStyle(static_cast<int>(command-IceWidgetMenu::PanelStyleCommand)+1);shell.Notify_(!ok);
             }
         };
         ports.square=[this]{return CountdownIsSquare(stored.look.style);};
@@ -182,8 +182,8 @@ struct CountdownSession::Impl{
         PickerGraphics graphics;
         const int rgb=accent?stored.look.AccentColor():stored.look.BaseColor();
         const int alpha=accent?stored.look.accentAlpha:stored.look.alpha;
-        LumeWidgetColor color{static_cast<BYTE>((rgb>>16)&255),static_cast<BYTE>((rgb>>8)&255),static_cast<BYTE>(rgb&255),static_cast<BYTE>(alpha)};
-        if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,RGB(255,255,255))||shell.Busy())return shell.State();
+        IceWidgetColor color{static_cast<BYTE>((rgb>>16)&255),static_cast<BYTE>((rgb>>8)&255),static_cast<BYTE>(rgb&255),static_cast<BYTE>(alpha)};
+        if(!graphics.Ready()||!IceWidgetColorPicker::Show(owner,color,RGB(255,255,255))||shell.Busy())return shell.State();
         auto next=stored;
         (accent?next.look.customAccent:next.look.customColor)=true;
         (accent?next.look.accent:next.look.color)=(color.red<<16)|(color.green<<8)|color.blue;

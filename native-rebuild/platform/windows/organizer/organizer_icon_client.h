@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace lume::platform::windows {
-// Opens Shell targets outside LumeShell so broken third-party shell
+// Opens Shell targets outside IceShell so broken third-party shell
 // extensions cannot be loaded into the main process.
 bool OpenOrganizerTarget(const std::wstring&);
 // Starts applications through the isolated Shell host, including shortcuts
@@ -18,7 +18,7 @@ bool OpenDesktopApplication(const std::wstring&);
 // Prestarts the isolated STA used by organizer context menus.
 void WarmOrganizerShellContextMenuHost();
 void StopOrganizerShellContextMenuHost();
-// Runs the Windows Shell context menu outside LumeShell so third-party
+// Runs the Windows Shell context menu outside IceShell so third-party
 // context-menu extensions cannot block or crash the application.
 bool ShowOrganizerShellContextMenu(HWND owner,POINT screenPoint,const std::vector<std::wstring>& paths);
 // Posts DockShellMenuResultMessage to reply with the request token and selected action.

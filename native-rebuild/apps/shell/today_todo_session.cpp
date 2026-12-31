@@ -12,8 +12,8 @@
 #include <array>
 #include <sstream>
 #include "core/todo/todo_time.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include <utility>
 namespace lume::shell {
 using namespace platform::windows;
@@ -79,8 +79,8 @@ struct TodayTodoSession::Impl {
         if(!current())return {};
         PickerGraphics graphics;
         const int initial=text?prefs.textColor:prefs.panelColor;
-        LumeWidgetColor color{static_cast<BYTE>((initial>>16)&255),static_cast<BYTE>((initial>>8)&255),static_cast<BYTE>(initial&255),255};
-        if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,text?RGB(255,255,255):RGB(44,44,46))||
+        IceWidgetColor color{static_cast<BYTE>((initial>>16)&255),static_cast<BYTE>((initial>>8)&255),static_cast<BYTE>(initial&255),255};
+        if(!graphics.Ready()||!IceWidgetColorPicker::Show(owner,color,text?RGB(255,255,255):RGB(44,44,46))||
             !*guard||!IsWindow(owner)||!current())return {};
         auto next=prefs;
         if(text)next.textColor=(color.red<<16)|(color.green<<8)|color.blue;
@@ -442,12 +442,12 @@ struct TodayTodoSession::Impl {
         const auto row=RowTrigger(hit);
         const RECT trigger{point.x,point.y,point.x+1,point.y+1};
         const auto scope=view.Scope();const auto day=view.Date();
-        menuOpen=true;const auto command=LumeWidgetMenu::ShowTodayTodo(hwnd,point,selected.has_value(),
+        menuOpen=true;const auto command=IceWidgetMenu::ShowTodayTodo(hwnd,point,selected.has_value(),
             view.Writable(),CanCreate(),prefs.frosted,prefs.locked,prefs.solid,prefs.transparent,true,prefs.acrylic,
             static_cast<unsigned>(prefs.panelColor),static_cast<unsigned>(prefs.textColor));menuOpen=false;
         if(stopped||!window.Handle()||!prefs.enabled)return;
-        if(command==LumeWidgetMenu::PanelColorCommand||command==LumeWidgetMenu::TextColorCommand){
-            const auto saved=PickColor(hwnd,true,command==LumeWidgetMenu::TextColorCommand);
+        if(command==IceWidgetMenu::PanelColorCommand||command==IceWidgetMenu::TextColorCommand){
+            const auto saved=PickColor(hwnd,true,command==IceWidgetMenu::TextColorCommand);
             if(saved&&notify)notify(State(true,*saved),!*saved);
             return;
         }
@@ -465,7 +465,7 @@ struct TodayTodoSession::Impl {
             case 1:Native(WidgetAction::Close,window.Bounds());break;
             case 8:Native(WidgetAction::Liquid,window.Bounds());break;
             case 9:Native(WidgetAction::Frosted,window.Bounds());break;
-            case LumeWidgetMenu::AcrylicCommand:Native(WidgetAction::Acrylic,window.Bounds());break;
+            case IceWidgetMenu::AcrylicCommand:Native(WidgetAction::Acrylic,window.Bounds());break;
             case 20:Native(WidgetAction::Solid,window.Bounds());break;
             case 7:Native(WidgetAction::Transparent,window.Bounds());break;
             case 10:Native(WidgetAction::Reset,window.Bounds());break;

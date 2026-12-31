@@ -212,7 +212,7 @@ struct Surface::MaterialLayer {
             }
             return;
         }
-        LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;
+        IceMaterialParameters p{};p.size=sizeof(p);p.owner=window;
         for(HWND ancestor=GetWindow(window,GW_OWNER);ancestor;ancestor=GetWindow(ancestor,GW_OWNER))
             if(GetPropW(ancestor,lume::window_ids::GlassOwnerProp))p.sceneAnchor=ancestor;
         // Popups use the calendar's own material, liquid or frosted.
@@ -552,7 +552,7 @@ struct Surface::MaterialLayer {
                 self.FinishEntry();
             self.Request(wp!=WM_PAINT);return 0;
         }
-        if(m==LumeMaterialStatusChangedMessage){self.Request();return 0;}
+        if(m==IceMaterialStatusChangedMessage){self.Request();return 0;}
         if(m==WM_TIMER&&wp==kCaretTimer){self.caretVisible=!self.caretVisible;self.Request();return 0;}
         if(m==WM_TIMER&&wp==kFirstFrameTimer){
             KillTimer(w,kFirstFrameTimer);

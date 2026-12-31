@@ -192,7 +192,7 @@ bool Extract(Message& message) {
 }
 constexpr UINT ShellCommandFirst=1,ShellCommandLast=0x7fff;
 constexpr UINT DockCommandBase=0x8000;
-constexpr wchar_t ShellMenuOwnerClass[]=L"LumeShellContextMenuOwner";
+constexpr wchar_t ShellMenuOwnerClass[]=L"IceShellContextMenuOwner";
 struct PidlList {
     std::vector<PIDLIST_ABSOLUTE> values;
     ~PidlList(){for(const auto item:values)CoTaskMemFree(item);}

@@ -1,4 +1,4 @@
-#include "platform/windows/widget_ui/LumeGlassMenu.h"
+#include "platform/windows/widget_ui/IceGlassMenu.h"
 #include "platform/windows/material/glass_scope.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/widget_ui/layered_surface.h"
@@ -10,12 +10,12 @@
 
 namespace lume::platform::windows {
 namespace {
-using Icon = LumeGlassMenu::Icon;
-using Item = LumeGlassMenu::Item;
-using Result = LumeGlassMenu::Result;
-using Options = LumeGlassMenu::Options;
+using Icon = IceGlassMenu::Icon;
+using Item = IceGlassMenu::Item;
+using Result = IceGlassMenu::Result;
+using Options = IceGlassMenu::Options;
 
-constexpr wchar_t kMenuClass[] = L"LumeGlassMenuWindow";
+constexpr wchar_t kMenuClass[] = L"IceGlassMenuWindow";
 constexpr int kHoverSubmenuTimer = 1;
 constexpr UINT kSubmenuDelayMs = 180;
 
@@ -172,7 +172,7 @@ void UpdateMaterial(MenuState& state) {
         if (state.material.State() != WidgetMaterialState::Detached) state.material.Detach();
         return;
     }
-    LumeMaterialParameters parameters{};
+    IceMaterialParameters parameters{};
     parameters.size = sizeof(parameters);
     parameters.owner = state.hwnd;
     parameters.frosted = state.options.frosted ? 1U : 0U;
@@ -201,7 +201,7 @@ void Paint(MenuState& state) {
         state.canvas.OutlineRounded({.5f, .5f, w - 1.f, h - 1.f}, 0.f,
                                     SystemRgb(COLOR_WINDOWFRAME), 1.f, 1.f);
     } else if (glassBody) {
-        // The real blur/refraction comes from LumeGlass behind this layered
+        // The real blur/refraction comes from IceGlass behind this layered
         // content. The faint tint keeps the entire rounded body hit-testable
         // and gives text a stable contrast floor over bright wallpapers.
         state.canvas.Rounded({0.f, 0.f, w, h}, radius, 0x181A22, .10f);
@@ -501,7 +501,7 @@ LRESULT CALLBACK MenuWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
         break;
     }
     default:
-        if (message == LumeMaterialStatusChangedMessage) {
+        if (message == IceMaterialStatusChangedMessage) {
             if (state->glass && state->material.State() == WidgetMaterialState::TransparentFallback) {
                 state->glass = false;
                 Paint(*state);
@@ -632,7 +632,7 @@ Result ShowInternal(HWND owner, POINT point, const Options& options, std::vector
 
 }  // namespace
 
-LumeGlassMenu::Result LumeGlassMenu::Show(HWND owner, POINT point, const Options& options,
+IceGlassMenu::Result IceGlassMenu::Show(HWND owner, POINT point, const Options& options,
                                           std::vector<Item> items) {
     return ShowInternal(owner, point, options, std::move(items), false);
 }

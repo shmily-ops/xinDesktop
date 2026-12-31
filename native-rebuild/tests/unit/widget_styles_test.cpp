@@ -250,7 +250,7 @@ void MusicPlayback(){
 }
 int wmain(int argc,wchar_t** argv){
     if(argc==1){
-        const auto name=L"LumeWidgetStyles-"+std::to_wstring(GetCurrentProcessId());
+        const auto name=L"IceWidgetStyles-"+std::to_wstring(GetCurrentProcessId());
         const auto desktop=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);if(!desktop)return 2;
         auto location=L"WinSta0\\"+name;
         STARTUPINFOW startup{sizeof(startup)};startup.lpDesktop=location.data();

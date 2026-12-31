@@ -29,8 +29,8 @@ struct Port final : UpgradeStartupPort {
 };
 StartupEntry Entry(const wchar_t* path) { return EnabledStartupEntry(L"\""+std::wstring(path)+L"\" --tray-only"); }
 StartupEntry Approval(unsigned char first=3) {return {true,3,{first,0,6,9,12,13,0,3,0,0,0,0}};}
-constexpr wchar_t exe[]=L"D:\\Lume\\LumeShell.exe";
-constexpr wchar_t old[]=L"D:\\Lume\\LumeRemake.exe";
+constexpr wchar_t exe[]=L"D:\\Lume\\IceShell.exe";
+constexpr wchar_t old[]=L"D:\\Lume\\IceRemake.exe";
 void Existing() {
     Port p;p.run[L"Lume"]=Entry(exe);p.approved[L"Lume"]=Approval();
     auto result=UpgradeStartup(p,exe,true);
@@ -56,12 +56,12 @@ void Off() {
         "enabled preview never re-enables an original TaskManager-disabled entry");
 }
 void Boundaries() {
-    Port p;p.run[L"Lume"]=Entry(L"E:\\Other\\LumeShell.exe");p.run[L"Lumedesktop"]=Entry(old);
+    Port p;p.run[L"Lume"]=Entry(L"E:\\Other\\IceShell.exe");p.run[L"Lumedesktop"]=Entry(old);
     Check(UpgradeStartup(p,exe,true).ok&&!p.writes&&p.run[L"Lumedesktop"].exists,"other original install is retained");
-    Port q;q.run[L"Lumedesktop"]=Entry(L"E:\\Other\\LumeRemake.exe");
+    Port q;q.run[L"Lumedesktop"]=Entry(L"E:\\Other\\IceRemake.exe");
     Check(UpgradeStartup(q,exe,true).ok&&!q.writes,"other preview install is retained");
-    Port r;r.run[L"Lumedesktop"]=Entry(L"C:\\Programs\\Preview\\LumeRemake.exe");
-    Check(UpgradeStartup(r,exe,true,L"C:\\Programs\\Preview\\LumeRemake.exe").ok&&r.writes,
+    Port r;r.run[L"Lumedesktop"]=Entry(L"C:\\Programs\\Preview\\IceRemake.exe");
+    Check(UpgradeStartup(r,exe,true,L"C:\\Programs\\Preview\\IceRemake.exe").ok&&r.writes,
         "explicit registered previous preview can follow the installer to D");
     Port s;s.run[L"Lumedesktop"]=Entry(old);s.task={true,false,true,true,old,L"--tray-only"};
     Check(UpgradeStartup(s,exe,true).ok&&!s.removals,"another task principal is preserved");
@@ -78,7 +78,7 @@ void Recovery() {
     Port q;q.task={true,true,true,false,old,L"--tray-only"};
     Check(UpgradeStartup(q,exe,true).ok&&!q.task.exists&&q.approved[L"Lume"].bytes[0]==3,
         "disabled orphan task is retired and stays Windows-disabled in the canonical namespace");
-    Port r;r.run[L"Lumedesktop"]=EnabledStartupEntry(L"\"D:\\Lume\\LumeRemake.exe\" --custom");
+    Port r;r.run[L"Lumedesktop"]=EnabledStartupEntry(L"\"D:\\Lume\\IceRemake.exe\" --custom");
     Check(UpgradeStartup(r,exe,true).ok&&!r.writes,"unrecognized Run arguments are retained");
 }
 }

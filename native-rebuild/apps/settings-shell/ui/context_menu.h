@@ -1,7 +1,7 @@
 #pragma once
 
 #include "platform/windows/material/material_api.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include <string_view>
 
 namespace lume::remake {
@@ -13,11 +13,11 @@ enum class ContextMenuAppearance { Settings, DesktopStatus, StartMenu };
 // Screen coordinates use physical pixels. A null result preserves the native
 // fallback, while zero means that the user dismissed the menu.
 std::optional<UINT> TrackContextMenu(HWND owner, POINT position,
-    const std::vector<LumeWidgetMenu::Entry>& entries, std::string_view language,
+    const std::vector<IceWidgetMenu::Entry>& entries, std::string_view language,
     const SettingsCanvas* host = nullptr, bool applicationScope = false,
     bool translateWidgetRoles = true,
     ContextMenuAppearance appearance = ContextMenuAppearance::Settings);
 void CancelContextMenus();
 // Read-only diagnostics on the menu's UI thread. Empty means no active lease.
-std::optional<LumeMaterialStatus> InspectContextMenuMaterial(HWND window);
+std::optional<IceMaterialStatus> InspectContextMenuMaterial(HWND window);
 }

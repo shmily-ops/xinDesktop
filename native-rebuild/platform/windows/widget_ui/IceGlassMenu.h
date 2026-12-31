@@ -9,10 +9,10 @@
 namespace lume::platform::windows {
 
 // Lume's own context-menu surface: Direct2D content over the same shared
-// LumeGlass material as the Dock. It deliberately does not wrap a Win32
+// IceGlass material as the Dock. It deliberately does not wrap a Win32
 // HMENU, so item spacing, icons, hover pills and corners can follow the
 // desktop design instead of the system menu metric.
-class LumeGlassMenu final {
+class IceGlassMenu final {
 public:
     enum class Icon {
         None, Open, NewWindow, Pin, Unpin, Reveal, More, Minimize, Close,

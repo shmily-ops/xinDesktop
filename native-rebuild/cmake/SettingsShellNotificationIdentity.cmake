@@ -15,7 +15,7 @@ if(WIN32 AND MSVC AND LUME_NOTIFICATION_IDENTITY)
   set(LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON "${LUME_NOTIFICATION_IDENTITY_PUBLISHER}")
   string(REPLACE "\\" "\\\\" LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON "${LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON}")
   string(REPLACE "\"" "\\\"" LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON "${LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON}")
-  set(LUME_NOTIFICATION_IDENTITY_APP_ID "LumeShell")
+  set(LUME_NOTIFICATION_IDENTITY_APP_ID "IceShell")
   set(LUME_NOTIFICATION_IDENTITY_VERSION "${PROJECT_VERSION}.0")
   # An unchanged, already signed sparse identity can be reused for an unsigned
   # local installer. This is separate from all product/installer version fields.
@@ -29,9 +29,9 @@ if(WIN32 AND MSVC AND LUME_NOTIFICATION_IDENTITY)
   set(lume_identity_source "${CMAKE_CURRENT_SOURCE_DIR}/packaging/notification-identity")
   set(lume_identity_output "${CMAKE_BINARY_DIR}/notification-identity")
   file(MAKE_DIRECTORY "${lume_identity_output}/Assets" "${CMAKE_BINARY_DIR}/Assets" "${CMAKE_BINARY_DIR}/generated")
-  configure_file("${lume_identity_source}/LumeShell.exe.manifest.in"
-    "${CMAKE_BINARY_DIR}/generated/LumeShell.notification-identity.manifest" @ONLY)
-  target_sources(LumeSettingsShell PRIVATE "${CMAKE_BINARY_DIR}/generated/LumeShell.notification-identity.manifest")
+  configure_file("${lume_identity_source}/IceShell.exe.manifest.in"
+    "${CMAKE_BINARY_DIR}/generated/IceShell.notification-identity.manifest" @ONLY)
+  target_sources(LumeSettingsShell PRIVATE "${CMAKE_BINARY_DIR}/generated/IceShell.notification-identity.manifest")
   configure_file("${lume_identity_source}/AppxManifest.xml.in" "${lume_identity_output}/AppxManifest.xml" @ONLY)
   configure_file("${lume_identity_source}/identity-config.json.in" "${lume_identity_output}/identity-config.json" @ONLY)
   foreach(identity_file IN ITEMS README.md Identity-Common.ps1 Register-NotificationIdentity.ps1 Remove-NotificationIdentity.ps1)

@@ -163,7 +163,7 @@ struct GlassInstance {
   std::vector<uint32_t> contentPixels;
   uint32_t contentPixelWidth = 0, contentPixelHeight = 0, contentGeneration = 0;
   unsigned contentRevision = 0;
-  std::vector<LumeMaterialKeyframe> timeline;
+  std::vector<IceMaterialKeyframe> timeline;
   float timelineStep = 0;
   int64_t timelineStart = 0;
   // Render thread only: the studio outline for the lens it was last built for.
@@ -190,7 +190,7 @@ bool HasWideSurface(const GlassInstance* glass) {
 }
 
 bool IsLaunchpadBackdrop(const GlassInstance* glass) {
-  return glass->frosted && glass->opticalProfile == LumeLaunchpadBackdropProfile;
+  return glass->frosted && glass->opticalProfile == IceLaunchpadBackdropProfile;
 }
 void NotifyStatus(GlassInstance* glass);
 bool DockBehindLaunchpad(const GlassInstance* glass) {
@@ -200,14 +200,14 @@ bool DockBehindLaunchpad(const GlassInstance* glass) {
 // The host may opt into one profile for every surface. Keep the individual
 // settings intact underneath it. Never hold this mutex together with g_mutex.
 std::mutex g_studioMutex;
-std::optional<LumeStudioSettings> g_globalStudioSettings;
-std::unordered_map<uint32_t, LumeStudioSettings> g_studioSettings;
+std::optional<IceStudioSettings> g_globalStudioSettings;
+std::unordered_map<uint32_t, IceStudioSettings> g_studioSettings;
 
-LumeStudioSettings StudioSettings(const GlassInstance* glass) {
+IceStudioSettings StudioSettings(const GlassInstance* glass) {
   std::lock_guard<std::mutex> lock(g_studioMutex);
   if (g_globalStudioSettings) return *g_globalStudioSettings;
   const auto found = g_studioSettings.find(glass->studioScope.load(std::memory_order_relaxed));
-  return found == g_studioSettings.end() ? LumeStudioSettingsDefaults : found->second;
+  return found == g_studioSettings.end() ? IceStudioSettingsDefaults : found->second;
 }
 
 // Physical px drawn around the lens: as far as the shadow of liquid glass
@@ -338,7 +338,7 @@ void NotifyStatus(GlassInstance* glass) {
   // must stay until the worker has also shown the native glass surface.
   if (state == 2 && glass->neutralOuterShadow && IsWindowVisible(glass->surface)) state |= 4;
   if(glass->publishedState.exchange(state)!=state)
-    PostMessageW(glass->owner,LumeMaterialStatusChangedMessage,0,0);
+    PostMessageW(glass->owner,IceMaterialStatusChangedMessage,0,0);
 }
 void SignalInitialization(GlassInstance* glass, bool succeeded) {
   glass->initialized = succeeded;
@@ -563,7 +563,7 @@ bool DrawLens(GlassInstance* glass, ID3D11DeviceContext* context, const OutputCa
   const float lensHeight = disc ? disc->height * dpi : precise ? glass->lensHeightf.load(std::memory_order_relaxed)
       : static_cast<float>((std::max)(1, glass->lensHeight.load(std::memory_order_relaxed)));
   const auto requestedProfile=glass->opticalProfile;
-  const bool backdrop = !disc && glass->frosted && requestedProfile == LumeLaunchpadBackdropProfile;
+  const bool backdrop = !disc && glass->frosted && requestedProfile == IceLaunchpadBackdropProfile;
   const int padding = backdrop ? 0 : (!disc || primary) && HasWideSurface(glass) ? (std::max)(34, SurfaceExtent(glass)) : 34;
   GlassConstants values = {};
   values.surfaceOrigin[0] = static_cast<float>(surfaceLeft);
@@ -614,7 +614,7 @@ bool DrawLens(GlassInstance* glass, ID3D11DeviceContext* context, const OutputCa
   }
   values.optical[0] = disc && !primary ? 0 : glass->innerRadius.load(std::memory_order_relaxed) * dpi;
   const auto profile=requestedProfile==7 || (requestedProfile==6 && ((disc && !primary) || glass->frosted)) ||
-      (requestedProfile==LumeLaunchpadBackdropProfile && !backdrop) ? 1u : requestedProfile;
+      (requestedProfile==IceLaunchpadBackdropProfile && !backdrop) ? 1u : requestedProfile;
   if (requestedProfile == 7 && !disc)
     values.readability[3] = lensWidth * glass->islandShape.load(std::memory_order_relaxed);
   // A negative shader marker keeps island geometry independent of Dock optics.
@@ -1811,7 +1811,7 @@ bool InitializeAndRun(GlassInstance* glass) {
     if ((backdropPresented || IsLaunchpadBackdrop(glass)) && glass->frameReady && IsWindowVisible(glass->surface)) {
       const bool backdrop = IsLaunchpadBackdrop(glass);
       if (backdropPresented && !backdrop)
-        PostMessageW(glass->owner, LumeLaunchpadPanelReadyMessage, 0, 0);
+        PostMessageW(glass->owner, IceLaunchpadPanelReadyMessage, 0, 0);
       backdropPresented = backdrop;
     }
     NotifyStatus(glass);
@@ -1820,8 +1820,8 @@ bool InitializeAndRun(GlassInstance* glass) {
 }
 
 
-bool ValidLenses(const LumeMaterialParameters* p) {
-  if (p->size < LumeMaterialParametersV10Size) return true;
+bool ValidLenses(const IceMaterialParameters* p) {
+  if (p->size < IceMaterialParametersV10Size) return true;
   if (p->lensCount > 16 || (p->lensCount && !p->lenses)) return false;
   for (uint32_t i = 0; i < p->lensCount; ++i) {
     const auto& r = p->lenses[i];
@@ -1832,33 +1832,33 @@ bool ValidLenses(const LumeMaterialParameters* p) {
   }
   return true;
 }
-bool Valid(const LumeMaterialParameters* p) {
-  return p && (p->size==LumeMaterialParametersV1Size || p->size==LumeMaterialParametersV2Size ||
-              p->size==LumeMaterialParametersV3Size || p->size==LumeMaterialParametersV4Size ||
-              p->size==LumeMaterialParametersV5Size || p->size==LumeMaterialParametersV6Size ||
-              p->size==((LumeMaterialParametersV6Size+7)&~7u) || p->size==LumeMaterialParametersV7Size ||
-              p->size==LumeMaterialParametersV8Size || p->size==LumeMaterialParametersV9Size ||
-              p->size==LumeMaterialParametersV10Size || p->size==sizeof(*p))
+bool Valid(const IceMaterialParameters* p) {
+  return p && (p->size==IceMaterialParametersV1Size || p->size==IceMaterialParametersV2Size ||
+              p->size==IceMaterialParametersV3Size || p->size==IceMaterialParametersV4Size ||
+              p->size==IceMaterialParametersV5Size || p->size==IceMaterialParametersV6Size ||
+              p->size==((IceMaterialParametersV6Size+7)&~7u) || p->size==IceMaterialParametersV7Size ||
+              p->size==IceMaterialParametersV8Size || p->size==IceMaterialParametersV9Size ||
+              p->size==IceMaterialParametersV10Size || p->size==sizeof(*p))
       && p->owner && IsWindow(p->owner) && p->panelCount<=8
-      && (p->opticalProfile<=7 || (p->opticalProfile==LumeLaunchpadBackdropProfile && p->frosted==1))
-      && (p->size==LumeMaterialParametersV1Size || (std::isfinite(p->cornerRadius) && p->cornerRadius>=0))
-      && (p->size<LumeMaterialParametersV3Size || !p->sceneAnchor || IsWindow(p->sceneAnchor))
-      && (p->size<LumeMaterialParametersV4Size || p->bottomInset<=4096)
-      && (p->size<LumeMaterialParametersV5Size || (std::isfinite(p->innerRadius) && p->innerRadius>=0 && p->innerRadius<=4096))
-      && (p->size<LumeMaterialParametersV6Size || !p->opacityEnabled || (std::isfinite(p->opacity) && p->opacity>=0 && p->opacity<=1))
-      && (p->size<LumeMaterialParametersV7Size || !p->lensOverride || (std::isfinite(p->lensX) && std::isfinite(p->lensY) &&
+      && (p->opticalProfile<=7 || (p->opticalProfile==IceLaunchpadBackdropProfile && p->frosted==1))
+      && (p->size==IceMaterialParametersV1Size || (std::isfinite(p->cornerRadius) && p->cornerRadius>=0))
+      && (p->size<IceMaterialParametersV3Size || !p->sceneAnchor || IsWindow(p->sceneAnchor))
+      && (p->size<IceMaterialParametersV4Size || p->bottomInset<=4096)
+      && (p->size<IceMaterialParametersV5Size || (std::isfinite(p->innerRadius) && p->innerRadius>=0 && p->innerRadius<=4096))
+      && (p->size<IceMaterialParametersV6Size || !p->opacityEnabled || (std::isfinite(p->opacity) && p->opacity>=0 && p->opacity<=1))
+      && (p->size<IceMaterialParametersV7Size || !p->lensOverride || (std::isfinite(p->lensX) && std::isfinite(p->lensY) &&
           std::isfinite(p->lensWidth) && std::isfinite(p->lensHeight) && p->lensWidth>=1 && p->lensHeight>=1 &&
           p->lensWidth<=32768 && p->lensHeight<=32768))
-      && (p->size<LumeMaterialParametersV7Size || !p->contentEnabled || (p->contentPixels && p->contentPixelWidth>0 && p->contentPixelHeight>0 &&
+      && (p->size<IceMaterialParametersV7Size || !p->contentEnabled || (p->contentPixels && p->contentPixelWidth>0 && p->contentPixelHeight>0 &&
           p->contentPixelWidth<=8192 && p->contentPixelHeight<=8192 && std::isfinite(p->contentX) && std::isfinite(p->contentY) &&
           std::isfinite(p->contentWidth) && std::isfinite(p->contentHeight) && p->contentWidth>=0 && p->contentHeight>=0))
-      && (p->size<LumeMaterialParametersV7Size || !p->timelineCount || (p->timeline && p->timelineCount<=8192 &&
+      && (p->size<IceMaterialParametersV7Size || !p->timelineCount || (p->timeline && p->timelineCount<=8192 &&
           std::isfinite(p->timelineStepMs) && p->timelineStepMs>=.5f && p->timelineStepMs<=100))
        && (p->opticalProfile==7
-           ? p->size>=LumeMaterialParametersV8Size && p->frosted==1 && !p->timelineCount &&
+           ? p->size>=IceMaterialParametersV8Size && p->frosted==1 && !p->timelineCount &&
              p->popoverTip>0 && p->popoverTip<1
-           : p->size<LumeMaterialParametersV8Size || (std::isfinite(p->islandShape)&&p->islandShape>=0&&p->islandShape<=1))
-       && (p->size<=LumeMaterialParametersV10Size || p->opticalProfile!=5 ||
+           : p->size<IceMaterialParametersV8Size || (std::isfinite(p->islandShape)&&p->islandShape>=0&&p->islandShape<=1))
+       && (p->size<=IceMaterialParametersV10Size || p->opticalProfile!=5 ||
            (p->islandCompactScale>=0 && p->islandCompactScale<=8 &&
             p->islandExpandedScale>=0 && p->islandExpandedScale<=8))
        && ValidLenses(p);
@@ -1878,28 +1878,28 @@ void AnchorStage(GlassInstance& g) {
   g.anchorStage = {origin.x + static_cast<LONG>(std::floor(left * scale)), origin.y + static_cast<LONG>(std::floor(top * scale)),
                    origin.x + static_cast<LONG>(std::ceil(right * scale)), origin.y + static_cast<LONG>(std::ceil(bottom * scale))};
 }
-void Configure(GlassInstance& g,const LumeMaterialParameters& p) {
+void Configure(GlassInstance& g,const IceMaterialParameters& p) {
   // A running timeline drives the lens, content rect, opacity, radius and
   // panels per frame; a call made meanwhile (a hover repaint, the pointer
   // moving) must not reset them to its first frame, which blanked the panel.
-  const bool timed=p.size>=LumeMaterialParametersV7Size&&p.timelineCount>0;
-  const bool v8=p.size>=LumeMaterialParametersV8Size;
-  g.studioScope=p.size>=LumeMaterialParametersV9Size?p.studioScope:0u;
+  const bool timed=p.size>=IceMaterialParametersV7Size&&p.timelineCount>0;
+  const bool v8=p.size>=IceMaterialParametersV8Size;
+  g.studioScope=p.size>=IceMaterialParametersV9Size?p.studioScope:0u;
   g.lightForeground=p.lightForeground!=0;
   if(p.opticalProfile==5){
-    g.islandCompactScale=p.size>LumeMaterialParametersV10Size&&p.islandCompactScale>0?static_cast<float>(p.islandCompactScale):1.f;
-    g.islandExpandedScale=p.size>LumeMaterialParametersV10Size&&p.islandExpandedScale>0?static_cast<float>(p.islandExpandedScale):1.f;
+    g.islandCompactScale=p.size>IceMaterialParametersV10Size&&p.islandCompactScale>0?static_cast<float>(p.islandCompactScale):1.f;
+    g.islandExpandedScale=p.size>IceMaterialParametersV10Size&&p.islandExpandedScale>0?static_cast<float>(p.islandExpandedScale):1.f;
   }
-  if(!timed)g.cornerRadius=p.size==LumeMaterialParametersV1Size?0:p.cornerRadius;
-  g.sceneAnchor=p.size>=LumeMaterialParametersV3Size?p.sceneAnchor:nullptr;
-  g.bottomInset=p.size>=LumeMaterialParametersV4Size?static_cast<int>(p.bottomInset):0;
-  g.innerRadius=p.size>=LumeMaterialParametersV5Size?static_cast<float>(p.innerRadius):0;
+  if(!timed)g.cornerRadius=p.size==IceMaterialParametersV1Size?0:p.cornerRadius;
+  g.sceneAnchor=p.size>=IceMaterialParametersV3Size?p.sceneAnchor:nullptr;
+  g.bottomInset=p.size>=IceMaterialParametersV4Size?static_cast<int>(p.bottomInset):0;
+  g.innerRadius=p.size>=IceMaterialParametersV5Size?static_cast<float>(p.innerRadius):0;
    if(!timed)g.islandShape=p.opticalProfile==7?p.popoverTip:v8?p.islandShape:1.f;
   {std::lock_guard<std::mutex> lock(g.contentMutex);
    g.requestedProfile=p.opticalProfile;
    g.requestedMaterial=p.frosted;
-   if(!timed)g.opacity=p.size>=LumeMaterialParametersV6Size&&p.opacityEnabled?p.opacity:1.f;
-   const bool v7=p.size>=LumeMaterialParametersV7Size;
+   if(!timed)g.opacity=p.size>=IceMaterialParametersV6Size&&p.opacityEnabled?p.opacity:1.f;
+   const bool v7=p.size>=IceMaterialParametersV7Size;
    g.lensOverride=v7&&p.lensOverride!=0;
    if(g.lensOverride&&!timed){g.lensRect[0]=p.lensX;g.lensRect[1]=p.lensY;g.lensRect[2]=p.lensWidth;g.lensRect[3]=p.lensHeight;}
    g.contentEnabled=v7&&p.contentEnabled!=0;
@@ -1942,7 +1942,7 @@ void Configure(GlassInstance& g,const LumeMaterialParameters& p) {
   if(!timed){std::lock_guard<std::mutex> lock(g.discsMutex);g.panels.clear();
    for(uint32_t i=0;i<p.panelCount;++i){const auto& r=p.panels[i];g.panels.push_back({r.x,r.y,r.width,r.height,r.radius});}}
   {std::lock_guard<std::mutex> lock(g.discsMutex);g.lenses.clear();
-   if(p.size>=LumeMaterialParametersV10Size)
+   if(p.size>=IceMaterialParametersV10Size)
      for(uint32_t i=0;i<p.lensCount;++i){const auto& r=p.lenses[i];g.lenses.push_back({r.x,r.y,r.width,r.height,r.radius});}}
   ++g.overlayRevision;
   ++g.revision;g.wake->Notify();
@@ -2007,7 +2007,7 @@ void Run(GlassInstance* raw) {
 }
 } // namespace
 
-extern "C" __declspec(dllexport) LumeMaterialHandle __cdecl LumeMaterialAttach(const LumeMaterialParameters* p) {
+extern "C" __declspec(dllexport) IceMaterialHandle __cdecl IceMaterialAttach(const IceMaterialParameters* p) {
   try {
     if(!Valid(p))return 0;
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -2033,12 +2033,12 @@ extern "C" __declspec(dllexport) LumeMaterialHandle __cdecl LumeMaterialAttach(c
     return id;
   }catch(...){return 0;}
 }
-extern "C" __declspec(dllexport) int __cdecl LumeMaterialUpdate(LumeMaterialHandle id,const LumeMaterialParameters* p) {
+extern "C" __declspec(dllexport) int __cdecl IceMaterialUpdate(IceMaterialHandle id,const IceMaterialParameters* p) {
   try {if(!Valid(p))return 0;std::lock_guard<std::mutex> lock(g_mutex);auto i=g_glasses.find(static_cast<uint32_t>(id));
     if(i==g_glasses.end()||i->second->owner!=p->owner)return 0;Configure(*i->second,*p);return 1;
   }catch(...){return 0;}
 }
-extern "C" __declspec(dllexport) void __cdecl LumeMaterialDetach(LumeMaterialHandle id) {
+extern "C" __declspec(dllexport) void __cdecl IceMaterialDetach(IceMaterialHandle id) {
   std::unique_ptr<GlassInstance> g;
   {std::lock_guard<std::mutex> lock(g_mutex);auto i=g_glasses.find(static_cast<uint32_t>(id));if(i==g_glasses.end())return;g=std::move(i->second);g_glasses.erase(i);}
   g->stop=true;g->wake->Notify();
@@ -2053,14 +2053,14 @@ extern "C" __declspec(dllexport) void __cdecl LumeMaterialDetach(LumeMaterialHan
   const auto slot=g->retirementSlot;
   WorkerRetirement().Retire(slot,g.release(),&DestroyRetiredWorker);
 }
-extern "C" __declspec(dllexport) int __cdecl LumeMaterialInspect(LumeMaterialHandle id,LumeMaterialStatus* s) {
+extern "C" __declspec(dllexport) int __cdecl IceMaterialInspect(IceMaterialHandle id,IceMaterialStatus* s) {
   if(!s||s->size!=sizeof(*s))return 0;
   std::lock_guard<std::mutex> lock(g_mutex);auto i=g_glasses.find(static_cast<uint32_t>(id));if(i==g_glasses.end())return 0;
   const auto& g=*i->second;s->initialized=g.initialized;s->frameReady=g.frameReady;s->failed=g.failed;s->frames=g.frames;
   s->lastError=g.lastError;s->sources=g.sources;s->readySources=g.readySources;s->scenePixels=g.scenePixels;s->surfacePixels=g.surfacePixels;return 1;
 }
-extern "C" __declspec(dllexport) int __cdecl LumeReadGlassCounters(
-    LumeGlassCounters* rows, uint32_t capacity, uint32_t stride) {
+extern "C" __declspec(dllexport) int __cdecl IceReadGlassCounters(
+    IceGlassCounters* rows, uint32_t capacity, uint32_t stride) {
   if (!rows || stride != sizeof(*rows)) return -1;
   std::unique_lock<std::mutex> lock(g_mutex, std::try_to_lock);
   if (!lock || g_glasses.size() > capacity) return -1;
@@ -2074,12 +2074,12 @@ extern "C" __declspec(dllexport) int __cdecl LumeReadGlassCounters(
   }
   return count;
 }
-extern "C" __declspec(dllexport) int __cdecl LumeMaterialStatistics(LumeMaterialStatisticsData* s) {
+extern "C" __declspec(dllexport) int __cdecl IceMaterialStatistics(IceMaterialStatisticsData* s) {
   if(!s||s->size!=sizeof(*s))return 0;
   std::lock_guard<std::mutex> lock(g_mutex);s->users=static_cast<uint32_t>(g_glasses.size());
   s->devices=g_glassCaptureRegistry.DeviceCount();s->captures=g_glassCaptureRegistry.CaptureCount();return 1;
 }
-extern "C" __declspec(dllexport) int __cdecl LumeMaterialFadeWallpaper(const RECT* monitor,const wchar_t* path,int cover,DWORD durationMs) {
+extern "C" __declspec(dllexport) int __cdecl IceMaterialFadeWallpaper(const RECT* monitor,const wchar_t* path,int cover,DWORD durationMs) {
   try {
     if ((monitor && IsRectEmpty(monitor)) || (path && (!monitor || !*path))) return 0;
     if (lume_glass::WallpaperCache::SetWallpaper(monitor,path,cover!=0,(std::min)(durationMs,3000UL))) {
@@ -2089,10 +2089,10 @@ extern "C" __declspec(dllexport) int __cdecl LumeMaterialFadeWallpaper(const REC
     return 1;
   }catch(...){return 0;}
 }
-extern "C" __declspec(dllexport) int __cdecl LumeMaterialSetWallpaper(const RECT* monitor,const wchar_t* path,int cover) {
-  return LumeMaterialFadeWallpaper(monitor,path,cover,0);
+extern "C" __declspec(dllexport) int __cdecl IceMaterialSetWallpaper(const RECT* monitor,const wchar_t* path,int cover) {
+  return IceMaterialFadeWallpaper(monitor,path,cover,0);
 }
-extern "C" __declspec(dllexport) int __cdecl LumeMaterialSetStudioSettings(uint32_t scope,const LumeStudioSettings* s) {
+extern "C" __declspec(dllexport) int __cdecl IceMaterialSetStudioSettings(uint32_t scope,const IceStudioSettings* s) {
   try {
     if(s&&s->size!=sizeof(*s))return 0;
     const bool global = scope == lume::platform::windows::glass_scope::Global;

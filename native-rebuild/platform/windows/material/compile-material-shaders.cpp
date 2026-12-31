@@ -15,7 +15,7 @@ int wmain(int argc, wchar_t** argv) {
     output << "#pragma once\nnamespace lume_material_bytecode {\n";
     const auto& liquid = lume_materials::FindMaterial("liquid-glass");
     const auto& frosted = lume_materials::FindMaterial("frosted-glass");
-    const auto& studio = lume_materials::FindMaterial("liquid-glass-studio");
+    const auto& studio = lume_materials::FindMaterial("ice-glass-v3");
     struct Shader { const char* name; const char* source; const char* target; };
     for (const auto& shader : {
         Shader{"vertex", liquid.vertexShader, "vs_5_0"},

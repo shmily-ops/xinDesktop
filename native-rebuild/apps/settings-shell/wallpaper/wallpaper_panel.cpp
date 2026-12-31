@@ -777,7 +777,7 @@ struct WallpaperPanel::View {
         using namespace platform::windows;
         if (!allowFrost) return;
         auto& glass = graphics->glass;
-        LumeMaterialParameters p{};
+        IceMaterialParameters p{};
         p.size = sizeof(p);
         p.owner = hwnd;
         p.frosted = p.lightForeground = 1;
@@ -899,7 +899,7 @@ struct WallpaperPanel::View {
             if (w == Frame) self->Invalidate();
             else if (w == MaterialStart) self->CheckFrost(true);
             return 0;
-        case LumeMaterialStatusChangedMessage: self->CheckFrost(false); return 0;
+        case IceMaterialStatusChangedMessage: self->CheckFrost(false); return 0;
         case ImageReady: self->Invalidate(); return 0;
         case WM_ACTIVATE:
             if (LOWORD(w)==WA_INACTIVE) self->Dismiss();

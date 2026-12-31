@@ -36,7 +36,7 @@ void MaterialPage::Build() {
     }
 
     // Integer slider ticks preserve the original controls' decimal steps.
-    using S = LumeStudioSettings;
+    using S = IceStudioSettings;
     const auto group = [this](Text title, MaterialGroup section) {
         rows_.Group(title, [this, section] { return settings_.ResetGroup(section); });
     };

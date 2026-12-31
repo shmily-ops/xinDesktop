@@ -31,7 +31,7 @@ public:
     }
 
     void Paint(SettingsCanvas& c, Frame frame, D2D1_RECT_F pane, D2D1_RECT_F bar,
-        const LumeStudioSettings& settings) {
+        const IceStudioSettings& settings) {
         using D2D1::ColorF;
         if (PaintLiquid(c, frame, pane, bar, settings)) return;
         const float radius = (bar.bottom - bar.top) * .5f;
@@ -50,7 +50,7 @@ public:
 
 private:
     bool PaintLiquid(SettingsCanvas& c, const Frame& frame, D2D1_RECT_F pane, D2D1_RECT_F bar,
-        const LumeStudioSettings& settings) {
+        const IceStudioSettings& settings) {
         namespace material = platform::windows::material;
         if (!frame.pixels || !frame.width || !frame.height || liquidFailed_) return false;
         float dpiX = 96.f, dpiY = 96.f;
@@ -148,7 +148,7 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap> liquidBitmap_;
     std::shared_ptr<const void> liquidSource_;
     float liquidKey_[10]{};
-    LumeStudioSettings liquidSettings_{};
+    IceStudioSettings liquidSettings_{};
     bool liquidFailed_ = false;
 };
 } // namespace lume::remake::preview

@@ -5,9 +5,9 @@
 保存与生命周期。公开头文件可独立使用；颜色选择器仍要求调用方初始化 GDI+，
 菜单使用系统主题与 GDI，不需要 GDI+。
 
-`LumeWidgetMenu.cpp/.h`、`StdAfx.h` 和 `resource.h` 最初来自原 Lume 的
+`IceWidgetMenu.cpp/.h`、`StdAfx.h` 和 `resource.h` 最初来自原 Lume 的
 `src/lume-electron-shell/widgets/widget-menu-source/`。
-`LumeWidgetColorPicker.cpp/.h` 和 `LumeWidgetPositionEditor.cpp/.h` 提取自
+`IceWidgetColorPicker.cpp/.h` 和 `IceWidgetPositionEditor.cpp/.h` 提取自
 `third_party/lume-widget-host/patches/0001-lume-widget-host.patch`。
 原组件宿主的 GPL 许可证保留在同目录 `LICENSE` 中。
 移植改动使用有界标准宽字符格式化与 Windows 10 DPI API，不依赖 Rainmeter 进程。
@@ -20,10 +20,10 @@
 ## 2026-10-01 右键菜单（记录已过时，以下为 2026-10 的现状）
 
 > 本节原先记录的"改用原生 `HMENU` + `TrackPopupMenuEx`"**不在当前代码中**：
-> `LumeWidgetMenu.cpp` 里没有 `CreatePopupMenu`、`TrackPopupMenuEx`、`WM_DRAWITEM`
+> `IceWidgetMenu.cpp` 里没有 `CreatePopupMenu`、`TrackPopupMenuEx`、`WM_DRAWITEM`
 > 或 `SetWindowSubclass`。现行实现仍是自绘窗口，勿按原生菜单假设去改。
 
-现状：`LumeWidgetMenu` 自建窗口类 `LumeWidgetMenuWindow`，带自有模态循环；
+现状：`IceWidgetMenu` 自建窗口类 `IceWidgetMenuWindow`，带自有模态循环；
 二级菜单用 `kSubmenuCloseTimer`（3000ms 保留）与 `kParentHoverTimer` 轮询父项悬停，
 `kSubmenuOverlap = 10`、`kSubmenuKeepAlivePadding = 48`。
 尺寸沿用原逻辑基准：根菜单 250 DIP、普通行 42 DIP；子菜单 170 DIP、普通行 32 DIP；

@@ -8,7 +8,7 @@ namespace lume_materials {
 // Liquid glass: an HLSL port of the final render path of
 // iyinchao/liquid-glass-studio (MIT, Copyright (c) 2024 Charles Yin). Every
 // control of the studio's panel arrives in the constant buffer
-// (lume_studio_shape::ControlConstants, from LumeStudioSettings); the defaults
+// (lume_studio_shape::ControlConstants, from IceStudioSettings); the defaults
 // are the studio's. The LCH colour maths follows
 // Rachmanin0xFF/GLSL-Color-Functions, as the reference does.
 //

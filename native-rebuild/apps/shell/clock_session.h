@@ -6,7 +6,7 @@
 #include "core/ui/clock_page_state.h"
 #include "core/ui/page_bridge.h"
 #include "platform/windows/clock_runtime.h"
-#include "platform/windows/widget_ui/LumeWidgetPositionEditor.h"
+#include "platform/windows/widget_ui/IceWidgetPositionEditor.h"
 #include <functional>
 #include <optional>
 #include <string>
@@ -108,16 +108,16 @@ private:
             const bool panel=command==ui::PageCommand::ClockPanelColor;
             const int rgb=panel?p.panelColor:accent?p.accent:p.color;
             const int background=clock::DefaultProfiles()[clock::Index(clock::ParseStyle(controller_.Snapshot().style))].panelColor;
-            LumeWidgetColor color{static_cast<BYTE>((rgb >> 16) & 255), static_cast<BYTE>((rgb >> 8) & 255),
+            IceWidgetColor color{static_cast<BYTE>((rgb >> 16) & 255), static_cast<BYTE>((rgb >> 8) & 255),
                                   static_cast<BYTE>(rgb & 255), static_cast<BYTE>(panel?p.panelAlpha:accent?p.accentAlpha:p.alpha)};
-            if (LumeWidgetColorPicker::Show(owner, color, panel?RGB((background>>16)&255,(background>>8)&255,background&255):
+            if (IceWidgetColorPicker::Show(owner, color, panel?RGB((background>>16)&255,(background>>8)&255,background&255):
                 accent?RGB(0,122,255):RGB(255,255,255)) && !stopped_)
                 controller_.Handle({panel?clock::ActionType::PanelColor:accent?clock::ActionType::Accent:clock::ActionType::Color,
                     (color.red << 16) | (color.green << 8) | color.blue, color.alpha});
         } else {
             const auto position = runtime_.CurrentPosition();
             int x = position.x, y = position.y;
-            if (LumeWidgetPositionEditor::Show(owner, x, y) && !stopped_) controller_.Handle({clock::ActionType::Position, x, y});
+            if (IceWidgetPositionEditor::Show(owner, x, y) && !stopped_) controller_.Handle({clock::ActionType::Position, x, y});
         }
     }
 

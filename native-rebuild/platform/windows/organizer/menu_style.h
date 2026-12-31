@@ -6,7 +6,7 @@
 namespace lume::platform::windows {
 
 // User-tunable appearance of the Shell #32768 context menu. The same POD is
-// sent to LumeIconHost.exe through organizer_icon_ipc::Message, so keep it a
+// sent to IceIconHost.exe through organizer_icon_ipc::Message, so keep it a
 // flat list of integers and never put pointers or STL types in it.
 enum class MenuStyleTheme : std::uint32_t {
     Liquid = 0,       // Dark liquid glass (the dock / island palette).
@@ -22,7 +22,7 @@ struct MenuStyleOptions {
     std::uint32_t blur = 28;          // Backdrop blur, 0..60.
     std::uint32_t opacity = 72;       // Glass tint strength, 30..100.
     std::uint32_t endTaskAccent = 0;  // Draw "End task" in warning red.
-    std::uint32_t streamline = 1;     // Legacy Shell-menu app mode; Dock app icons now use LumeGlassMenu.
+    std::uint32_t streamline = 1;     // Legacy Shell-menu app mode; Dock app icons now use IceGlassMenu.
 };
 
 inline constexpr MenuStyleOptions DefaultMenuStyle{0, 14, 28, 72, 0, 1};

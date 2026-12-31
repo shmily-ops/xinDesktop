@@ -1053,7 +1053,7 @@ private:
     void InitializeDesktopAppearance() {
         using StatusStrip = lume::platform::windows::control_center::StatusStrip;
         StatusStrip::SetMenu(
-            [](HWND owner, POINT at, const std::vector<LumeWidgetMenu::Entry>& entries, StatusStrip::MenuKind kind) {
+            [](HWND owner, POINT at, const std::vector<IceWidgetMenu::Entry>& entries, StatusStrip::MenuKind kind) {
                 using Appearance = lume::remake::ContextMenuAppearance;
                 return lume::remake::TrackContextMenu(owner, at, entries,
                     lume::platform::windows::dock_ui::Language(), nullptr, true, false,

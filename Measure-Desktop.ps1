@@ -9,8 +9,8 @@ param(
     [switch]$IncludeGpu
 )
 $ErrorActionPreference = 'Stop'
-$shells = @(Get-Process -Name LumeShell -ErrorAction SilentlyContinue | Where-Object { !$ShellPid -or $_.Id -eq $ShellPid })
-if ($shells.Count -ne 1) { throw 'Start one LumeShell.exe, or select it with -ShellPid.' }
+$shells = @(Get-Process -Name IceShell -ErrorAction SilentlyContinue | Where-Object { !$ShellPid -or $_.Id -eq $ShellPid })
+if ($shells.Count -ne 1) { throw 'Start one IceShell.exe, or select it with -ShellPid.' }
 $shell = $shells[0]
 $session = $shell.SessionId
 $root = Join-Path $env:LOCALAPPDATA 'LumeLocal\Measurements'
@@ -37,7 +37,7 @@ while (!$shell.HasExited) {
     $ids = @($shell.Id)
     $children = Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($shell.Id)" -Property ProcessId,Name
     foreach ($child in $children) {
-        if ($child.Name -in 'mpv.exe','LumeIconHost.exe','LumeMinimizeHost32.exe','LumeMinimizeHost64.exe') { $ids += [int]$child.ProcessId }
+        if ($child.Name -in 'mpv.exe','IceIconHost.exe','IceMinimizeHost32.exe','IceMinimizeHost64.exe') { $ids += [int]$child.ProcessId }
     }
     $ids += @(Get-Process -Name dwm -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session | Select-Object -ExpandProperty Id)
     $current = @{}

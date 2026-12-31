@@ -12,7 +12,7 @@ enum class MaterialGroup { Glass, Lighting, Reflection, DarkEdge, Shadow, Froste
 
 // The remake has its own profile; the original shell shares the renderer.
 inline constexpr auto MaterialDefaults = [] {
-    auto profile = LumeStudioSettingsDefaults;
+    auto profile = IceStudioSettingsDefaults;
     profile.blurRadius = 1.f;
     profile.blurEdge = 1u;
     return profile;
@@ -24,17 +24,17 @@ public:
     bool Initialize(const std::string& absoluteFilePath);
     bool Available() const { return !path_.empty(); }
     // While a slider is moving this remains the last committed snapshot.
-    const LumeStudioSettings& Values() const { return values_; }
-    bool Save(const LumeStudioSettings& next);
+    const IceStudioSettings& Values() const { return values_; }
+    bool Save(const IceStudioSettings& next);
     bool Reset(MaterialKind kind);
     bool ResetGroup(MaterialGroup group);
-    void Preview(const LumeStudioSettings& next);
+    void Preview(const IceStudioSettings& next);
     void CancelPreview();
     float CornerRadius(uint32_t scope, float natural) const;
     bool SaveCornerRadius(uint32_t scope, std::optional<float> radius);
 
 private:
-    LumeStudioSettings values_ = MaterialDefaults;
+    IceStudioSettings values_ = MaterialDefaults;
     std::map<uint32_t, float> corners_;
     std::string path_;
     bool previewing_ = false;

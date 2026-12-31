@@ -15,19 +15,19 @@ namespace widget_corner = platform::windows::widget_corner;
 using Corners = std::map<uint32_t, float>;
 constexpr std::size_t FileLimit = 16 * 1024;
 
-LumeStudioSettings EffectiveProfile(const LumeStudioSettings& requested) {
+IceStudioSettings EffectiveProfile(const IceStudioSettings& requested) {
     auto profile = lume_studio_shape::Sanitized(requested);
     // Edge blur is always enabled in the settings shell.
     profile.blurEdge = 1u;
     return profile;
 }
 
-void Publish(const LumeStudioSettings& profile) {
+void Publish(const IceStudioSettings& profile) {
     platform::windows::WidgetMaterialRuntime::SetStudioSettings(
         platform::windows::glass_scope::Global, &profile);
 }
 
-bool ReadProfile(const std::string& path, LumeStudioSettings& profile, Corners& corners) {
+bool ReadProfile(const std::string& path, IceStudioSettings& profile, Corners& corners) {
     LocalSettingsFileStore files;
     if (!files.Exists(path)) return true;
     std::string text;
@@ -51,7 +51,7 @@ bool ReadProfile(const std::string& path, LumeStudioSettings& profile, Corners& 
     return true;
 }
 
-bool StoreProfile(const std::string& path, const LumeStudioSettings& profile, const Corners& corners) {
+bool StoreProfile(const std::string& path, const IceStudioSettings& profile, const Corners& corners) {
     LocalSettingsFileStore files;
     const auto tmp = path + ".tmp";
     codec::Json doc{{"version", 1}, {"profile", codec::Encode(profile)}};
@@ -89,7 +89,7 @@ bool MaterialSettings::Initialize(const std::string& absoluteFilePath) {
     return loaded;
 }
 
-void MaterialSettings::Preview(const LumeStudioSettings& next) {
+void MaterialSettings::Preview(const IceStudioSettings& next) {
     Publish(EffectiveProfile(next));
     previewing_ = true;
 }
@@ -100,7 +100,7 @@ void MaterialSettings::CancelPreview() {
     previewing_ = false;
 }
 
-bool MaterialSettings::Save(const LumeStudioSettings& next) {
+bool MaterialSettings::Save(const IceStudioSettings& next) {
     const auto profile = EffectiveProfile(next);
     bool saved = false;
     try {
@@ -150,7 +150,7 @@ bool MaterialSettings::Reset(MaterialKind kind) {
 }
 
 bool MaterialSettings::ResetGroup(MaterialGroup group) {
-    using S = LumeStudioSettings;
+    using S = IceStudioSettings;
     // Start with the last committed profile, never the in-flight slider preview.
     auto next = values_;
     const auto restore = [&](std::initializer_list<float S::*> fields) {

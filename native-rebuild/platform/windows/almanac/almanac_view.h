@@ -8,7 +8,7 @@ class AlmanacView {
 public:
     void SetDate(calendar::Date);
     void Draw(WidgetCanvas&,float width,float height);
-    std::vector<LumeMaterialPanel> Panels(float width,float height)const;
+    std::vector<IceMaterialPanel> Panels(float width,float height)const;
     int ActivityAt(float x,float y)const;
     bool Scroll(int row,float delta,bool absolute=false);
     void Focus(int row){focused_=row;}

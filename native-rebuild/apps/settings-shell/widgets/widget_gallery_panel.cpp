@@ -24,7 +24,7 @@ using labels::Text;
 namespace win = platform::windows;
 namespace motion = win::menu_bar_motion;
 using Microsoft::WRL::ComPtr;
-constexpr wchar_t ClassName[] = L"LumeWidgetGalleryPanel";
+constexpr wchar_t ClassName[] = L"IceWidgetGalleryPanel";
 constexpr float Width=280, Height=638, Tip=10, Header=106, Footer=44;
 constexpr float Row=244, LensRadius=14;
 constexpr UINT Ink=0x262632;
@@ -254,7 +254,7 @@ struct WidgetGalleryPanel::View {
     void UpdateFrost(float opacity) {
         if(!allowFrost)return;
         auto& glass=graphics->glass;
-        LumeMaterialParameters p{};
+        IceMaterialParameters p{};
         p.size=sizeof(p);p.owner=hwnd;p.frosted=p.lightForeground=1;
         p.opticalProfile=7;p.popoverTip=tipX/Width;p.studioScope=win::glass_scope::Global;
         p.cornerRadius=19*scale;p.opacityEnabled=p.lensOverride=1;p.opacity=opacity;
@@ -470,7 +470,7 @@ struct WidgetGalleryPanel::View {
             if(w==MaterialStart)self->CheckFrost(true);
             else if(w==Feedback){KillTimer(window,Feedback);self->added=self->failed=-1;self->Invalidate();}
             return 0;
-        case LumeMaterialStatusChangedMessage:self->CheckFrost(false);return 0;
+        case IceMaterialStatusChangedMessage:self->CheckFrost(false);return 0;
         case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE)self->Dismiss();return 0;
         case WM_DPICHANGED:case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:case WM_CLOSE:case WM_CANCELMODE:
             DestroyWindow(window);return 0;

@@ -17,7 +17,7 @@ struct WidgetWindowPorts {
     std::function<std::optional<LRESULT>(HWND,UINT,WPARAM,LPARAM)> event={};
     // Geometry for flat inset controls, painted with the foreground.
     // A negative radius selects a circle or pill.
-    std::function<std::vector<LumeMaterialPanel>(float,float)> panels={};
+    std::function<std::vector<IceMaterialPanel>(float,float)> panels={};
     std::function<bool(float,float)> interactiveAt={};
     bool canRefresh=false;
     bool canDropFiles=false;

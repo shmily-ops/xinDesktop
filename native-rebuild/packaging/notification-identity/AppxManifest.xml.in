@@ -28,7 +28,7 @@
     <uap11:Capability Name="graphicsCaptureWithoutBorder" />
   </Capabilities>
   <Applications>
-    <Application Id="@LUME_NOTIFICATION_IDENTITY_APP_ID@" Executable="LumeShell.exe"
+    <Application Id="@LUME_NOTIFICATION_IDENTITY_APP_ID@" Executable="IceShell.exe"
                  uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
       <uap:VisualElements AppListEntry="none" DisplayName="Lume" Description="Lume desktop notification identity"
         BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"

@@ -3,9 +3,9 @@
 #include <string>
 #include <string_view>
 
-// Each component owns one set of liquid glass settings (LumeStudioSettings):
+// Each component owns one set of liquid glass settings (IceStudioSettings):
 // its windows attach with the component's number as
-// LumeMaterialParameters::studioScope, and the settings page addresses the same
+// IceMaterialParameters::studioScope, and the settings page addresses the same
 // set by its key. Numbers and keys are stored in glass-settings.json: add new
 // ones at the end and never reuse one.
 namespace lume::platform::windows::glass_scope {

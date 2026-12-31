@@ -27,7 +27,7 @@ bool Owned(const std::wstring& path, const std::wstring& executable, const std::
     if (!application_settings::StartupCommand(path)) return false;
     if (SamePath(path, executable) || (!previous.empty() && SamePath(path, previous))) return true;
     const auto current = std::filesystem::path(executable).parent_path();
-    return SamePath(path, (current / L"LumeRemake.exe").wstring());
+    return SamePath(path, (current / L"IceRemake.exe").wstring());
 }
 bool Owned(const StartupEntry& value, const std::wstring& executable, const std::wstring& previous) {
     if (!value.exists || value.type != REG_SZ || value.bytes.size() < 4 ||
@@ -196,7 +196,7 @@ std::wstring PreviousPreview() {
         size < sizeof(wchar_t) || size > sizeof(value) || value[(size / sizeof(wchar_t)) - 1] != L'\0') return {};
     const auto directory = std::filesystem::path(value);
     if (!directory.is_absolute() || directory == directory.root_path()) return {};
-    return (directory / L"LumeRemake.exe").wstring();
+    return (directory / L"IceRemake.exe").wstring();
 }
 }
 UpgradeStartupResult UpgradeStartup(UpgradeStartupPort& port, const std::wstring& executable,

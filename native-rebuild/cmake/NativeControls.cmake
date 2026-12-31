@@ -9,8 +9,8 @@ lume_enable_native_warnings(lume-window-surface)
 target_sources(lume-widget-ui PRIVATE
   platform/windows/widget_ui/direct_write_edit.cpp
   platform/windows/widget_ui/direct_write_tooltip.cpp
-  platform/windows/widget_ui/LumeWidgetColorPicker.cpp
-  platform/windows/widget_ui/LumeWidgetPositionEditor.cpp)
+  platform/windows/widget_ui/IceWidgetColorPicker.cpp
+  platform/windows/widget_ui/IceWidgetPositionEditor.cpp)
 target_link_libraries(lume-widget-ui PRIVATE lume-window-surface)
 
 add_library(lume-calendar-settings STATIC core/calendar/calendar_settings.cpp)

@@ -15,8 +15,8 @@
 #include "platform/windows/organizer/desktop_organizer_source.h"
 #include "core/organizer/organizer_interaction.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/desktop_level.h"
@@ -178,7 +178,7 @@ struct OrganizerSession::Impl {
             [this]{if(!this->owner.stopped&&!this->owner.applying)this->owner.Publish(false);},
             [this](HWND hwnd,UINT message,WPARAM w,LPARAM l){return Event(hwnd,message,w,l);},
             [this](float w,float h){
-                const auto* c=Collection();if(!c)return std::vector<LumeMaterialPanel>{};
+                const auto* c=Collection();if(!c)return std::vector<IceMaterialPanel>{};
                 auto panels=OrganizerSearchPanels(LayoutOrganizer(w,h,*c,view),view);
                 if(const auto pane=RevealBounds(w,h)){
                     // Reveal each control once it fits inside the opening body.
@@ -1164,20 +1164,20 @@ struct OrganizerSession::Impl {
             if(command==CheckFocus){CheckLostFocus();return;}
             if(command==MergeCommand){owner.FinishMerge();return;}
             if(interaction.Dragging()||marquee)CancelDrag();
-            if(command==LumeWidgetMenu::OrganizerDeleteIcon){DeleteIcons(SelectedPaths());return;}
-            if(command==LumeWidgetMenu::OrganizerRemoveIcon){
+            if(command==IceWidgetMenu::OrganizerDeleteIcon){DeleteIcons(SelectedPaths());return;}
+            if(command==IceWidgetMenu::OrganizerRemoveIcon){
                 if(!interaction.Selected().empty())RemoveSelection();else if(view.selected)Remove(*view.selected);
                 return;
             }
             if(command==3){owner.Create(*this);return;}
-            if(command==LumeWidgetMenu::OrganizerRenameCommand){BeginEditor(TitleEditor);return;}
-            if(command==LumeWidgetMenu::OrganizerIconsCommand){
+            if(command==IceWidgetMenu::OrganizerRenameCommand){BeginEditor(TitleEditor);return;}
+            if(command==IceWidgetMenu::OrganizerIconsCommand){
                 owner.Select(id);
                 const auto openIconSettings=owner.openIcons;
                 if(openIconSettings)openIconSettings(window.Handle(),menuAnchor);
                 return;
             }
-            if(command==LumeWidgetMenu::OrganizerTextColorCommand){
+            if(command==IceWidgetMenu::OrganizerTextColorCommand){
                 owner.Select(id);
                 const auto guard=owner.alive;
                 const auto saved=owner.PickTextColor(window.Handle());
@@ -1186,8 +1186,8 @@ struct OrganizerSession::Impl {
             }
             if(command==11){owner.Select(id);if(owner.openSettings)owner.openSettings();return;}
             if(command==1){owner.Close(*this);return;}
-            if(command==LumeWidgetMenu::AcrylicCommand){owner.Native(*this,WidgetAction::Acrylic,window.Bounds());return;}
-            if(command==LumeWidgetMenu::OrganizerMaterialNone){owner.Native(*this,WidgetAction::Transparent,window.Bounds());return;}
+            if(command==IceWidgetMenu::AcrylicCommand){owner.Native(*this,WidgetAction::Acrylic,window.Bounds());return;}
+            if(command==IceWidgetMenu::OrganizerMaterialNone){owner.Native(*this,WidgetAction::Transparent,window.Bounds());return;}
             if(command==8||command==9){owner.Native(*this,command==8?WidgetAction::Liquid:WidgetAction::Frosted,window.Bounds());return;}
             if(command==10){owner.Native(*this,WidgetAction::Reset,window.Bounds());return;}
             if(command==12){owner.Native(*this,WidgetAction::Lock,window.Bounds());return;}
@@ -1255,11 +1255,11 @@ struct OrganizerSession::Impl {
                     const auto itemId=c->items[index].id;
                     const auto tabId=c->id;
                     menu=true;
-                    const auto command=LumeWidgetMenu::ShowOrganizerSystemItem(window.Handle(),point);
+                    const auto command=IceWidgetMenu::ShowOrganizerSystemItem(window.Handle(),point);
                     menu=false;
                     if(owner.stopped||stopping||owner.applying||ContentId()!=tabId)return;
-                    if(command==LumeWidgetMenu::OrganizerRemoveIcon)RemoveIds({itemId});
-                    else if(command==LumeWidgetMenu::OrganizerOpenSystemItem){
+                    if(command==IceWidgetMenu::OrganizerRemoveIcon)RemoveIds({itemId});
+                    else if(command==IceWidgetMenu::OrganizerOpenSystemItem){
                         const auto* active=Collection();
                         if(!active)return;
                         const auto found=std::find_if(active->items.begin(),active->items.end(),[&](const auto& entry){return entry.id==itemId;});
@@ -1292,7 +1292,7 @@ struct OrganizerSession::Impl {
             if(Gdiplus::GdiplusStartup(&token,&input,nullptr)!=Gdiplus::Ok)return;
             menu=true;
             menuAnchor=point;
-            const auto command=LumeWidgetMenu::ShowOrganizer(window.Handle(),point,
+            const auto command=IceWidgetMenu::ShowOrganizer(window.Handle(),point,
                 c->mode==organizer::Mode::Collapsed,c->layout==organizer::Layout::List,c->frosted,c->locked,c->transparent,true,c->acrylic,c->textColor);
             menu=false;Gdiplus::GdiplusShutdown(token);
             if(command==1){if(ContentId()==tabId)owner.Close(*this,true);}
@@ -1410,10 +1410,10 @@ struct OrganizerSession::Impl {
             }
             if(message==WM_COMMAND){
                 const auto command=LOWORD(w);
-                if(command==CheckFocus||command==MergeCommand||command==LumeWidgetMenu::OrganizerMaterialNone||
-                    command==LumeWidgetMenu::OrganizerRenameCommand||command==LumeWidgetMenu::OrganizerIconsCommand||
-                    command==LumeWidgetMenu::OrganizerTextColorCommand||
-                    (command>=1&&command<=LumeWidgetMenu::OrganizerDeleteIcon)){Command(command);return 0;}
+                if(command==CheckFocus||command==MergeCommand||command==IceWidgetMenu::OrganizerMaterialNone||
+                    command==IceWidgetMenu::OrganizerRenameCommand||command==IceWidgetMenu::OrganizerIconsCommand||
+                    command==IceWidgetMenu::OrganizerTextColorCommand||
+                    (command>=1&&command<=IceWidgetMenu::OrganizerDeleteIcon)){Command(command);return 0;}
             }
             if(message==WM_CTLCOLOREDIT&&editor&&reinterpret_cast<HWND>(l)==editor){
                 const auto dc=reinterpret_cast<HDC>(w);SetTextColor(dc,RGB(255,255,255));
@@ -2065,10 +2065,10 @@ struct OrganizerSession::Impl {
         const auto guard=alive;
         const auto hostId=shown->id;
         const auto original=shown->textColor;
-        LumeWidgetColor color{static_cast<BYTE>((original>>16)&255),static_cast<BYTE>((original>>8)&255),static_cast<BYTE>(original&255),255};
+        IceWidgetColor color{static_cast<BYTE>((original>>16)&255),static_cast<BYTE>((original>>8)&255),static_cast<BYTE>(original&255),255};
         Gdiplus::GdiplusStartupInput input;ULONG_PTR token=0;
         if(Gdiplus::GdiplusStartup(&token,&input,nullptr)!=Gdiplus::Ok)return {};
-        const bool accepted=LumeWidgetColorPicker::Show(owner,color,RGB(255,255,255));
+        const bool accepted=IceWidgetColorPicker::Show(owner,color,RGB(255,255,255));
         Gdiplus::GdiplusShutdown(token);
         if(!*guard||!accepted||!IsWindow(owner))return {};
         shown=Shown();

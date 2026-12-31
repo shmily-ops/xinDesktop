@@ -72,7 +72,7 @@ BEGIN
    VALUE "CompanyName", "ice"
    VALUE "FileDescription", "ice"
    VALUE "FileVersion", "@PROJECT_VERSION@"
-   VALUE "OriginalFilename", "LumeShell.exe"
+   VALUE "OriginalFilename", "IceShell.exe"
    VALUE "ProductName", "ice"
    VALUE "ProductVersion", "@PROJECT_VERSION@"
   END

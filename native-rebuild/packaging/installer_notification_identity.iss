@@ -4,7 +4,7 @@ var
 
 function CanLaunchRemake: Boolean;
 begin
-  Result := RemakeLaunchReady and FileExists(ExpandConstant('{app}\LumeShell.exe'));
+  Result := RemakeLaunchReady and FileExists(ExpandConstant('{app}\IceShell.exe'));
 end;
 
 function IsRemakeUpdate: Boolean;

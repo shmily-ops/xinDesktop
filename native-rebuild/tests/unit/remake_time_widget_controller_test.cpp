@@ -1,8 +1,8 @@
 #include "apps/settings-shell/widgets/time_widget_controller.h"
 #include "core/settings/json_settings_codec.h"
 #include "platform/windows/local_settings_file_store.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "platform/windows/widget_ui/resource.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
 
@@ -34,7 +34,7 @@ bool Write(const std::string& path, const std::string& value) {
     return files.Write(path, value);
 }
 
-using Role = LumeWidgetMenu::Role;
+using Role = IceWidgetMenu::Role;
 using Mode = lume::clock::PositionMode;
 using C = lume::ui::PageCommand;
 
@@ -75,7 +75,7 @@ void Choose(HWND clock, Role role, bool locked, Mode mode = Mode::Custom, UINT p
     source = clock;
     selected = mode;
     position = positionCommand;
-    LumeWidgetMenu::SetWidgetPresenter([](HWND owner, POINT, const std::vector<LumeWidgetMenu::Entry>& entries)
+    IceWidgetMenu::SetWidgetPresenter([](HWND owner, POINT, const std::vector<IceWidgetMenu::Entry>& entries)
         -> std::optional<UINT> {
         Expect(owner == source, "the menu belongs to the right-clicked clock");
         UINT command = 0;
@@ -104,7 +104,7 @@ void Choose(HWND clock, Role role, bool locked, Mode mode = Mode::Custom, UINT p
         return command;
     });
     SendMessageW(clock, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(clock), MAKELPARAM(100, 100));
-    LumeWidgetMenu::SetWidgetPresenter(nullptr);
+    IceWidgetMenu::SetWidgetPresenter(nullptr);
 }
 
 void CheckClockMenu(const std::string& path) {
@@ -152,7 +152,7 @@ void CheckClockMenu(const std::string& path) {
         static thread_local unsigned picks = 0;
         static thread_local lume::clock::Appearance initial;
         initial = controller.Settings().Active();
-        LumeWidgetColorPicker::SetPresenter([](HWND, LumeWidgetColor& color, COLORREF) -> std::optional<bool> {
+        IceWidgetColorPicker::SetPresenter([](HWND, IceWidgetColor& color, COLORREF) -> std::optional<bool> {
             const int rgb = (color.red << 16) | (color.green << 8) | color.blue;
             Expect(rgb == initial.color && color.alpha == initial.alpha, "picker receives the current clock color and alpha");
             color = {0xc6, 0x58, 0x48, 123};
@@ -163,7 +163,7 @@ void CheckClockMenu(const std::string& path) {
                controller.Settings().Active().alpha == initial.alpha &&
                controller.Settings().Active().customColor == initial.customColor, "cancel leaves the clock color unchanged");
         Choose(first, Role::Action, true);
-        LumeWidgetColorPicker::SetPresenter(nullptr);
+        IceWidgetColorPicker::SetPresenter(nullptr);
         const auto customColor = [&] {
             const auto& look = controller.Settings().Active();
             return look.customColor && look.color == 0xc65848 && look.alpha == 123;

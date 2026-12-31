@@ -1,5 +1,5 @@
 #pragma once
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include <objidl.h>
 #include <gdiplus.h>
 

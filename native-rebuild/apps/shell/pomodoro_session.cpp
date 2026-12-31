@@ -3,8 +3,8 @@
 #include "apps/shell/widget_shell.h"
 #include "platform/windows/material/glass_scope.h"
 #include "platform/windows/pomodoro/pomodoro_view.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "platform/windows/widget_ui/resource.h"
 #include "vendor/nlohmann/json.hpp"
 #include <windowsx.h>
@@ -80,10 +80,10 @@ struct PomodoroSession::Impl{
         ports.scaleFirst=ui::PageCommand::PomodoroScaleFirst;ports.scaleLast=ui::PageCommand::PomodoroScaleLast;
         ports.draw=[this](WidgetCanvas& canvas,float w,float h){width=w;height=h;DrawPomodoro(canvas,w,h,timer.State(),stored.look,hover,pressed);};
         ports.menu=[this](HWND owner,POINT point,const widget::Preferences& prefs,bool canCreate){
-            const std::vector<LumeWidgetMenu::PanelEntry> colors{
-                {L"基础色",LumeWidgetMenu::PanelIcon::Color,IDM_LUME_WIDGET_COLOR,static_cast<unsigned>(stored.look.color)}
+            const std::vector<IceWidgetMenu::PanelEntry> colors{
+                {L"基础色",IceWidgetMenu::PanelIcon::Color,IDM_LUME_WIDGET_COLOR,static_cast<unsigned>(stored.look.color)}
             };
-            return LumeWidgetMenu::ShowPanel(owner,point,colors,L"番茄钟样式",kStyleNames,stored.look.style,prefs.frosted,prefs.locked,
+            return IceWidgetMenu::ShowPanel(owner,point,colors,L"番茄钟样式",kStyleNames,stored.look.style,prefs.frosted,prefs.locked,
                 canCreate?L"新建番茄钟":nullptr,prefs.transparent,true,prefs.acrylic);
         };
         ports.command=[this](UINT command){
@@ -92,8 +92,8 @@ struct PomodoroSession::Impl{
                 if(saved)shell.Notify_(!*saved);
                 return;
             }
-            if(command>=LumeWidgetMenu::PanelStyleCommand&&command<LumeWidgetMenu::PanelStyleCommand+kPomodoroStyles){
-                const bool ok=ApplyStyle(static_cast<int>(command-LumeWidgetMenu::PanelStyleCommand)+1);shell.Notify_(!ok);
+            if(command>=IceWidgetMenu::PanelStyleCommand&&command<IceWidgetMenu::PanelStyleCommand+kPomodoroStyles){
+                const bool ok=ApplyStyle(static_cast<int>(command-IceWidgetMenu::PanelStyleCommand)+1);shell.Notify_(!ok);
             }
         };
         ports.square=[this]{return PomodoroIsSquare(stored.look.style);};
@@ -235,9 +235,9 @@ struct PomodoroSession::Impl{
     std::optional<bool> ChooseColor(HWND owner){
         if(shell.Busy()||!owner||!IsWindow(owner))return {};
         PickerGraphics graphics;
-        LumeWidgetColor color{static_cast<BYTE>((stored.look.color>>16)&255),static_cast<BYTE>((stored.look.color>>8)&255),
+        IceWidgetColor color{static_cast<BYTE>((stored.look.color>>16)&255),static_cast<BYTE>((stored.look.color>>8)&255),
                               static_cast<BYTE>(stored.look.color&255),static_cast<BYTE>(stored.look.alpha)};
-        if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,RGB(255,255,255))||shell.Busy())return {};
+        if(!graphics.Ready()||!IceWidgetColorPicker::Show(owner,color,RGB(255,255,255))||shell.Busy())return {};
         auto next=stored;next.look.color=(color.red<<16)|(color.green<<8)|color.blue;next.look.alpha=color.alpha;
         const bool saved=Store(next);shell.Paint();return saved;
     }

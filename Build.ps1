@@ -16,7 +16,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Source') {
     try {
         & cmake --preset settings-shell
         if ($LASTEXITCODE) { throw 'Configuration failed.' }
-        & cmake --build --preset settings-shell --target LumeSettingsShell LumeIconHost
+        & cmake --build --preset settings-shell --target LumeSettingsShell IceIconHost
         if ($LASTEXITCODE) { throw 'Build failed.' }
     } finally { Pop-Location }
     return

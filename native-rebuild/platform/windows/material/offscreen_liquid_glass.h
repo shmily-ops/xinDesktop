@@ -25,7 +25,7 @@ public:
     // On failure ignore output and paint the fallback.
     bool Render(const std::uint32_t* source, unsigned sourceWidth, unsigned sourceHeight,
         float paneWidthDip, float paneHeightDip, Rect lensDip, float dpiScale,
-        const LumeStudioSettings& settings, Frame& output, float cornerRadiusDip = -1.f);
+        const IceStudioSettings& settings, Frame& output, float cornerRadiusDip = -1.f);
     void Reset();
 private:
     struct Impl;

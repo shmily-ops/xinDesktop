@@ -335,7 +335,7 @@ struct MenuBarRuntime::Impl {
         bar.material.Detach();
     }
     bool UpdateMaterial(Bar& bar, float width, bool newContent = true) {
-        LumeMaterialParameters parameters{};
+        IceMaterialParameters parameters{};
         parameters.size = sizeof(parameters);
         parameters.owner = bar.window;
         parameters.frosted = preferences.material == menu_bar::Material::Frosted;
@@ -354,7 +354,7 @@ struct MenuBarRuntime::Impl {
         parameters.contentGeneration = bar.contentGeneration;
         // The shared shader reserves radius=0 for its default 22 DIP
         // rounding. A tiny positive radius makes this 30 DIP strip rectangular.
-        const LumeMaterialPanel lens{0, 0, width, Height, .001f};
+        const IceMaterialPanel lens{0, 0, width, Height, .001f};
         parameters.lenses = &lens;
         parameters.lensCount = 1;
         parameters.cornerRadius = .001f;
@@ -777,8 +777,8 @@ struct MenuBarRuntime::Impl {
             actions->Prompt(owner, failure, MB_OK | MB_ICONERROR);
     }
     UINT Choose(Bar& bar, const Bar::Hit& hit, bool application) {
-        using Entry = LumeWidgetMenu::Entry;
-        using Role = LumeWidgetMenu::Role;
+        using Entry = IceWidgetMenu::Entry;
+        using Role = IceWidgetMenu::Role;
         std::vector<Entry> entries;
         if (!application) {
             entries = {
@@ -958,7 +958,7 @@ struct MenuBarRuntime::Impl {
             if (message == self->taskbarCreated && self->taskbarCreated) {
                 bar->registered = bar->appBarPositioned = false; self->Queue(true); return 0;
             }
-            if (message == LumeMaterialStatusChangedMessage) { self->CheckMaterial(*bar); return 0; }
+            if (message == IceMaterialStatusChangedMessage) { self->CheckMaterial(*bar); return 0; }
             switch (message) {
             case WM_TIMER:
                 if (w == MaterialStartTimer) { self->CheckMaterial(*bar, true); return 0; }

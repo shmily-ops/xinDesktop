@@ -190,12 +190,12 @@ OrganizerLayout LayoutOrganizer(float width,float height,const organizer::Collec
     }
     return result;
 }
-std::vector<LumeMaterialPanel> OrganizerSearchPanels(const OrganizerLayout& layout,const OrganizerViewState& view){
+std::vector<IceMaterialPanel> OrganizerSearchPanels(const OrganizerLayout& layout,const OrganizerViewState& view){
     if(layout.collapsed||view.unfold<=0.f)return {};
     auto button=layout.search;
     const float inset=(1-view.unfold)*button.height/2;
     button.x+=inset;button.y+=inset;button.width-=2*inset;button.height-=2*inset;
-    std::vector<LumeMaterialPanel> panels{{button.x,button.y,button.width,button.height,-1}};
+    std::vector<IceMaterialPanel> panels{{button.x,button.y,button.width,button.height,-1}};
     if(view.searchOpen){
         const auto input=layout.searchInput;
         const float height=input.height+4;

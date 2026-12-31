@@ -9,7 +9,7 @@
 namespace lume::remake {
 namespace {
 using D2D1::ColorF;
-using Picker = LumeWidgetColorPicker;
+using Picker = IceWidgetColorPicker;
 constexpr float Left = 37, Side = 242, Right = Left + Side, FieldTop = 63, PaletteTop = 412;
 constexpr unsigned Colors[] = {
     0x57baff, 0x8bf6e3, 0x93f750, 0xffed72, 0xff9c8e, 0xff97ca,
@@ -19,7 +19,7 @@ constexpr unsigned Colors[] = {
     0xffffff, 0xd5d5d7, 0x939295, 0x5e5d60, 0x2c2c2e, 0x000000
 };
 constexpr float Cell = Side / 6;
-unsigned RGBValue(LumeWidgetColor c) { return (c.red << 16) | (c.green << 8) | c.blue; }
+unsigned RGBValue(IceWidgetColor c) { return (c.red << 16) | (c.green << 8) | c.blue; }
 
 bool CopyCode(HWND owner, const std::wstring& code) {
     const auto size = (code.size() + 1) * sizeof(wchar_t);
@@ -53,11 +53,11 @@ bool Gradient(SettingsCanvas& canvas, D2D1_RECT_F rect, const D2D1_GRADIENT_STOP
 }
 }
 
-WidgetColorPanel::WidgetColorPanel(LumeWidgetColor initial, COLORREF defaults)
+WidgetColorPanel::WidgetColorPanel(IceWidgetColor initial, COLORREF defaults)
     : defaults_{GetRValue(defaults), GetGValue(defaults), GetBValue(defaults), 255} {
     Set(initial);
 }
-void WidgetColorPanel::Set(LumeWidgetColor color) {
+void WidgetColorPanel::Set(IceWidgetColor color) {
     color_ = color;
     Picker::ToHSB(color, hue_, saturation_, brightness_);
     const auto* match = std::find(std::begin(Colors), std::end(Colors), RGBValue(color));

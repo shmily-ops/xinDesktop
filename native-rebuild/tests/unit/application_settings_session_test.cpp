@@ -82,7 +82,7 @@ void VerifyDataDirectoryChoice() {
     auto file = std::make_shared<File>();
     ApplicationSettingsOptions options;
     options.verification = true;
-    options.testPorts = {file, std::make_shared<Startup>(), std::make_shared<Transport>(), L"C:\\Lume\\LumeShell.exe"};
+    options.testPorts = {file, std::make_shared<Startup>(), std::make_shared<Transport>(), L"C:\\Lume\\IceShell.exe"};
     options.dataDirectory = active;
     options.dataDirectoryError = "data-move";
     std::string initial, next, saved;
@@ -150,7 +150,7 @@ void VerifyDefaultAutostartBoundary() {
         auto transport = std::make_shared<Transport>();
         ApplicationSettingsOptions options;
         options.verification = verification;
-        options.testPorts = {file, startup, transport, L"C:\\Lume\\LumeShell.exe"};
+        options.testPorts = {file, startup, transport, L"C:\\Lume\\IceShell.exe"};
         ApplicationSettingsSession session(GetModuleHandleW(nullptr), options, {}, [](bool) { return true; });
         Check(startup->reads == 0 && startup->writes == 0 && file->value.status == ReadStatus::Missing,
               "会话构造只读配置，不注册或持久化默认值");
@@ -173,7 +173,7 @@ void VerifyDefaultAutostartBoundary() {
     legacyStartup->value = EnabledStartupEntry(L"\"C:\\Lume\\lume.exe\" -tray-only");
     ApplicationSettingsOptions legacyVerification;
     legacyVerification.verification = true;
-    legacyVerification.testPorts = {disabled, legacyStartup, std::make_shared<Transport>(), L"C:\\Lume\\LumeShell.exe"};
+    legacyVerification.testPorts = {disabled, legacyStartup, std::make_shared<Transport>(), L"C:\\Lume\\IceShell.exe"};
     ApplicationSettingsSession legacySession(GetModuleHandleW(nullptr), legacyVerification, {}, [](bool) { return true; });
     Check(legacySession.Restore() && Pump([&] { return !legacySession.HasWork(); }) &&
           legacyStartup->writes == 0 && legacySession.Preferences().autostart &&
@@ -195,7 +195,7 @@ void VerifyDefaultAutostartBoundary() {
     ApplicationSettingsOptions deferred;
     deferred.restoreStartup = false;
     deferred.testPorts = {deferredFile, deferredStartup, std::make_shared<Transport>(),
-                          L"C:\\Lumedesktop\\LumeRemake.exe"};
+                          L"C:\\Lumedesktop\\IceRemake.exe"};
     ApplicationSettingsSession deferredSession(GetModuleHandleW(nullptr), deferred, {}, [](bool) { return true; });
     Check(deferredSession.Restore() && Pump([&] { return !deferredSession.HasWork(); }) &&
           deferredStartup->writes == 0 && deferredFile->value.status == ReadStatus::Missing,
@@ -216,8 +216,8 @@ void VerifyDefaultAutostartBoundary() {
     const auto remakeStartup = std::make_shared<Startup>();
     ApplicationSettingsOptions remake;
     remake.startupValueName = remake.startupProductName = L"Lumedesktop";
-    remake.testPorts = {remakeFile, remakeStartup, std::make_shared<Transport>(), L"C:\\Program Files\\LumeRemake\\LumeRemake.exe"};
-    const auto tray = EnabledStartupEntry(L"\"C:\\Program Files\\LumeRemake\\LumeRemake.exe\" --tray-only");
+    remake.testPorts = {remakeFile, remakeStartup, std::make_shared<Transport>(), L"C:\\Program Files\\LumeRemake\\IceRemake.exe"};
+    const auto tray = EnabledStartupEntry(L"\"C:\\Program Files\\LumeRemake\\IceRemake.exe\" --tray-only");
     {
         ApplicationSettingsSession first(GetModuleHandleW(nullptr), remake, {}, [](bool) { return true; });
         Check(first.Restore() && Pump([&] { return !first.HasWork(); }) &&
@@ -265,7 +265,7 @@ void VerifyRuntimeErrorAtPageBoundary() {
     transport->current = true;
     ApplicationSettingsOptions options;
     options.verification = true;
-    options.testPorts = {file, startup, transport, L"C:\\Lume\\LumeShell.exe"};
+    options.testPorts = {file, startup, transport, L"C:\\Lume\\IceShell.exe"};
     const Performance confirmed{};
     const auto requested = CustomPerformance("ignore");
     auto runtime = confirmed;
@@ -323,9 +323,9 @@ void VerifyPreferenceSaveOnExit() {
         auto file = std::make_shared<File>();
         file->value = {ReadStatus::Loaded, EncodePreferences(initial)};
         auto startup = std::make_shared<Startup>();
-        startup->value = EnabledStartupEntry(*StartupCommand(L"C:/Lume/LumeShell.exe"));
+        startup->value = EnabledStartupEntry(*StartupCommand(L"C:/Lume/IceShell.exe"));
         ApplicationSettingsOptions options; options.verification = true;
-        options.testPorts = {file, startup, std::make_shared<Transport>(), L"C:/Lume/LumeShell.exe"};
+        options.testPorts = {file, startup, std::make_shared<Transport>(), L"C:/Lume/IceShell.exe"};
         std::atomic<bool> entered{false}, release{false};
         int notifications = 0;
         ApplicationSettingsSession session(GetModuleHandleW(nullptr), options,
@@ -387,7 +387,7 @@ int main(int argc, char** argv) {
     auto transport = std::make_shared<Transport>();
     ApplicationSettingsOptions options;
     options.verification = true;
-    options.testPorts = {file, startup, transport, L"C:\\Lume Native\\LumeShell.exe"};
+    options.testPorts = {file, startup, transport, L"C:\\Lume Native\\IceShell.exe"};
     startup->value = EnabledStartupEntry(*StartupCommand(options.testPorts.executablePath));
     const auto owner = GetCurrentThreadId();
     std::atomic<int> performanceCalls{0};

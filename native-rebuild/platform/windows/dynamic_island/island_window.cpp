@@ -32,7 +32,7 @@
 #include "platform/windows/widget_ui/text_fit.h"
 #include "platform/windows/widget_ui/desktop_level.h"
 #include "platform/windows/dock/frame_clock.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "platform/windows/material/acrylic_background.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include <objidl.h>
@@ -439,7 +439,7 @@ struct IslandWindow::Impl {
     bool watchingOutside=false;
     bool menuOpen = false, animating = false;
     WidgetMaterialRuntime glass;
-    LumeMaterialParameters lastGlass{};
+    IceMaterialParameters lastGlass{};
     EditWidget editWidget;
     static inline std::vector<Impl*> instances;
     static inline HHOOK outsideHook=nullptr;  // Shared only while at least one island is expanded.
@@ -760,7 +760,7 @@ struct IslandWindow::Impl {
     IslandAnimationSpeed trajectorySpeed=IslandAnimationSpeed::Normal;
     IslandBounce trajectoryBounce=IslandBounce::Normal;
     Motion sampled{};
-    std::vector<LumeMaterialKeyframe> keyframes;
+    std::vector<IceMaterialKeyframe> keyframes;
     std::vector<float> shapeFrames;
     std::array<Spring*, 6> Springs() { return {&width, &height, &presence, &tuck, &pageFade,&shape}; }
     static LONGLONG QpcFrequency() {
@@ -971,7 +971,7 @@ struct IslandWindow::Impl {
             const float w = std::clamp(m.x[0], 1.f, CanvasWidth), h = std::clamp(m.x[1], 1.f, CanvasHeight);
             const float tucked = static_cast<float>(info.rcMonitor.top + Px(TuckedSliver)) - h * px;
             const float y = shown + (tucked - shown) * std::clamp(m.x[3], 0.f, 1.2f);
-            LumeMaterialKeyframe k{};
+            IceMaterialKeyframe k{};
             k.lensX = (center - w * px / 2 - static_cast<float>(window.left)) / dipScale;
             k.lensY = (y - static_cast<float>(window.top)) / dipScale;
             k.lensWidth = w * scale;
@@ -987,7 +987,7 @@ struct IslandWindow::Impl {
     void SubmitGlass() {
         if (!Glass() || !visible || suppressed) { DetachGlass(); return; }
         const float scale = static_cast<float>(CanvasDpi()) / static_cast<float>(dpi);
-        LumeMaterialParameters p{};
+        IceMaterialParameters p{};
         p.size = sizeof(p);
         p.owner = hwnd;
         p.frosted = display.material == IslandMaterial::Frosted;
@@ -3570,13 +3570,13 @@ struct IslandWindow::Impl {
     }
     void StagedMenu(std::size_t index,POINT point){
         if(index>=tools->files.size())return;
-        const std::vector<LumeWidgetMenu::Action> actions{
+        const std::vector<IceWidgetMenu::Action> actions{
             {view.english?L"Open":L"打开",1,true},
             {view.english?L"Copy":L"复制",2,true},
             {view.english?L"Cut":L"剪切",3,true},
             {view.english?L"Remove from tray":L"移出暂存",4,true}};
         menuOpen=true;KillTimer(hwnd,CollapseTimer);
-        const auto chosen=LumeWidgetMenu::ShowItems(hwnd,point,actions,true);
+        const auto chosen=IceWidgetMenu::ShowItems(hwnd,point,actions,true);
         menuOpen=false;
         if(index>=tools->files.size())return;
         if(chosen==1)OpenStaged(index);
@@ -3586,12 +3586,12 @@ struct IslandWindow::Impl {
     void FileMenu() {
         if(!tools->stashEnabled)return;
         POINT at{};GetCursorPos(&at);
-        std::vector<LumeWidgetMenu::Action> actions;
+        std::vector<IceWidgetMenu::Action> actions;
         actions.push_back({view.english?L"Copy all files":L"复制全部暂存文件",1,!tools->files.empty()});
         actions.push_back({view.english?L"Clear file tray":L"清空暂存（不删除文件）",2,!tools->files.empty()});
         for(std::size_t i=0;i<tools->files.size();++i)actions.push_back({std::filesystem::path(tools->files[i]).filename().wstring(),static_cast<UINT>(100+i),true});
         if(tools->files.empty())actions.push_back({view.english?L"Drop files onto the island":L"将文件拖到灵动岛即可暂存",0,false});
-        menuOpen=true;const auto command=LumeWidgetMenu::ShowItems(hwnd,at,actions);menuOpen=false;
+        menuOpen=true;const auto command=IceWidgetMenu::ShowItems(hwnd,at,actions);menuOpen=false;
         if(command==2){tools->files.clear();compactData.files=0;stagedCount=0;SyncFileIcons();NotifyTools();Activity();if(page==IslandPage::Files)Place();else Animate();return;}
         std::vector<std::wstring> chosen;
         if(command==1)chosen=tools->files;
@@ -3748,7 +3748,7 @@ struct IslandWindow::Impl {
         menuOpen = true;
         KillTimer(hwnd, CollapseTimer);
         const bool frosted = display.material == IslandMaterial::Frosted, none = display.material == IslandMaterial::None;
-        const UINT command = LumeWidgetMenu::ShowIsland(hwnd, at, frosted, none, editCountdown, display.offersAcrylic, Acrylic());
+        const UINT command = IceWidgetMenu::ShowIsland(hwnd, at, frosted, none, editCountdown, display.offersAcrylic, Acrylic());
         menuOpen = false;
         Gdiplus::GdiplusShutdown(token);
         using dynamic_island::Action;
@@ -3756,7 +3756,7 @@ struct IslandWindow::Impl {
         case 7: if (act) act(Action::MaterialNone); break;
         case 8: if (act) act(Action::MaterialLiquid); break;
         case 9: if (act) act(Action::MaterialFrosted); break;
-        case LumeWidgetMenu::AcrylicCommand: if (act) act(Action::MaterialAcrylic); break;
+        case IceWidgetMenu::AcrylicCommand: if (act) act(Action::MaterialAcrylic); break;
         case 11: if (act) act(Action::Settings); break;
         case 12: if(editWidget)editWidget(dynamic_island::ExpandedWidget::Countdown,hwnd);break;
         case 1: if (act) act(Action::Close); break;  // May stop this window.

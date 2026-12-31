@@ -14,11 +14,11 @@
 .\Build.cmd
 ```
 
-脚本通过 `vswhere` 加载 x64 MSVC 环境，使用 `native-rebuild` 下的 `settings-shell` 预设。输出为 `build-artifacts\native-rebuild\settings-shell\LumeShell.exe`。此步骤不需要下载安装器；只编译时缺少独立分发的任务栏组件、动态壁纸播放器和部分字体。可设置环境变量 `CMAKE_BUILD_PARALLEL_LEVEL` 限制编译并行度。
+脚本通过 `vswhere` 加载 x64 MSVC 环境，使用 `native-rebuild` 下的 `settings-shell` 预设。输出为 `build-artifacts\native-rebuild\settings-shell\IceShell.exe`。此步骤不需要下载安装器；只编译时缺少独立分发的任务栏组件、动态壁纸播放器和部分字体。可设置环境变量 `CMAKE_BUILD_PARALLEL_LEVEL` 限制编译并行度。
 
 ## 生成安装包
 
-在 [1.2.0 发布页](https://github.com/HloongDev/Lumedesktop/releases/tag/v1.2.0) 下载 `LumeSetup-1.2.0.exe`。任选一种方式：
+在 [1.2.0 发布页](https://github.com/HloongDev/Lumedesktop/releases/tag/v1.2.0) 下载 `LumeSetup-1.2.0.exe`（仅作为上游运行时输入）。任选一种方式：
 
 ```powershell
 .\Build.cmd -Installer "D:\Downloads\LumeSetup-1.2.0.exe"
@@ -33,7 +33,7 @@
 
 `Prepare-Runtime.ps1` 校验并准备 `mpv.exe`、`d3dcompiler_43.dll` 和 6 个时钟字体。`Prepare-Taskbar.ps1` 校验并准备含 x64、ARM64、运行库、框架及许可的 38 项任务栏依赖。对应的 TranslucentTB 源码版本和修改见 [SOURCE.md](native-rebuild/vendor/taskbar-runtime/2026.1/SOURCE.md)。外部文件的使用条款见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
-其余文件从本仓库编译或按清单复制。安装包输出到 `build-artifacts\native-rebuild\package-remake\<时间戳>\LumeSetup-1.2.0.exe`。打包脚本解包校验文件数量、每项 SHA-256、版本、安装目录规则和播放器启动。查看同目录的 `verification.json`、`build.log`、`compile.log` 和 `extract.log`。这些本地文件可能包含你的目录名，请勿原样公开。
+其余文件从本仓库编译或按清单复制。安装包输出到 `build-artifacts\native-rebuild\package-remake\<时间戳>\IceSetup-1.2.0.exe`。打包脚本解包校验文件数量、每项 SHA-256、版本、安装目录规则和播放器启动。查看同目录的 `verification.json`、`build.log`、`compile.log` 和 `extract.log`。这些本地文件可能包含你的目录名，请勿原样公开。
 
 ## 与签名发行版的区别
 

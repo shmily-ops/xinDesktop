@@ -1,8 +1,8 @@
 # Included by package-remake.ps1. The selected private key stays in its provider.
 function Get-RemakeOwnedSigningFiles {
-    @('LumeShell.exe', 'LumeSetupShutdown.exe', 'LumeGlass.dll', 'LumeIconHost.exe',
-        'LumeMinimizeHost32.exe', 'LumeMinimizeHook32.dll', 'LumeMinimizeHost64.exe',
-        'LumeMinimizeHook64.dll', 'wallpaper-runtime\lume-mpv-stream.dll')
+    @('IceShell.exe', 'IceSetupShutdown.exe', 'IceGlass.dll', 'IceIconHost.exe',
+        'IceMinimizeHost32.exe', 'IceMinimizeHook32.dll', 'IceMinimizeHost64.exe',
+        'IceMinimizeHook64.dll', 'wallpaper-runtime\lume-mpv-stream.dll')
 }
 
 function Get-RemakeTaskbarEvidence {
@@ -86,7 +86,7 @@ function Initialize-RemakeSignedBuild {
             Get-Content -LiteralPath (Join-Path $Output 'configure.log') -Tail 30 | Out-Host
             throw "Build configuration failed. See $Output\configure.log"
         }
-        & cmake --build $Bin --target LumeSettingsShell LumeIconHost --parallel $env:CMAKE_BUILD_PARALLEL_LEVEL *> (Join-Path $Output 'build.log')
+        & cmake --build $Bin --target LumeSettingsShell IceIconHost --parallel $env:CMAKE_BUILD_PARALLEL_LEVEL *> (Join-Path $Output 'build.log')
         if ($LASTEXITCODE) {
             Get-Content -LiteralPath (Join-Path $Output 'build.log') -Tail 30 | Out-Host
             throw "Package build failed. See $Output\build.log"

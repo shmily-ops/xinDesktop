@@ -3,7 +3,7 @@
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/radial/radial_shortcut.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "platform/windows/material/annular_region.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include <windowsx.h>
@@ -94,7 +94,7 @@ struct RadialWindow::Impl {
         if(!canvas->Finish(bitmap))return false;
         if(!surface.Present(window,bitmap))return false;
         if(transparent||acrylic){material.Detach();return true;}
-        LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=frosted;p.opticalProfile=1;p.lightForeground=1;
+        IceMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=frosted;p.opticalProfile=1;p.lightForeground=1;
         p.cornerRadius=160;p.innerRadius=76;p.studioScope=lume::platform::windows::glass_scope::Radial;
         BOOL animate=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animate,0);p.reducedMotion=!animate;
         if(material.State()==WidgetMaterialState::Detached)material.Attach(p);else material.Update(p);
@@ -122,7 +122,7 @@ struct RadialWindow::Impl {
         Gdiplus::GdiplusStartupInput input;ULONG_PTR token=0;
         if(Gdiplus::GdiplusStartup(&token,&input,nullptr)!=Gdiplus::Ok)return;
         menu=true;SetPropW(window,L"LumeRadialMenuActive",reinterpret_cast<HANDLE>(1));
-        const UINT result=LumeWidgetMenu::ShowRadial(window,point,frosted,transparent,true,acrylic);
+        const UINT result=IceWidgetMenu::ShowRadial(window,point,frosted,transparent,true,acrylic);
         RemovePropW(window,L"LumeRadialMenuActive");menu=false;Gdiplus::GdiplusShutdown(token);
         if(result&&action)action(result);
     }
@@ -152,7 +152,7 @@ struct RadialWindow::Impl {
             case RadialShortcut::ReleaseMessage:if(self->action)self->action(Dismiss);return 0;
             case WM_DISPLAYCHANGE:if(self->action)self->action(Dismiss);return 0;
             case WM_TIMER:if(w==101&&self->action)self->action(101);return 0;
-            case LumeMaterialStatusChangedMessage:self->Notify();return 0;
+            case IceMaterialStatusChangedMessage:self->Notify();return 0;
             case WM_NCDESTROY:SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);if(self->window==hwnd)self->window=nullptr;break;
         }
         return DefWindowProcW(hwnd,message,w,l);

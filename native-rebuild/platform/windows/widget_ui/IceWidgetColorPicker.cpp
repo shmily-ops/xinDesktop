@@ -3,7 +3,7 @@
 #include "platform/windows/widget_ui/ui_font.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
 #include "platform/windows/widget_ui/direct_write_edit.h"
-#include "LumeWidgetColorPicker.h"
+#include "IceWidgetColorPicker.h"
 #include "platform/windows/rounded_window_surface.h"
 
 #include <array>
@@ -11,7 +11,7 @@
 
 namespace
 {
-constexpr WCHAR kWindowClass[] = L"LumeWidgetColorPickerWindow";
+constexpr WCHAR kWindowClass[] = L"IceWidgetColorPickerWindow";
 constexpr int kLogicalWidth = 320;
 constexpr int kLogicalHeight = 620;
 constexpr int kEditHex = 5101;
@@ -31,7 +31,7 @@ constexpr COLORREF kPresetColors[] =
 
 // The first swatch is the default of whatever is being coloured, so it can be picked again.
 thread_local COLORREF firstPreset = RGB(44, 44, 46);
-thread_local LumeWidgetColorPicker::Presenter pickerPresenter = nullptr;
+thread_local IceWidgetColorPicker::Presenter pickerPresenter = nullptr;
 COLORREF Preset(int i) { return i == 0 ? firstPreset : kPresetColors[i]; }
 
 struct PickerState
@@ -40,7 +40,7 @@ struct PickerState
 	HWND owner = nullptr;
 	std::array<HWND, 5> edits = {};
 	HFONT editFont = nullptr;
-	LumeWidgetColor color = {};
+	IceWidgetColor color = {};
 	double hue = 0.0;
 	double tone = 0.5;
 	double scale = 1.0;
@@ -63,14 +63,14 @@ BYTE ClampByte(int value)
 	return (BYTE)min(255, max(0, value));
 }
 
-Gdiplus::Color ToGdiColor(const LumeWidgetColor& color, BYTE alpha = 255)
+Gdiplus::Color ToGdiColor(const IceWidgetColor& color, BYTE alpha = 255)
 {
 	return Gdiplus::Color(alpha, color.red, color.green, color.blue);
 }
 
 }
 
-LumeWidgetColor LumeWidgetColorPicker::FromHSB(double hue, double saturation, double brightness, BYTE alpha)
+IceWidgetColor IceWidgetColorPicker::FromHSB(double hue, double saturation, double brightness, BYTE alpha)
 {
 	hue -= floor(hue);
 	const double chroma = brightness * saturation;
@@ -100,7 +100,7 @@ LumeWidgetColor LumeWidgetColorPicker::FromHSB(double hue, double saturation, do
 	};
 }
 
-void LumeWidgetColorPicker::ToHSB(LumeWidgetColor color, double& hue, double& saturation, double& brightness)
+void IceWidgetColorPicker::ToHSB(IceWidgetColor color, double& hue, double& saturation, double& brightness)
 {
 	const double red = color.red / 255.0;
 	const double green = color.green / 255.0;
@@ -135,7 +135,7 @@ namespace
 void SyncModelFromColor(PickerState* state)
 {
 	double saturation, brightness;
-	LumeWidgetColorPicker::ToHSB(state->color, state->hue, saturation, brightness);
+	IceWidgetColorPicker::ToHSB(state->color, state->hue, saturation, brightness);
 	state->tone = brightness > 0.995
 		? saturation * 0.5
 		: 1.0 - brightness * 0.5;
@@ -156,7 +156,7 @@ void SyncColorFromModel(PickerState* state)
 		saturation = 1.0;
 		value = (1.0 - state->tone) * 2.0;
 	}
-	state->color = LumeWidgetColorPicker::FromHSB(state->hue, saturation, value, state->color.alpha);
+	state->color = IceWidgetColorPicker::FromHSB(state->hue, saturation, value, state->color.alpha);
 }
 
 void SetEditText(HWND edit, const WCHAR* value)
@@ -184,7 +184,7 @@ void UpdateEdits(PickerState* state)
 	state->updatingEdits = false;
 }
 
-bool ParseHex(const WCHAR* text, LumeWidgetColor& color)
+bool ParseHex(const WCHAR* text, IceWidgetColor& color)
 {
 	if (*text == L'#') ++text;
 	if (wcslen(text) != 6) return false;
@@ -287,7 +287,7 @@ void DrawHueRing(Gdiplus::Graphics& graphics, const PickerState* state)
 	for (int degree = 0; degree < 360; ++degree)
 	{
 		const double angle = (degree - 90) * 3.14159265358979323846 / 180.0;
-		const LumeWidgetColor hueColor = LumeWidgetColorPicker::FromHSB(degree / 360.0, 1.0, 1.0, 255);
+		const IceWidgetColor hueColor = IceWidgetColorPicker::FromHSB(degree / 360.0, 1.0, 1.0, 255);
 		Gdiplus::Pen pen(ToGdiColor(hueColor), 2.2f);
 		graphics.DrawLine(&pen,
 			centerX + (float)cos(angle) * innerRadius,
@@ -332,7 +332,7 @@ void DrawValueSlider(Gdiplus::Graphics& graphics, const PickerState* state)
 			saturation = 1.0;
 			value = (1.0 - tone) * 2.0;
 		}
-		Gdiplus::Pen pen(ToGdiColor(LumeWidgetColorPicker::FromHSB(state->hue, saturation, value, 255)));
+		Gdiplus::Pen pen(ToGdiColor(IceWidgetColorPicker::FromHSB(state->hue, saturation, value, 255)));
 		graphics.DrawLine(&pen, x + pixel, y, x + pixel, y + height);
 	}
 	Gdiplus::Pen border(Gdiplus::Color(255, 200, 200, 200));
@@ -395,7 +395,7 @@ void DrawPresets(Gdiplus::Graphics& graphics, const PickerState*)
 		const int column = i % 7;
 		const float centerX = 45.0f + column * 38.5f;
 		const float centerY = 482.0f + row * 40.0f;
-		const LumeWidgetColor color =
+		const IceWidgetColor color =
 		{
 			GetRValue(Preset(i)), GetGValue(Preset(i)),
 			GetBValue(Preset(i)), 255
@@ -722,12 +722,12 @@ return window ? GetDpiForWindow(window) : 96;
 }
 }
 
-void LumeWidgetColorPicker::SetPresenter(Presenter presenter)
+void IceWidgetColorPicker::SetPresenter(Presenter presenter)
 {
 	pickerPresenter = presenter;
 }
 
-bool LumeWidgetColorPicker::Show(HWND owner, LumeWidgetColor& color, COLORREF defaultColor)
+bool IceWidgetColorPicker::Show(HWND owner, IceWidgetColor& color, COLORREF defaultColor)
 {
 	if (pickerPresenter) {
 		auto candidate = color;

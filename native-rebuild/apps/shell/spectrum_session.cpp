@@ -5,9 +5,9 @@
 #include "platform/windows/spectrum/spectrum_capture.h"
 #include "platform/windows/spectrum/spectrum_view.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
-#include "platform/windows/widget_ui/LumeWidgetPositionEditor.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetPositionEditor.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "platform/windows/widget_ui/resource.h"
 #include <objidl.h>
 #include <gdiplus.h>
@@ -52,7 +52,7 @@ struct SpectrumSession::Impl{
             if(Gdiplus::GdiplusStartup(&token,&input,nullptr)!=Gdiplus::Ok)return 0u;
             // The size submenu lists 50..300% in steps of ten.
             const int percent=(spectrum::ScalePercent(bounds)+5)/10*10;
-            const auto result=LumeWidgetMenu::ShowSpectrum(owner,point,prefs,percent,bounds.x,bounds.y,create?L"新建频谱":nullptr);
+            const auto result=IceWidgetMenu::ShowSpectrum(owner,point,prefs,percent,bounds.x,bounds.y,create?L"新建频谱":nullptr);
             Gdiplus::GdiplusShutdown(token);return result;
         };
         ports.command=[this](UINT command,const widget::Preferences& bounds){MenuCommand(command,bounds);};
@@ -83,9 +83,9 @@ struct SpectrumSession::Impl{
         if(stopped||applying||!IsWindow(owner))return {};
         PickerGraphics graphics;
         const auto& b=prefs.blocks;
-        LumeWidgetColor color{static_cast<BYTE>((b.color>>16)&255),static_cast<BYTE>((b.color>>8)&255),
+        IceWidgetColor color{static_cast<BYTE>((b.color>>16)&255),static_cast<BYTE>((b.color>>8)&255),
                               static_cast<BYTE>(b.color&255),static_cast<BYTE>(b.alpha)};
-        if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,RGB(255,255,255))||stopped||!IsWindow(owner))return {};
+        if(!graphics.Ready()||!IceWidgetColorPicker::Show(owner,color,RGB(255,255,255))||stopped||!IsWindow(owner))return {};
         auto next=prefs;next.blocks.color=(color.red<<16)|(color.green<<8)|color.blue;next.blocks.alpha=color.alpha;
         return Apply(next);
     }
@@ -211,12 +211,12 @@ struct SpectrumSession::Impl{
         }
         auto next=prefs;
         if(command>=30&&command<=32)next.style=static_cast<spectrum::Style>(command-30);
-        else if(command>=LumeWidgetMenu::SpectrumWidthBase+spectrum::MinBarWidth&&
-                command<=LumeWidgetMenu::SpectrumWidthBase+spectrum::MaxBarWidth)
-            next.Current().barWidth=static_cast<int>(command-LumeWidgetMenu::SpectrumWidthBase);
-        else if(command>=LumeWidgetMenu::SpectrumGapBase+spectrum::MinBarGap&&
-                command<=LumeWidgetMenu::SpectrumGapBase+spectrum::MaxBarGap)
-            next.Current().barGap=static_cast<int>(command-LumeWidgetMenu::SpectrumGapBase);
+        else if(command>=IceWidgetMenu::SpectrumWidthBase+spectrum::MinBarWidth&&
+                command<=IceWidgetMenu::SpectrumWidthBase+spectrum::MaxBarWidth)
+            next.Current().barWidth=static_cast<int>(command-IceWidgetMenu::SpectrumWidthBase);
+        else if(command>=IceWidgetMenu::SpectrumGapBase+spectrum::MinBarGap&&
+                command<=IceWidgetMenu::SpectrumGapBase+spectrum::MaxBarGap)
+            next.Current().barGap=static_cast<int>(command-IceWidgetMenu::SpectrumGapBase);
         else if(command>=IDM_LUME_WIDGET_SIZE_FIRST&&command<=IDM_LUME_WIDGET_SIZE_LAST){
             // Keep a position the user just dragged to.
             next.window.x=bounds.x;next.window.y=bounds.y;next.window.placed=bounds.placed;
@@ -225,7 +225,7 @@ struct SpectrumSession::Impl{
         else if(command==IDM_LUME_WIDGET_POSITION){
             int x=bounds.x,y=bounds.y;
             const auto owner=window.Handle();
-            if(!owner||!LumeWidgetPositionEditor::Show(owner,x,y)||stopped||!window.Handle())return;
+            if(!owner||!IceWidgetPositionEditor::Show(owner,x,y)||stopped||!window.Handle())return;
             next.window=bounds;next.window.x=x;next.window.y=y;next.window.placed=true;
         }
         else if(command==IDM_LUME_WIDGET_CENTER||command==IDM_LUME_WIDGET_CENTER_HORIZONTAL){

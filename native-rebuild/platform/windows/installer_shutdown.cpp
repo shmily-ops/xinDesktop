@@ -164,8 +164,8 @@ InstallShutdownResult StopInstalledLume(const fs::path& directory, InstallShutdo
     while (root.has_relative_path() && !root.has_filename()) root = root.parent_path();
     if (root.empty() || root == root.root_path()) return InstallShutdownResult::InvalidDirectory;
     std::vector<Target> targets;
-    for (const auto* relative : {L"LumeShell.exe", L"LumeRemake.exe", L"LumeLauncher.exe", L"LumeMusicHost.exe",
-        L"LumeIconHost.exe", L"LumeMinimizeHost32.exe", L"LumeMinimizeHost64.exe",
+    for (const auto* relative : {L"IceShell.exe", L"IceRemake.exe", L"LumeLauncher.exe", L"LumeMusicHost.exe",
+        L"IceIconHost.exe", L"IceMinimizeHost32.exe", L"IceMinimizeHost64.exe",
         L"wallpaper-runtime\\mpv.exe"}) {
         const auto path = root / relative;
         const auto image = Canonical(path);
@@ -174,7 +174,7 @@ InstallShutdownResult StopInstalledLume(const fs::path& directory, InstallShutdo
         if (image.size() <= prefix.size() || !Same(image.substr(0, prefix.size()), prefix) ||
             (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)))
             return InstallShutdownResult::InvalidDirectory;
-        const auto exit = Same(relative, L"LumeShell.exe") || Same(relative, L"LumeRemake.exe") ?
+        const auto exit = Same(relative, L"IceShell.exe") || Same(relative, L"IceRemake.exe") ?
             ExitRequest::Shell : ExitRequest::None;
         targets.push_back({image, exit});
     }

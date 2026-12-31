@@ -29,8 +29,8 @@ namespace {
 unsigned menuPresentations = 0;
 UINT menuSelection = 0;
 MenuKind menuKind = MenuKind::Standard;
-std::vector<LumeWidgetMenu::Entry> menuEntries;
-std::optional<UINT> PresentFixtureMenu(HWND, POINT, const std::vector<LumeWidgetMenu::Entry>& entries, MenuKind kind) {
+std::vector<IceWidgetMenu::Entry> menuEntries;
+std::optional<UINT> PresentFixtureMenu(HWND, POINT, const std::vector<IceWidgetMenu::Entry>& entries, MenuKind kind) {
     ++menuPresentations;
     menuEntries = entries;
     menuKind = kind;
@@ -360,7 +360,7 @@ void Verify() {
         Require(menuPresentations == 1 && settingsRequests == 1 && menuKind == MenuKind::Start,
             "preferences opens settings from the dedicated start menu");
         const auto verifyRows = [](std::initializer_list<const wchar_t*> labels) {
-            using Role = LumeWidgetMenu::Role;
+            using Role = IceWidgetMenu::Role;
             Require(menuEntries.size() == labels.size(), "six items in four groups");
             size_t index = 0;
             for (auto text : labels) {

@@ -101,7 +101,7 @@ LPARAM ManagerRunningIconPoint(HWND dock) {
     // section's separator and Lume entry.
     const std::vector<dock::Item> layout{
         {dock::Kind::Separator, {}, {}, false},
-        {dock::Kind::Running, "C:\\Lume\\LumeRemake.exe", "Lume", true}
+        {dock::Kind::Running, "C:\\Lume\\IceRemake.exe", "Lume", true}
     };
     RECT client{};
     Check(GetClientRect(dock, &client) != FALSE, "read the Dock input-layer bounds");

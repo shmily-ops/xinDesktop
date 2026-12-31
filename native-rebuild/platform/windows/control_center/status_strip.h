@@ -1,5 +1,5 @@
 #pragma once
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include <functional>
 #include <memory>
 
@@ -11,9 +11,9 @@ public:
     enum class Icon { Tray, Focus, Wifi, Bluetooth, Sound, Battery, Input, Search, Center, Clock, Display };
     using Activate = std::function<void(Icon, RECT, bool)>;
     enum class MenuKind { Standard, Start };
-    using Menu = std::optional<UINT>(*)(HWND, POINT, const std::vector<LumeWidgetMenu::Entry>&, MenuKind);
+    using Menu = std::optional<UINT>(*)(HWND, POINT, const std::vector<IceWidgetMenu::Entry>&, MenuKind);
     static void SetMenu(Menu menu);
-    static std::optional<UINT> PresentMenu(HWND, POINT, const std::vector<LumeWidgetMenu::Entry>&, MenuKind);
+    static std::optional<UINT> PresentMenu(HWND, POINT, const std::vector<IceWidgetMenu::Entry>&, MenuKind);
     static void SetTopBarRegions(const void* owner, const std::vector<RECT>& regions);
     static void InputMenu(HWND owner, RECT anchor, HWND target = nullptr);
     static void ClockMenu(HWND owner, RECT anchor);

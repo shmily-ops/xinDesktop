@@ -7,8 +7,8 @@
 #include "core/organizer/desktop_organization.h"
 #include "core/organizer/organizer_store.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include "platform/windows/widget_ui/resource.h"
 
 #include <objbase.h>
@@ -250,20 +250,20 @@ void CheckPanelColor(DesktopWidgetOptions options, const fs::path& directory, Wi
     Check(widget != nullptr, "find the widget for background selection");
     static thread_local std::optional<unsigned> swatch;
     static thread_local HWND pickerOwner;
-    static thread_local LumeWidgetColor input;
+    static thread_local IceWidgetColor input;
     static thread_local bool accept, menuShown;
-    LumeWidgetMenu::SetWidgetPresenter([](HWND, POINT, const std::vector<LumeWidgetMenu::Entry>& entries)
+    IceWidgetMenu::SetWidgetPresenter([](HWND, POINT, const std::vector<IceWidgetMenu::Entry>& entries)
         -> std::optional<UINT> {
         menuShown = true;
         for (const auto& entry : entries) {
-            if (entry.command != LumeWidgetMenu::PanelColorCommand) continue;
+            if (entry.command != IceWidgetMenu::PanelColorCommand) continue;
             Check(entry.label == L"背景基础色" && entry.enabled && entry.color, "background command and swatch");
             swatch = entry.color;
             return entry.command;
         }
         return 0u;
     });
-    LumeWidgetColorPicker::SetPresenter([](HWND owner, LumeWidgetColor& value, COLORREF) -> std::optional<bool> {
+    IceWidgetColorPicker::SetPresenter([](HWND owner, IceWidgetColor& value, COLORREF) -> std::optional<bool> {
         pickerOwner = owner;
         input = value;
         value = {0x28, 0xb2, 0x9c, 123};
@@ -300,8 +300,8 @@ void CheckPanelColor(DesktopWidgetOptions options, const fs::path& directory, Wi
     Check(widgets.Initialize(options) && settings().at(key) == expected && widgets.Apply(kind, color) &&
         pickerOwner == options.owner && input.red == 0x28 && input.green == 0xb2 && input.blue == 0x9c &&
         input.alpha == (calendar ? 123 : 255), "the settings picker receives the saved background after restart");
-    LumeWidgetColorPicker::SetPresenter(nullptr);
-    LumeWidgetMenu::SetWidgetPresenter(nullptr);
+    IceWidgetColorPicker::SetPresenter(nullptr);
+    IceWidgetMenu::SetWidgetPresenter(nullptr);
     widgets.Shutdown();
 }
 
@@ -314,10 +314,10 @@ void CheckPerformanceColor(DesktopWidgetOptions options, const fs::path& directo
     const auto widget = FindWindowW(L"LumeNativeDesktopWidget", L"Lume 性能");
     Check(widget != nullptr, "find performance window");
     static thread_local std::optional<unsigned> swatch;
-    static thread_local LumeWidgetColor input;
+    static thread_local IceWidgetColor input;
     static thread_local HWND pickerOwner;
     static thread_local bool accept, menuShown;
-    LumeWidgetMenu::SetWidgetPresenter([](HWND, POINT, const std::vector<LumeWidgetMenu::Entry>& entries)
+    IceWidgetMenu::SetWidgetPresenter([](HWND, POINT, const std::vector<IceWidgetMenu::Entry>& entries)
         -> std::optional<UINT> {
         menuShown = true;
         for (const auto& entry : entries) {
@@ -327,7 +327,7 @@ void CheckPerformanceColor(DesktopWidgetOptions options, const fs::path& directo
         }
         return 0u;
     });
-    LumeWidgetColorPicker::SetPresenter([](HWND owner, LumeWidgetColor& color, COLORREF) -> std::optional<bool> {
+    IceWidgetColorPicker::SetPresenter([](HWND owner, IceWidgetColor& color, COLORREF) -> std::optional<bool> {
         pickerOwner = owner;
         input = color;
         color = {0x28, 0xb2, 0x9c, 123};
@@ -358,8 +358,8 @@ void CheckPerformanceColor(DesktopWidgetOptions options, const fs::path& directo
         widgets.State(kind).at("color") == "#28b29c", "restore the performance color after restart");
     Check(widgets.Apply(kind, C::PerformanceColor) && pickerOwner == options.owner && input.alpha == 123 &&
         input.red == 0x28 && input.green == 0xb2 && input.blue == 0x9c, "settings receives the restored color and alpha");
-    LumeWidgetColorPicker::SetPresenter(nullptr);
-    LumeWidgetMenu::SetWidgetPresenter(nullptr);
+    IceWidgetColorPicker::SetPresenter(nullptr);
+    IceWidgetMenu::SetWidgetPresenter(nullptr);
     widgets.Shutdown();
 }
 
@@ -789,7 +789,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool todoPage = argc == 3 && std::wstring_view(argv[2]) == L"--todo-page";
     if (argc != 2 && !todoPage) return 2;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    const auto name = L"LumeWidgets-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+    const auto name = L"IceWidgets-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
     const auto desktop = CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     if (!desktop) { std::cerr << "FAIL: create private desktop\n"; return 1; }
     std::string failure;

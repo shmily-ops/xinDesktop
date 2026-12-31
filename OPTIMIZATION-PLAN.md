@@ -40,7 +40,7 @@
 
 | 编号 | 指标                                                               | 方法                                                                                   | 通过线                        |
 | -- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------- |
-| B1 | 静止桌面 120s：LumeShell + mpv + LumeIconHost 平均 / P95 CPU、私有内存峰值、GPU | `Measure-Desktop.ps1 -Build local -Scenario idle -IncludeGpu`（原版用 `-Build original`） | 刷新版不高于原版                   |
+| B1 | 静止桌面 120s：LumeShell + mpv + IceIconHost 平均 / P95 CPU、私有内存峰值、GPU | `Measure-Desktop.ps1 -Build local -Scenario idle -IncludeGpu`（原版用 `-Build original`） | 刷新版不高于原版                   |
 | B2 | 视频壁纸 120s + 前景窗口活动：同 B1                                          | `Measure-Desktop.ps1 -Scenario all -IncludeGpu`                                      | 同上                         |
 | B3 | 全屏游戏 120s：CPU/GPU，壁纸应自动暂停                                        | `Measure-Desktop.ps1 -Scenario fullscreen`                                           | 同上                         |
 | B4 | 动画帧间隔：`frame_ms_buckets` 中位数、P99、`>33ms` 桶                       | `LUME_GLASS_TIMING=1` + `LUME_GLASS_LOG=<dir>`，或设置页 Ctrl+Shift+F9 生成 `render-*.csv`  | P99 与 `>33ms` 桶不高于基线       |
@@ -51,7 +51,7 @@
 
 
 
-* 优化前 ice 基线（`D:\Lume\LumeShell.exe` 12-30 02:55 构建，13,682,688 字节）idle 120s：LumeShell CPU 平均 0.68% / P95 1.17% / P99 1.21% / 最大 1.71%，私有内存峰值 144.0 MB、工作集峰值 186.3 MB、线程峰值 81、句柄峰值 1130。
+* 优化前 ice 基线（`D:\Lume\IceShell.exe` 12-30 02:55 构建，13,682,688 字节）idle 120s：LumeShell CPU 平均 0.68% / P95 1.17% / P99 1.21% / 最大 1.71%，私有内存峰值 144.0 MB、工作集峰值 186.3 MB、线程峰值 81、句柄峰值 1130。
 
 * 优化后 ice（`ac339a8` + `1164158` + `bdd4581` 构建，12-30 05:37 构建，13,031,936 字节，体积 −4.8%）idle 120s 两轮：
 
@@ -64,7 +64,7 @@
 
 * P1-9 验证（`596d442` 构建，12-30 14:21 安装，13,031,936 字节）idle 120s：CPU 平均 0.72% / P95 0.84% / P99 0.93% / 最大 0.97%；私有内存峰值 126.8 MB、工作集峰值 166.9 MB、线程峰值 72（结束时回落到 60）、句柄峰值 1119（结束时 1052）、DWM 平均 0.20%、GPU 引擎均值 1.08%、最大 5%。对比基线：P95 −28%、P99 −23%、最大 −43%；内存/线程/句柄仍低于基线（线程 60–72 vs 81、句柄 1052–1119 vs 1130、私有 −12%、WS −10%）。采样时网易云 + audiodg + 14 个 Edge 进程仍在后台，平均 CPU 与基线 0.68% 的差异属环境噪声。原始数据：`local-idle-20261230-142145-567.csv`、`local-idle-summary-20261230-142350.csv`。
 * P1-6 验证（`a8ff5a3` 构建，12-30 14:52 安装，13,034,496 字节，PID 20720）idle 120s 两轮：第 1 轮 CPU 平均 0.76% / P95 0.95% / P99 1.03% / 最大 1.03%、私有 129.8 MB、WS 170.2 MB、线程峰值 76、句柄峰值 1189；第 2 轮 CPU 平均 0.72% / P95 0.97% / P99 1.04% / 最大 1.19%、私有 128.2 MB、WS 169.2 MB。对比 P1-9：平均 CPU 持平（0.72–0.76 vs 0.72），P95/P99 高约 0.1 个百分点，内存/句柄略高但仍在历史波动区间（此前两轮私有 125.2–129.9 MB、WS 163.7–166.9 MB），且后台网易云 3 进程 + audiodg + Edge 14 进程未隔离；线程级 15s 采样合计 1609.4 ms（单核 10.73%），最热 Highest 线程由 4.30% 降到 3.02%，第二热 2.19% 持平。结论：不构成回归，idle CPU 降幅低于 5s 采样噪声；P1-6 收益主要在唤醒次数与响应速度（mpv `get_property` IPC 4→1 次/秒、Dock/壁纸心跳 3s/500ms→10s/2s）。原始数据：`local-idle-20261230-150951-413.csv`、`local-idle-summary-20261230-151156.csv`、`local-idle-20261230-151531-907.csv`、`local-idle-summary-20261230-151737.csv`。待冒烟：全屏视频自动暂停、切虚拟桌面、Dock 切应用/工作区变化刷新。
-* P1-7 验证（安装版 `D:\Lume\LumeShell.exe`，13,028,864 字节，PID 4592，12-30 15:50:19 启动）idle 120s：CPU 平均 0.40% / P95 0.62% / P99 0.64% / 最大 0.79%；私有内存峰值 145.2 MB、工作集峰值 188.7 MB、线程峰值 63、句柄峰值 1128、DWM 平均 0.18%、子进程 4。对比 P1-6：平均 CPU −45%、P99 1.04→0.64%、线程 76→63，CPU 与线程/句柄改善；私有内存与工作集比 P1-6 高约 16–19 MB（P1-7 只删未接入模块，不应升高内存，疑似运行状态/环境差异），待在安静环境复测确认。原始数据：`local-idle-20261230-160448-617.csv`、`local-idle-summary-20261230-160653.csv`。
+* P1-7 验证（安装版 `D:\Lume\IceShell.exe`，13,028,864 字节，PID 4592，12-30 15:50:19 启动）idle 120s：CPU 平均 0.40% / P95 0.62% / P99 0.64% / 最大 0.79%；私有内存峰值 145.2 MB、工作集峰值 188.7 MB、线程峰值 63、句柄峰值 1128、DWM 平均 0.18%、子进程 4。对比 P1-6：平均 CPU −45%、P99 1.04→0.64%、线程 76→63，CPU 与线程/句柄改善；私有内存与工作集比 P1-6 高约 16–19 MB（P1-7 只删未接入模块，不应升高内存，疑似运行状态/环境差异），待在安静环境复测确认。原始数据：`local-idle-20261230-160448-617.csv`、`local-idle-summary-20261230-160653.csv`。
 * P2-1 / 调度 / 动画数学首批（未推送，待 CI 构建验证）：① P2-1 新增 `platform/windows/thread_util.h`，为玻璃 worker、FrameClock、壁纸 catalog/download/import、图标加载、外部歌词、天气、任务栏、桌面图标观察、系统媒体、UI 主线程命名；仅对明确后台空闲线程启用 EcoQoS，渲染/输入/帧时钟/壁纸 actor 不启用。② 调度：Settings Shell 动画 15ms `SetTimer` 改为逐显示器 VBlank `FrameClock`；控制中心 reveal/navigation 15ms timer 改为 `FrameClock`；桌面时钟翻页 16ms timer 改为 `FrameClock`（Dock/Island 原本已用）。③ 动画数学：新增 `core/ui/motion_math.h`（闭式欠阻尼/临界/过阻尼弹簧、指数逼近、钟形积分）+ `lume-motion-math-test`，`OrganizerMotion` 弹簧迁移到共享实现，公式/参数（ω=26、ζ=0.78）不变。④ 局部更新本批仅完成落点设计（`LayeredSurface` 脏矩形 `UpdateLayeredWindowIndirect` / Dock 图标层），尚无调用方改动，待下一批单独提交。
 * 原版 Lume 基线不再采。B2/B3/B5 未采；B6 上次全绿在 run #13（`da3b7ca`），本轮 CI 结果未见反馈。原始数据：`%LOCALAPPDATA%\LumeLocal\Measurements\local-idle-20261230-132652-706.csv`（基线）、`local-idle-20261230-134839-672.csv`、`local-idle-20261230-135058-684.csv`（优化后）。
 
@@ -169,13 +169,13 @@
 
 * 下一步：P1–P3 计划内项目已全部收口（13 项完成、4 项暂缓），无待实施的计划内改动；后续按用户新需求另行立项。P1-2、P1-5、P3-1、P3-3 维持暂缓。
 
-* 2026-12-30 追加观测：运行中的 ice（`D:\Lume\LumeShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
+* 2026-12-30 追加观测：运行中的 ice（`D:\Lume\IceShell.exe`，优化前构建）15 秒内 LumeShell 线程级 CPU 合计 593.6 ms（约单核 3.95%），其中最热线程 tid 25688 占单核 1.67%，其次 26208/26456 各 0.52%（Highest 优先级）、4292 0.42%、26260 0.31%、21516/24512 各 0.21%。说明 idle 开销集中在 1–2 个渲染 worker 上，后续优化（共享捕获、降重绘）按此优先级推进。
 
 * 2026-12-30 修复音乐卡片暂停闪烁/封面消失：灵动岛紧凑音乐胶囊暂停后保留封面/标题/静置频谱条，不再切回日期/天气；桌面音乐组件与灵动岛对 SMTC 暂停瞬态空会话保留 1.5s 上一帧，避免闪空和封面丢失；同步更新 `island_anchor_test` 期望。
 
 * 2026-12-30 17:26 复测已安装 `6106325`（idle 120s，音乐暂停、频谱静态）：CPU 均值 0.18% / P95 0.28% / 最大 0.29%，WS 166.6MB / 私有 126.8MB，线程 62 / 句柄 1116，DWM 0.012%；对比 P1-7 的 0.40% / WS 188.7MB / 私有 145.2MB。暂停 bug 复测通过：桌面卡片与灵动岛紧凑胶囊暂停后均保留封面/标题，频谱条静止。
 
-* 2026-12-30 18:13 复测已安装 `f749c48`（`D:\Lume\LumeShell.exe` 13,038,080 字节，17:48 构建，PID 24000）：
+* 2026-12-30 18:13 复测已安装 `f749c48`（`D:\Lume\IceShell.exe` 13,038,080 字节，17:48 构建，PID 24000）：
   * 局部更新视觉验证通过：音乐卡片播放键 hover 出现圆形高亮与“播放”提示、移出后无残留；性能卡片数值刷新与桌面时钟分钟变化无残影；Dock 图标 hover 出现窗口预览、移出后无拖影；音乐暂停/恢复时灵动岛紧凑音乐胶囊保持封面/标题，频谱与频谱条绘制完整；关闭设置窗口后桌面正常。
   * idle 120s（音乐暂停、设置窗口关闭、23 样本）：CPU 均值 0.189% / P95 0.31% / P99 0.33% / 最大 0.33%，WS 170.5MB / 私有 129.4MB，线程 65 / 句柄 1174，DWM 0.033%；对比 `6106325` 的 0.18% / 0.28% / 0.29%，CPU 基本持平（差值在采样噪声内），内存差值约 +3.9MB / +2.6MB。
   * 音乐播放 + 频谱动画 120s（设置窗口打开，22 样本）：CPU 均值 0.75% / P95 0.94% / 最大 1.16%，WS 189.2MB / 私有 159.9MB，DWM 0.235%；作为对比，P2-5 前同一播放状态记录为 1.097%。
@@ -185,7 +185,7 @@
   * 新增 `FrostNoise`（interleaved gradient noise `frac(52.9829189*frac(dot(pixel,(0.06711056,0.00583715))))`）与 `FrostOutput`：对 premultiplied color（三通道相位偏移 0/0.382/0.618）与 body/shadow alpha 做无偏 1/255 有序抖动，减少 8-bit 暗部渐变色带；`mask<=0` 的纯阴影分支同样抖动，纯透明 `mask<=0`/`sum.a<0.0001` 仍输出 `(0,0,0,0)`，`alpha=0` 时 RGB 仍为 0。
   * 本地无 MSVC/HLSL 编译器，只做了源码/数学核对；基线截图已存 `%TEMP%\p32-before-desktop.png`（2560×1440）及 `p32-before-widgets.jpg`/`p32-before-dock.jpg`；待安装后同壁纸/同窗口布局截 after，对比 Widget/Dock 毛玻璃光晕、暗部色带、边缘与文字清晰度，并由 B5 人工确认是否保留。
   * 首次 Actions（run 52729842442）在构建 `compile-material-shaders.cpp` 时失败（MSVC `cl` 退出码 2）：改动新增约 2.6KB 后单个 raw string 达 18,526 字符，超过 MSVC 单字符串字面量 16,380 字符上限（旧版 16,262 刚好未超）。已把 `kFrostedGlassPixelShader` 拆成 3 段相邻 raw string 拼接（4,584 / 6,052 / 7,890 字符），总长不变；重新推送后需确认 Actions 通过 C++ 编译并继续到 HLSL `D3DCompile`。
-  * 2026-12-30 18:56 安装 `c7924fb` 构建（`LumeShell.exe` 13,038,080 字节 18:44:40，`LumeGlass.dll` 971,264 字节 18:39:54，PID 21804）自测：
+  * 2026-12-30 18:56 安装 `c7924fb` 构建（`IceShell.exe` 13,038,080 字节 18:44:40，`IceGlass.dll` 971,264 字节 18:39:54，PID 21804）自测：
     * 无回归：桌面启动正常；music pause 后桌面音乐卡片保留标题/播放键，灵动岛紧凑胶囊保留标题/静置频谱，resume 恢复封面；Dock hover 预览正常；Widget/Dock 边缘、圆角、阴影、文字清晰度未见异常。
     * 视觉对比（同壁纸同位置，`p32-before-desktop.png` vs `p32-after-clean.png`）：背景区因飘雪动画本身 MAE 4.14/255；Widget 纯玻璃区域 MAE 0.25/255、max 1，双 Widget 间隙 MAE 0.22/255、max 2——输出基本一致，仅见 1 LSB 抖动差异；当前壁纸下未见明显光晕/格纹/色带改善，也未变糊。观感正向**尚未证明**，属于“不回归、差异接近不可见”；按 B5 人工确认决定保留或回退金字塔（若无可感知改善，建议只保留抖动或整体回退）。
     * 性能（干净桌面 120s，均 23 样本）：暂停 0.182% / P95 0.293% / P99 0.311% / max 0.421%，WS 174.2MB / private 131.5MB，threads 66 / handles 1079，DWM 0.025%（P2-5 暂停 0.189% / 0.31 / 0.33 / 0.33，DWM 0.033%，内存 +3.7MB/+2.1MB，在会话波动范围）；播放+频谱 0.689% / P95 0.844% / P99 0.936% / max 1.119%，WS 173.5MB / private 127.5MB，DWM 0.213%（P2-5 播放且设置窗口打开为 0.75% / 0.94 / 1.16，DWM 0.235%；窗口状态不完全相同，仅作趋势参考）。结论：性能方向轻微正向或持平，未测到倒退，GPU 收益幅度有限。
@@ -242,7 +242,7 @@ cd native-rebuild; cmake --preset settings-shell; cmake --build --preset setting
 # 回归
 ctest --preset settings-shell -R "^(lume-local-visibility|lume-wallpaper-visibility-session|lume-local-idle|lume-remake-wallpaper|lume-wallpaper-favorites-test|lume-wallpaper-playlist|lume-local-settings-file-store-test|lume-wallpaper-panel-index|lume-wallpaper-screen-picker|lume-wallpaper-settings-page)$"
 # 帧时间
-$env:LUME_GLASS_TIMING="1"; $env:LUME_GLASS_LOG="$env:LOCALAPPDATA\LumeRemake\Settings"; .\LumeShell.exe
+$env:LUME_GLASS_TIMING="1"; $env:LUME_GLASS_LOG="$env:LOCALAPPDATA\LumeRemake\Settings"; .\IceShell.exe
 # 桌面采样
 .\Measure-Desktop.ps1 -Build local -Scenario all -IncludeGpu
 ```

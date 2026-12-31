@@ -3,9 +3,9 @@
 #include "platform/windows/clock/clock_window_bounds.h"
 #include "platform/windows/clock/clock_renderer.h"
 #include "platform/windows/widget_ui/StdAfx.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
-#include "platform/windows/widget_ui/LumeWidgetPositionEditor.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetPositionEditor.h"
 #include "platform/windows/widget_ui/resource.h"
 #include "platform/windows/widget_ui/widget_snap_protocol.h"
 #include "platform/windows/widget_ui/desktop_level.h"
@@ -303,7 +303,7 @@ void NativeClockWindow::UpdateMaterial(float cornerRadius) {
     const bool attached=material_.State()!=WidgetMaterialState::Detached;
     if(attached && attachedMaterial_==appearance_.material && attachedRadius_==cornerRadius &&
        attachedSize_.cx==size_.cx && attachedSize_.cy==size_.cy) return;
-    LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window_;
+    IceMaterialParameters p{};p.size=sizeof(p);p.owner=window_;
     p.frosted=appearance_.material==clock::kMaterialFrosted;p.opticalProfile=p.frosted ? 1u : 6u;
     p.lightForeground=1;p.studioScope=glassScope_;p.cornerRadius=cornerRadius;
     BOOL animation=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animation,0);p.reducedMotion=!animation;
@@ -356,25 +356,25 @@ void NativeClockWindow::ShowMenu(POINT position) {
     const auto alive=alive_;
     const HWND owner=window_;
     const auto current=CurrentPosition();
-    std::vector<LumeWidgetMenu::Entry> extra;
+    std::vector<IceWidgetMenu::Entry> extra;
     if(style_==clock::Style::Flip) {
-        using R=LumeWidgetMenu::Role;
+        using R=IceWidgetMenu::Role;
         extra={
-            {L"显示日期",LumeWidgetMenu::ClockDateCommand,R::Action,appearance_.showDate},
+            {L"显示日期",IceWidgetMenu::ClockDateCommand,R::Action,appearance_.showDate},
             {L"时间格式",0,R::Action,false,true,{
-                {L"12小时制",LumeWidgetMenu::Clock12HourCommand,R::Action,appearance_.twelveHour},
-                {L"24小时制",LumeWidgetMenu::Clock24HourCommand,R::Action,!appearance_.twelveHour}}},
-            {L"翻页动画",LumeWidgetMenu::ClockFlipCommand,R::Action,appearance_.animateFlip},
-            {L"显示网格线",LumeWidgetMenu::ClockGridCommand,R::Action,appearance_.grid},
-            {L"强调色",LumeWidgetMenu::ClockAccentCommand,R::Action,false,true,{},static_cast<unsigned>(appearance_.accent)},
+                {L"12小时制",IceWidgetMenu::Clock12HourCommand,R::Action,appearance_.twelveHour},
+                {L"24小时制",IceWidgetMenu::Clock24HourCommand,R::Action,!appearance_.twelveHour}}},
+            {L"翻页动画",IceWidgetMenu::ClockFlipCommand,R::Action,appearance_.animateFlip},
+            {L"显示网格线",IceWidgetMenu::ClockGridCommand,R::Action,appearance_.grid},
+            {L"强调色",IceWidgetMenu::ClockAccentCommand,R::Action,false,true,{},static_cast<unsigned>(appearance_.accent)},
             {L"组件大小",0,R::Size}
         };
     }
     if(style_==clock::Style::DayProgress||style_==clock::Style::Orbit)
-        extra.push_back({L"强调色",LumeWidgetMenu::ClockAccentCommand,LumeWidgetMenu::Role::Action,false,true,{},static_cast<unsigned>(appearance_.accent)});
+        extra.push_back({L"强调色",IceWidgetMenu::ClockAccentCommand,IceWidgetMenu::Role::Action,false,true,{},static_cast<unsigned>(appearance_.accent)});
     if(appearance_.material==clock::kMaterialSolid)
-        extra.push_back({L"背景基础色",LumeWidgetMenu::ClockPanelColorCommand,LumeWidgetMenu::Role::Action,false,true,{},static_cast<unsigned>(appearance_.panelColor)});
-    const UINT command=LumeWidgetMenu::Show(owner,position,current.x,current.y,
+        extra.push_back({L"背景基础色",IceWidgetMenu::ClockPanelColorCommand,IceWidgetMenu::Role::Action,false,true,{},static_cast<unsigned>(appearance_.panelColor)});
+    const UINT command=IceWidgetMenu::Show(owner,position,current.x,current.y,
                                           clock::CurrentScalePercent(appearance_,style_),
                                           appearance_.locked,static_cast<int>(style_),appearance_.material,false,
                                           static_cast<unsigned>(appearance_.color) & 0xffffffu,
@@ -383,32 +383,32 @@ void NativeClockWindow::ShowMenu(POINT position) {
     if(window_!=owner || !IsWindow(owner)) { menuOpen_=false; return; }
     clock::Action action{};
     bool accepted=true;
-    if(command==LumeWidgetMenu::ClockDateCommand)action={clock::ActionType::ShowDate,!appearance_.showDate};
-    else if(command==LumeWidgetMenu::Clock12HourCommand||command==LumeWidgetMenu::Clock24HourCommand)
-        action={clock::ActionType::TwelveHour,command==LumeWidgetMenu::Clock12HourCommand};
-    else if(command==LumeWidgetMenu::ClockFlipCommand)action={clock::ActionType::AnimateFlip,!appearance_.animateFlip};
-    else if(command==LumeWidgetMenu::ClockGridCommand)action={clock::ActionType::Grid,!appearance_.grid};
-    else if(command==LumeWidgetMenu::ClockSolidCommand)action={clock::ActionType::Material,clock::kMaterialSolid};
+    if(command==IceWidgetMenu::ClockDateCommand)action={clock::ActionType::ShowDate,!appearance_.showDate};
+    else if(command==IceWidgetMenu::Clock12HourCommand||command==IceWidgetMenu::Clock24HourCommand)
+        action={clock::ActionType::TwelveHour,command==IceWidgetMenu::Clock12HourCommand};
+    else if(command==IceWidgetMenu::ClockFlipCommand)action={clock::ActionType::AnimateFlip,!appearance_.animateFlip};
+    else if(command==IceWidgetMenu::ClockGridCommand)action={clock::ActionType::Grid,!appearance_.grid};
+    else if(command==IceWidgetMenu::ClockSolidCommand)action={clock::ActionType::Material,clock::kMaterialSolid};
     else if(command>=15 && command<15+clock::kStyleCount) action={clock::ActionType::SelectStyle,static_cast<int>(command)-15};
     else if(command>=7 && command<=9) action={clock::ActionType::Material,static_cast<int>(command)-7};
     else if(command>=IDM_LUME_WIDGET_SIZE_FIRST && command<=IDM_LUME_WIDGET_SIZE_LAST)
         action={clock::ActionType::Scale,50+(static_cast<int>(command)-IDM_LUME_WIDGET_SIZE_FIRST)*10};
-    else if(command==LumeWidgetMenu::CreateCommand) action={clock::ActionType::Create};
+    else if(command==IceWidgetMenu::CreateCommand) action={clock::ActionType::Create};
     else if(command==IDM_CLOSESKIN) action={clock::ActionType::Enable,0};
     else if(command==IDM_LUME_WIDGET_LOCK) action={clock::ActionType::Lock,appearance_.locked ? 0 : 1};
     else if(command==11) action={clock::ActionType::OpenSettings};
     else if(command==IDM_LUME_WIDGET_POSITION) {
         int x=current.x,y=current.y;
-        accepted=LumeWidgetPositionEditor::Show(owner,x,y);
+        accepted=IceWidgetPositionEditor::Show(owner,x,y);
         action={clock::ActionType::Position,x,y};
-    } else if(command==IDM_LUME_WIDGET_COLOR||command==LumeWidgetMenu::ClockAccentCommand||command==LumeWidgetMenu::ClockPanelColorCommand) {
-        const bool accent=command==LumeWidgetMenu::ClockAccentCommand;
-        const bool panel=command==LumeWidgetMenu::ClockPanelColorCommand;
+    } else if(command==IDM_LUME_WIDGET_COLOR||command==IceWidgetMenu::ClockAccentCommand||command==IceWidgetMenu::ClockPanelColorCommand) {
+        const bool accent=command==IceWidgetMenu::ClockAccentCommand;
+        const bool panel=command==IceWidgetMenu::ClockPanelColorCommand;
         const int rgb=panel?appearance_.panelColor:accent?appearance_.accent:appearance_.color;
         const int background=clock::DefaultProfiles()[clock::Index(style_)].panelColor;
-        LumeWidgetColor color{static_cast<BYTE>((rgb>>16)&255),static_cast<BYTE>((rgb>>8)&255),
+        IceWidgetColor color{static_cast<BYTE>((rgb>>16)&255),static_cast<BYTE>((rgb>>8)&255),
                               static_cast<BYTE>(rgb&255),static_cast<BYTE>(panel?appearance_.panelAlpha:accent?appearance_.accentAlpha:appearance_.alpha)};
-        accepted=LumeWidgetColorPicker::Show(owner,color,panel?RGB((background>>16)&255,(background>>8)&255,background&255):RGB(255,255,255));
+        accepted=IceWidgetColorPicker::Show(owner,color,panel?RGB((background>>16)&255,(background>>8)&255,background&255):RGB(255,255,255));
         action={panel?clock::ActionType::PanelColor:accent?clock::ActionType::Accent:clock::ActionType::Color,(color.red<<16)|(color.green<<8)|color.blue,color.alpha};
     } else if(command==IDM_LUME_WIDGET_CENTER) {
         menuOpen_=false; Center(); return;
@@ -463,7 +463,7 @@ LRESULT CALLBACK NativeClockWindow::WindowProc(HWND window,UINT message,WPARAM w
         if(wparam==kRefreshTimer) { KillTimer(window,kRefreshTimer); self->Paint(); self->ArmRefreshTimer(); }
         return 0;
     case WM_TIMECHANGE: self->Paint(); self->ArmRefreshTimer(); return 0;
-    case LumeMaterialStatusChangedMessage: self->Paint(); return 0;
+    case IceMaterialStatusChangedMessage: self->Paint(); return 0;
     case WM_DISPLAYCHANGE: self->Paint(); return 0;
     case WM_DPICHANGED:
         self->dpi_=HIWORD(wparam);

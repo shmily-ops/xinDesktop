@@ -8,7 +8,7 @@
 #include "platform/windows/rounded_window_surface.h"
 #include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/ui_font.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include <commctrl.h>
@@ -620,9 +620,9 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
             const bool textColor=id==CountdownText;
             auto& rgb=textColor?countdownAppearance->textColor:countdownAppearance->backgroundColor;
             auto& alpha=textColor?countdownAppearance->textAlpha:countdownAppearance->backgroundAlpha;
-            LumeWidgetColor color{static_cast<BYTE>(rgb>>16),static_cast<BYTE>(rgb>>8),static_cast<BYTE>(rgb),static_cast<BYTE>(alpha)};
+            IceWidgetColor color{static_cast<BYTE>(rgb>>16),static_cast<BYTE>(rgb>>8),static_cast<BYTE>(rgb),static_cast<BYTE>(alpha)};
             const auto defaultColor=textColor?RGB(38,38,38):countdownAppearance->singleColor?RGB(130,100,165):RGB(33,131,192);
-            if(LumeWidgetColorPicker::Show(window,color,defaultColor)&&!closing&&window){
+            if(IceWidgetColorPicker::Show(window,color,defaultColor)&&!closing&&window){
                 rgb=(color.red<<16)|(color.green<<8)|color.blue;alpha=color.alpha;
                 InvalidateRect(Get(id),nullptr,FALSE);
             }

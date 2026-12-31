@@ -26,7 +26,7 @@ public:
         return window_&&preferences_.MaterialChoice()==calendar::Material::Acrylic
             ? WidgetMaterialState::Ready : material_.State();
     }
-    LumeMaterialStatus MaterialStatus() const { return material_.Status(); }
+    IceMaterialStatus MaterialStatus() const { return material_.Status(); }
     void SetMaterialChanged(std::function<void()> callback) { onMaterialChanged_=std::move(callback); }
     const calendar::CalendarModel& Model() const { return model_; }
     const CalendarLayout& Layout() const { return layout_; }

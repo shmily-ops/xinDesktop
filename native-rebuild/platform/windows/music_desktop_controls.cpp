@@ -2,7 +2,7 @@
 #include "platform/windows/widget_ui/vinyl_record.h"
 #include "platform/windows/widget_ui/media_timeline_labels.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #ifndef LUME_SYSTEM_MEDIA_ONLY
 #include "platform/windows/music_metadata.h"
 #include "platform/windows/music_provider_http.h"
@@ -483,13 +483,13 @@ struct MusicDesktopControls::Impl {
         ports.event = [this](HWND hwnd, UINT msg, WPARAM w, LPARAM l) { return Input(hwnd, msg, w, l); };
         ports.contentVisibilityChanged = [this](bool) { UpdateVinylTimer(); };
         ports.menu = [this](HWND hwnd,POINT at,const widget::Preferences& value) {
-            return LumeWidgetMenu::ShowPanel(hwnd,at,{},
+            return IceWidgetMenu::ShowPanel(hwnd,at,{},
                 L"音乐样式",{L"标准",L"黑胶唱片",L"横版唱片"},prefs.style,
                 value.frosted,value.locked,L"新建音乐",false,true,value.acrylic);
         };
         ports.command = [this](UINT command,const widget::Preferences&) {
-            if(command<LumeWidgetMenu::PanelStyleCommand||command>LumeWidgetMenu::PanelStyleCommand+2)return;
-            const auto style=static_cast<int>(command-LumeWidgetMenu::PanelStyleCommand)+1;
+            if(command<IceWidgetMenu::PanelStyleCommand||command>IceWidgetMenu::PanelStyleCommand+2)return;
+            const auto style=static_cast<int>(command-IceWidgetMenu::PanelStyleCommand)+1;
             if(const auto select=styleHandler){select(style);return;}
             auto next=prefs;
             const int scale=std::clamp(widget::ScalePercent(next,MusicDesktopControls::StyleWidth(next.style),

@@ -27,7 +27,7 @@ Assert-LumeIdentityUserContext $registrationSid $registrationSession
 Assert-LumeIdentityUserContext $registrationSid $registrationSession (Get-LumeInteractiveUserSid $registrationSession)
 $identityConfig = Get-LumeIdentityConfig
 $installRoot = Get-LumeIdentityPath $InstallDirectory
-if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'LumeShell.exe') -PathType Leaf)) { throw 'LumeShell.exe was not found in InstallDirectory.' }
+if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'IceShell.exe') -PathType Leaf)) { throw 'IceShell.exe was not found in InstallDirectory.' }
 $signedPackage = $null
 $phase = 'signature-and-manifest'
 if (-not $DevelopmentRegistration) { $signedPackage = Assert-LumeSignedIdentityPackage $IdentityPackagePath $identityConfig }

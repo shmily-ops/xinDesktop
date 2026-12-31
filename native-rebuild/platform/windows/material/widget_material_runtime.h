@@ -11,26 +11,26 @@ public:
     ~WidgetMaterialRuntime(){Detach();}
     WidgetMaterialRuntime(const WidgetMaterialRuntime&)=delete;
     WidgetMaterialRuntime& operator=(const WidgetMaterialRuntime&)=delete;
-    bool Attach(const LumeMaterialParameters&);
-    bool Update(const LumeMaterialParameters&);
+    bool Attach(const IceMaterialParameters&);
+    bool Update(const IceMaterialParameters&);
     void Detach();
     WidgetMaterialState State() const;
-    LumeMaterialStatus Status() const;
-    // The liquid glass settings of one scope (LumeMaterialParameters::studioScope),
+    IceMaterialStatus Status() const;
+    // The liquid glass settings of one scope (IceMaterialParameters::studioScope),
     // for the surfaces attached now and later. Null restores the defaults. Any thread.
-    static void SetStudioSettings(uint32_t scope,const LumeStudioSettings*);
+    static void SetStudioSettings(uint32_t scope,const IceStudioSettings*);
     static void SetWallpaper(const RECT* monitor,const wchar_t* still,bool cover=false,DWORD fadeMs=0);
 private:
     HMODULE module_=nullptr;
-    LumeMaterialHandle handle_=0;
-    LumeMaterialUpdateFn update_=nullptr;
-    LumeMaterialDetachFn detach_=nullptr;
-    LumeMaterialInspectFn inspect_=nullptr;
-    LumeMaterialParameters parameters_{};
+    IceMaterialHandle handle_=0;
+    IceMaterialUpdateFn update_=nullptr;
+    IceMaterialDetachFn detach_=nullptr;
+    IceMaterialInspectFn inspect_=nullptr;
+    IceMaterialParameters parameters_{};
     DWORD loadError_=0;
     bool attempted_=false;
     mutable bool diagnosticSeen_=false;
-    mutable LumeMaterialStatus diagnosticPrevious_{};
-    void RecordStatus(const LumeMaterialStatus&) const;
+    mutable IceMaterialStatus diagnosticPrevious_{};
+    void RecordStatus(const IceMaterialStatus&) const;
 };
 }

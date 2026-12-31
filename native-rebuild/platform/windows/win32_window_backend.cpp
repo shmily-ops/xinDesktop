@@ -5,7 +5,7 @@
 namespace lume::window {
 namespace {
 
-constexpr wchar_t kWindowClassName[] = L"LumeNativeRebuildWindow";
+constexpr wchar_t kWindowClassName[] = L"IceNativeRebuildWindow";
 
 }  // namespace
 

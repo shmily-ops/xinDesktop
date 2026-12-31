@@ -73,9 +73,9 @@ function RestoreLumeHookFiles(const OnlyIfMissing: Boolean): Boolean;
 var
   Restored32, Restored64: Boolean;
 begin
-  Restored32 := RestoreMovedHookFile('LumeMinimizeHook32.dll',
+  Restored32 := RestoreMovedHookFile('IceMinimizeHook32.dll',
     LumeHook32Previous, OnlyIfMissing);
-  Restored64 := RestoreMovedHookFile('LumeMinimizeHook64.dll',
+  Restored64 := RestoreMovedHookFile('IceMinimizeHook64.dll',
     LumeHook64Previous, OnlyIfMissing);
   Result := Restored32 and Restored64;
 end;
@@ -95,8 +95,8 @@ begin
   LumeHookInstallationDone := False;
   Log('正在关闭此安装目录中的旧版 Lume。');
   try
-    ExtractTemporaryFile('LumeSetupShutdown.exe');
-    if not Exec(ExpandConstant('{tmp}\LumeSetupShutdown.exe'),
+    ExtractTemporaryFile('IceSetupShutdown.exe');
+    if not Exec(ExpandConstant('{tmp}\IceSetupShutdown.exe'),
       '--directory "' + ExpandConstant('{app}\.') + '"',
       ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       Result := '无法启动 Lume 退出工具，请重试安装。'
@@ -107,9 +107,9 @@ begin
     Log('Lume 退出工具结果：' + IntToStr(ResultCode));
     if Result = '' then
     begin
-      if not MoveAsideHookFile('LumeMinimizeHook64.dll', LumeHook64Previous) then
+      if not MoveAsideHookFile('IceMinimizeHook64.dll', LumeHook64Previous) then
         Result := '无法替换仍被占用的动画组件，请稍后重试。';
-      if (Result = '') and not MoveAsideHookFile('LumeMinimizeHook32.dll', LumeHook32Previous) then
+      if (Result = '') and not MoveAsideHookFile('IceMinimizeHook32.dll', LumeHook32Previous) then
         Result := '无法替换仍被占用的动画组件，请稍后重试。';
     end;
   except

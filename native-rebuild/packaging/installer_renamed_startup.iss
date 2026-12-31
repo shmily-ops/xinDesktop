@@ -5,10 +5,10 @@ function IsRenamedStartupTarget(const Executable: String): Boolean;
 var
   Previous: String;
 begin
-  Result := CompareText(Executable, ExpandConstant('{app}\LumeRemake.exe')) = 0;
+  Result := CompareText(Executable, ExpandConstant('{app}\IceRemake.exe')) = 0;
   if Result then Exit;
   if RegQueryStringValue(HKCU, PreviewUninstallKey, 'Inno Setup: App Path', Previous) then
-    Result := CompareText(Executable, AddBackslash(Previous) + 'LumeRemake.exe') = 0;
+    Result := CompareText(Executable, AddBackslash(Previous) + 'IceRemake.exe') = 0;
 end;
 
 procedure UpdateRenamedRunValue(RootKey: Integer);
@@ -25,7 +25,7 @@ begin
      (Copy(Existing, Length(Existing) - SuffixLength + 1, SuffixLength) <> '" --tray-only') then Exit;
   Executable := Copy(Existing, 2, Length(Existing) - SuffixLength - 1);
   if not IsRenamedStartupTarget(Executable) then Exit;
-  Replacement := '"' + ExpandConstant('{app}\LumeShell.exe') + '" --tray-only';
+  Replacement := '"' + ExpandConstant('{app}\IceShell.exe') + '" --tray-only';
   if RegWriteStringValue(RootKey, RunKey, 'Lumedesktop', Replacement) then
     Log('Updated the existing Lumedesktop Run target after executable rename.')
   else
@@ -61,7 +61,7 @@ begin
     if (LogonType <> 3) or (UserId = '') then Exit;
     Enabled := Task.Enabled;
     Definition.Settings.Enabled := Enabled;
-    Action.Path := ExpandConstant('{app}\LumeShell.exe');
+    Action.Path := ExpandConstant('{app}\IceShell.exe');
     { Update only. Preserve existing ACLs and avoid registration triggers. }
     Flags := 4 or 16 or 32;
     if not Enabled then Flags := Flags or 8;
@@ -75,7 +75,7 @@ end;
 
 procedure UpdateRenamedStartup;
 begin
-  if not FileExists(ExpandConstant('{app}\LumeShell.exe')) then Exit;
+  if not FileExists(ExpandConstant('{app}\IceShell.exe')) then Exit;
   UpdateRenamedRunValue(HKCU64);
   UpdateRenamedRunValue(HKCU32);
   UpdateRenamedLogonTask;
@@ -89,14 +89,14 @@ begin
   { Different identities create different Inno uninstall logs even in one
     directory. Retire only the preview's verified registry entry, after the
     formal installation has completely succeeded. Never run its uninstaller. }
-  if not FileExists(ExpandConstant('{app}\LumeShell.exe')) then Exit;
+  if not FileExists(ExpandConstant('{app}\IceShell.exe')) then Exit;
   if not RegQueryStringValue(HKCU, PreviewUninstallKey, 'Inno Setup: App Path', Previous) or
      (CompareText(RemoveBackslashUnlessRoot(Previous),
        RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0) then Exit;
   if not RegQueryStringValue(HKCU, PreviewUninstallKey, 'DisplayIcon', DisplayIcon) then Exit;
   DisplayIcon := RemoveQuotes(DisplayIcon);
-  if (CompareText(DisplayIcon, ExpandConstant('{app}\LumeRemake.exe')) <> 0) and
-     (CompareText(DisplayIcon, ExpandConstant('{app}\LumeShell.exe')) <> 0) then Exit;
+  if (CompareText(DisplayIcon, ExpandConstant('{app}\IceRemake.exe')) <> 0) and
+     (CompareText(DisplayIcon, ExpandConstant('{app}\IceShell.exe')) <> 0) then Exit;
   if not RegQueryStringValue(HKCU, PreviewUninstallKey, 'UninstallString', Uninstaller) then Exit;
   Uninstaller := RemoveQuotes(Uninstaller);
   Leaf := ExtractFileName(Uninstaller);

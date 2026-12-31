@@ -66,7 +66,7 @@ if ($CertificateThumbprint) {
     throw 'Signing options require CertificateThumbprint.'
 }
 $cmake = Get-Content -LiteralPath (Join-Path $source 'CMakeLists.txt') -Raw
-if ($cmake -notmatch 'project\(\s*LumeNativeRebuild\s+VERSION\s+(\d+\.\d+\.\d+)\s') {
+if ($cmake -notmatch 'project\(\s*IceNativeRebuild\s+VERSION\s+(\d+\.\d+\.\d+)\s') {
     throw 'Cannot resolve the Lume project version.'
 }
 $version = $Matches[1]
@@ -75,24 +75,24 @@ $output = Join-Path $artifacts "package-remake\$run"
 $null = New-Item -ItemType Directory -Path $output
 $taskbar = Initialize-RemakeSignedBuild -Repo $repo -Source $source -Bin $bin     -Output $output -Context $context -Records $signingRecords
 $payload = @(
-    'LumeShell.exe'
-    'LumeSetupShutdown.exe'
-    'LumeGlass.dll'
-    'LumeGlass.NOTICE'
+    'IceShell.exe'
+    'IceSetupShutdown.exe'
+    'IceGlass.dll'
+    'IceGlass.NOTICE'
     'LumeMusic.NOTICE'
-    'LumeIconHost.exe'
-    'LumeMinimizeHost32.exe'
-    'LumeMinimizeHook32.dll'
-    'LumeMinimizeHost64.exe'
-    'LumeMinimizeHook64.dll'
-    'LumeMinimize.NOTICE.md'
-    'LumeMinimize.SOURCES.md'
+    'IceIconHost.exe'
+    'IceMinimizeHost32.exe'
+    'IceMinimizeHook32.dll'
+    'IceMinimizeHost64.exe'
+    'IceMinimizeHook64.dll'
+    'IceMinimize.NOTICE.md'
+    'IceMinimize.SOURCES.md'
     'wallpaper-runtime\mpv.exe'
     'wallpaper-runtime\d3dcompiler_43.dll'
     'wallpaper-runtime\lume-mpv-stream.dll'
     'wallpaper-runtime\VALIDATION-ONLY.txt'
 )
-$installerScript = Join-Path $source 'packaging\LumeRemakeSetup.iss'
+$installerScript = Join-Path $source 'packaging\IceRemakeSetup.iss'
 $installerSource = Get-Content -LiteralPath $installerScript -Raw
 # innounp retains the directory names and uninstall flags, not the ACLs or
 # Pascal hooks. Check the creation policy here as well as the final payload.
@@ -209,7 +209,7 @@ if ((Test-Path -LiteralPath (Join-Path $repo '.git')) -and (Get-Command git -Err
     if ($LASTEXITCODE) { throw 'Cannot inspect the source worktree.' }
     $dirty = $changes.Count -gt 0
 }
-$setup = Join-Path $output "LumeSetup-$version.exe"
+$setup = Join-Path $output "IceSetup-$version.exe"
 $extract = Join-Path $output 'extracted'
 $compiler = $null
 $compilerArgs = @("/DRemakeVersion=$version", "/DRemakeBin=$stage", "/DRemakeOutput=$output")
@@ -268,7 +268,7 @@ foreach ($relative in $payload) {
         throw "The extracted file differs from the tested build: $relative"
     }
 }
-foreach ($binary in @($setup, (Join-Path $extractedApp 'LumeShell.exe'))) {
+foreach ($binary in @($setup, (Join-Path $extractedApp 'IceShell.exe'))) {
     $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
     if ($info.ProductName.Trim() -cne 'ice' -or $info.ProductVersion.Trim() -ne $version -or
         $info.FileVersion.Trim() -ne $version) {
@@ -308,8 +308,8 @@ $result = [pscustomobject]@{
     signature = (Get-AuthenticodeSignature -LiteralPath $setup).Status.ToString()
     revision = $head
     dirty = $dirty
-    extractedExe = Join-Path $extractedApp 'LumeShell.exe'
-    payloadSHA256 = $payloadHashes['LumeShell.exe']
+    extractedExe = Join-Path $extractedApp 'IceShell.exe'
+    payloadSHA256 = $payloadHashes['IceShell.exe']
     payloadFilesSHA256 = $payloadHashes
     taskbarStaticValidation = $taskbar.staticValidation
     taskbarManifestSHA256 = $taskbar.filesSHA256['SHA256SUMS.txt']

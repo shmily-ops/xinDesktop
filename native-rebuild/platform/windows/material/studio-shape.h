@@ -220,8 +220,8 @@ inline float Limit(float value, float low, float high) {
 }
 
 // The settings with every value inside the range of its control.
-inline LumeStudioSettings Sanitized(LumeStudioSettings s) {
-  s.size = sizeof(LumeStudioSettings);
+inline IceStudioSettings Sanitized(IceStudioSettings s) {
+  s.size = sizeof(IceStudioSettings);
   s.refThickness = Limit(s.refThickness, 1, 80);
   s.refFactor = Limit(s.refFactor, 1, 4);
   s.refDistance = Limit(s.refDistance, 0, 0.2f);
@@ -264,8 +264,8 @@ inline constexpr float kMaxShadowReach = 160.0f;
 // the shadow offset; 90 at the default settings. The engine sizes the surface
 // with it and the shader fades the shadow out over its last third. Zero means
 // no shadow.
-inline float ShadowReach(const LumeStudioSettings& settings) {
-  const LumeStudioSettings s = Sanitized(settings);
+inline float ShadowReach(const IceStudioSettings& settings) {
+  const IceStudioSettings s = Sanitized(settings);
   const float peak = 0.6f * s.shadowFactor / 100.0f;
   if (!(peak > 0.00367f)) return 0;
   const float offset = std::fabs(s.shadowX) > std::fabs(s.shadowY) ? std::fabs(s.shadowX) : std::fabs(s.shadowY);
@@ -288,8 +288,8 @@ struct ControlConstants {
 
 // Panel units to the reference's uniforms (App.tsx): percentages to fractions,
 // degrees to radians, the shadow position negated.
-inline ControlConstants BuildControlConstants(const LumeStudioSettings& settings) {
-  const LumeStudioSettings s = Sanitized(settings);
+inline ControlConstants BuildControlConstants(const IceStudioSettings& settings) {
+  const IceStudioSettings s = Sanitized(settings);
   const float reach = ShadowReach(s);
   ControlConstants c;
   c.glass[0] = s.refThickness; c.glass[1] = s.refFactor; c.glass[2] = s.refDistance; c.glass[3] = s.refDispersion;

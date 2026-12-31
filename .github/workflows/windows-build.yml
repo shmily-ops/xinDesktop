@@ -42,9 +42,9 @@ jobs:
           $build = 'build-artifacts/native-rebuild/settings-shell'
           New-Item -ItemType Directory -Path client | Out-Null
           $required = @(
-            'LumeShell.exe', 'LumeIconHost.exe', 'LumeGlass.dll', 'LumeGlass.NOTICE', 'LumeMusic.NOTICE',
-            'LumeMinimizeHost32.exe', 'LumeMinimizeHost64.exe', 'LumeMinimizeHook32.dll',
-            'LumeMinimizeHook64.dll', 'LumeMinimize.NOTICE.md', 'LumeMinimize.SOURCES.md'
+            'IceShell.exe', 'IceIconHost.exe', 'IceGlass.dll', 'IceGlass.NOTICE', 'LumeMusic.NOTICE',
+            'IceMinimizeHost32.exe', 'IceMinimizeHost64.exe', 'IceMinimizeHook32.dll',
+            'IceMinimizeHook64.dll', 'IceMinimize.NOTICE.md', 'IceMinimize.SOURCES.md'
           )
           foreach ($file in $required) {
             $source = Join-Path $build $file
@@ -143,24 +143,24 @@ jobs:
             throw
           }
           $result | Select-Object installer,bytes,sha256,payloadFiles,signature,notificationIdentity | Format-List
-          $setup = Get-ChildItem -Path 'build-artifacts/native-rebuild/package-remake' -Recurse -Filter 'LumeSetup-1.2.0.exe' -File |
+          $setup = Get-ChildItem -Path 'build-artifacts/native-rebuild/package-remake' -Recurse -Filter 'IceSetup-1.2.0.exe' -File |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (!$setup) { throw 'Installer output not found.' }
-          Copy-Item -LiteralPath $setup.FullName -Destination 'LumeSetup-1.2.0.exe'
-          $size = (Get-Item -LiteralPath 'LumeSetup-1.2.0.exe').Length
-          $hash = (Get-FileHash -LiteralPath 'LumeSetup-1.2.0.exe' -Algorithm SHA256).Hash
+          Copy-Item -LiteralPath $setup.FullName -Destination 'IceSetup-1.2.0.exe'
+          $size = (Get-Item -LiteralPath 'IceSetup-1.2.0.exe').Length
+          $hash = (Get-FileHash -LiteralPath 'IceSetup-1.2.0.exe' -Algorithm SHA256).Hash
           @(
             '## Build summary',
             "- Commit: $env:GITHUB_SHA",
-            "- Full installer: LumeSetup-1.2.0.exe ($size bytes)",
+            "- Full installer: IceSetup-1.2.0.exe ($size bytes)",
             "- SHA-256: $hash",
             "- Packaged payload files: $($result.payloadFiles)",
             "- Notification identity: $($result.notificationIdentity)"
           ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - uses: actions/upload-artifact@v6
         with:
-          name: LumeSetup-1.2.0-${{ github.run_number }}
-          path: LumeSetup-1.2.0.exe
+          name: IceSetup-1.2.0-${{ github.run_number }}
+          path: IceSetup-1.2.0.exe
           if-no-files-found: error
           retention-days: 7
       - name: Upload packaging diagnostics on failure

@@ -6,7 +6,7 @@
 
 namespace lume::spectrum { struct Preferences; }
 
-class LumeWidgetMenu
+class IceWidgetMenu
 {
 public:
 	// A host may present desktop widget roots on its UI thread. Returning zero

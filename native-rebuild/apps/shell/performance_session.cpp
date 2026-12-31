@@ -6,8 +6,8 @@
 #include "platform/windows/performance/performance_monitor.h"
 #include "platform/windows/performance/performance_view.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include "platform/windows/widget_ui/resource.h"
 #include "vendor/nlohmann/json.hpp"
 #include <atomic>
@@ -75,7 +75,7 @@ struct PerformanceSession::Impl{
         ports.contentVisibilityChanged=[this](bool visible){monitor.SetActive(visible);};
         ports.glassScope=lume::platform::windows::glass_scope::Performance;
         ports.menu=[this](HWND owner,POINT point,const widget::Preferences& appearance){
-            return LumeWidgetMenu::ShowPerformance(owner,point,look.style,appearance.frosted,appearance.locked,
+            return IceWidgetMenu::ShowPerformance(owner,point,look.style,appearance.frosted,appearance.locked,
                 create?L"新建性能":nullptr,appearance.transparent,true,appearance.acrylic,static_cast<unsigned>(look.color));
         };
         ports.command=[this](UINT command,const widget::Preferences&){MenuCommand(command);};
@@ -96,9 +96,9 @@ struct PerformanceSession::Impl{
     std::optional<bool> ChooseColor(HWND owner){
         if(stopped||applying||!owner||!IsWindow(owner))return {};
         PickerGraphics graphics;
-        LumeWidgetColor color{static_cast<BYTE>((look.color>>16)&255),static_cast<BYTE>((look.color>>8)&255),
+        IceWidgetColor color{static_cast<BYTE>((look.color>>16)&255),static_cast<BYTE>((look.color>>8)&255),
                               static_cast<BYTE>(look.color&255),static_cast<BYTE>(look.alpha)};
-        if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,RGB(255,255,255))||stopped||!IsWindow(owner))return {};
+        if(!graphics.Ready()||!IceWidgetColorPicker::Show(owner,color,RGB(255,255,255))||stopped||!IsWindow(owner))return {};
         auto next=look;next.color=(color.red<<16)|(color.green<<8)|color.blue;next.alpha=color.alpha;
         return ApplyLook(next);
     }
@@ -205,8 +205,8 @@ struct PerformanceSession::Impl{
             if(saved&&notify)notify(State(),!*saved);
             return;
         }
-        if(command<LumeWidgetMenu::PerformanceStyleCommand||command>=LumeWidgetMenu::PerformanceStyleCommand+kPerformanceStyles)return;
-        const bool ok=ApplyStyle(static_cast<int>(command-LumeWidgetMenu::PerformanceStyleCommand)+1);if(notify)notify(State(),!ok);
+        if(command<IceWidgetMenu::PerformanceStyleCommand||command>=IceWidgetMenu::PerformanceStyleCommand+kPerformanceStyles)return;
+        const bool ok=ApplyStyle(static_cast<int>(command-IceWidgetMenu::PerformanceStyleCommand)+1);if(notify)notify(State(),!ok);
     }
     void Updated(){
         pending=false;if(stopped||!window.ContentVisible())return;

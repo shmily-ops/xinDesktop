@@ -42,12 +42,12 @@ private:
     void ResetScope(uint32_t scope, ResetTarget target);
     void Apply(uint32_t scope) const;
     void ApplyAcrylic(uint32_t scope) const;
-    LumeStudioSettings Current(uint32_t scope) const;
+    IceStudioSettings Current(uint32_t scope) const;
     platform::windows::AcrylicSettings Acrylic(uint32_t scope) const;
     // The corner radius chosen for a component's widget, or the default.
     float Corner(uint32_t scope) const;
     std::string path_;
-    std::map<uint32_t,LumeStudioSettings> settings_;  // Only the changed components.
+    std::map<uint32_t,IceStudioSettings> settings_;  // Only the changed components.
     std::map<uint32_t,platform::windows::AcrylicSettings> acrylic_;
     std::map<uint32_t,float> corners_;                // Only the chosen radii (DIP).
     std::function<uint32_t(uint32_t)> resolve_;

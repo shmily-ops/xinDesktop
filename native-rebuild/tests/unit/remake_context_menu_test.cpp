@@ -8,8 +8,8 @@
 #include <thread>
 
 namespace {
-using Role = LumeWidgetMenu::Role;
-using Items = std::vector<LumeWidgetMenu::Entry>;
+using Role = IceWidgetMenu::Role;
+using Items = std::vector<IceWidgetMenu::Entry>;
 struct Footprint {
     HWND owner = nullptr;
     bool inspected = false, rounded = false, exactBounds = false, dark = false;
@@ -17,13 +17,13 @@ struct Footprint {
 };
 thread_local Footprint footprint;
 bool NoMaterialLeases() {
-    const auto module = GetModuleHandleW(L"LumeGlass.dll");
+    const auto module = GetModuleHandleW(L"IceGlass.dll");
     if (!module) return true;
-    const auto address = GetProcAddress(module, "LumeMaterialStatistics");
-    LumeMaterialStatisticsFn statistics = nullptr;
+    const auto address = GetProcAddress(module, "IceMaterialStatistics");
+    IceMaterialStatisticsFn statistics = nullptr;
     static_assert(sizeof(statistics) == sizeof(address));
     std::memcpy(&statistics, &address, sizeof(statistics));
-    LumeMaterialStatisticsData result{sizeof(result)};
+    IceMaterialStatisticsData result{sizeof(result)};
     return statistics && statistics(&result) && result.users == 0;
 }
 void CALLBACK InspectStatus(HWND owner, UINT, UINT_PTR timer, DWORD) {

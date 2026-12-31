@@ -134,7 +134,7 @@ OffscreenLiquidGlass::~OffscreenLiquidGlass() = default;
 void OffscreenLiquidGlass::Reset() { impl_.reset(); }
 bool OffscreenLiquidGlass::Render(const std::uint32_t* source, unsigned sourceWidth, unsigned sourceHeight,
     float paneWidthDip, float paneHeightDip, Rect lensDip, float dpiScale,
-    const LumeStudioSettings& settings, Frame& output, float cornerRadiusDip) {
+    const IceStudioSettings& settings, Frame& output, float cornerRadiusDip) {
     if (!source || !PositiveSize(static_cast<float>(sourceWidth), static_cast<float>(sourceHeight)) ||
         !Finite(dpiScale) || dpiScale <= 0 || !PositiveSize(paneWidthDip * dpiScale, paneHeightDip * dpiScale) ||
         !Finite(lensDip.left) || !Finite(lensDip.top) || !Finite(lensDip.right) || !Finite(lensDip.bottom) ||

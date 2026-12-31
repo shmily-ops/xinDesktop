@@ -1,4 +1,4 @@
-# Lume Local（v0.1-dev7）Windows 编译指南
+# Ice Local（v0.1-dev7）Windows 编译指南
 
 源码包：`lume-win11-v0.1-dev7-source.zip`（解压后目录为 `lume-local/`，含 1239 个文件，已去掉 showcase 演示素材）
 
@@ -32,7 +32,7 @@ cd D:\src\lume-local
 
 ```text
 build-artifacts\native-rebuild\settings-shell\
-└── LumeShell.exe        ← 主程序
+└── IceShell.exe        ← 主程序
 ```
 
 注意：`Build.cmd` 内部会调用 vswhere 自动找 MSVC，无需手动开开发者命令行。
@@ -79,7 +79,7 @@ ctest --preset settings-shell -R "local|idle|visibility|wallpaper"
 
 ### 第 3 步：跑我们的版本，同样采样
 
-用编译出的 `LumeShell.exe`（需按第二节方式补齐运行时依赖，或直接把 build 目录当作便携目录运行），重复相同场景：
+用编译出的 `IceShell.exe`（需按第二节方式补齐运行时依赖，或直接把 build 目录当作便携目录运行），重复相同场景：
 
 ```powershell
 .\Measure-Desktop.ps1 -Build local -Scenario idle
@@ -96,15 +96,15 @@ ctest --preset settings-shell -R "local|idle|visibility|wallpaper"
 
 ### 内置秒级采样（可选）
 
-运行我们的 LumeShell.exe，打开设置窗口后按 **Ctrl+Shift+F9**，30 秒后自动生成 `%LOCALAPPDATA%\LumeRemake\Settings\render-*.csv`，含玻璃实例逐秒 frames/checks/idle 计数。
+运行我们的 IceShell.exe，打开设置窗口后按 **Ctrl+Shift+F9**，30 秒后自动生成 `%LOCALAPPDATA%\LumeRemake\Settings\render-*.csv`，含玻璃实例逐秒 frames/checks/idle 计数。
 
 ## 五、常见问题
 
 | 现象 | 处理 |
 |---|---|
 | `Missing cl.exe / cmake.exe / ninja.exe / pwsh` | Build.cmd 报的，回第一节补装 Build Tools 组件 |
-| LumeGlass.dll 相关报错 | 确认 Windows SDK 含 C++/WinRT（勾了桌面 C++ 工作负载就有） |
-| LumeShell.exe 启动缺 mpv/字体 | 正常，`Build.cmd` 纯编译不含外部运行时；核心 UI/Dock/灵动岛可先测 |
+| IceGlass.dll 相关报错 | 确认 Windows SDK 含 C++/WinRT（勾了桌面 C++ 工作负载就有） |
+| IceShell.exe 启动缺 mpv/字体 | 正常，`Build.cmd` 纯编译不含外部运行时；核心 UI/Dock/灵动岛可先测 |
 | 路径过长报错 | 把源码放 `D:\src\lume-local` 这类短路径 |
 | 测试里 `lume-mpv-process-controller-test` 失败 | 壁纸播放类测试依赖运行时，先跑 `-R "local|visibility|idle"` 这批 |
 

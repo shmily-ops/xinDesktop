@@ -623,7 +623,7 @@ struct Surface {
         const int w=g.canvas.right-g.canvas.left,h=g.canvas.bottom-g.canvas.top;
         if (!canvas.Create(w,h,MaxCanvasBytes)) return false;
         ghost=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE,
-            L"STATIC",L"LumeMinimizeGhost",WS_POPUP,g.canvas.left,g.canvas.top,w,h,nullptr,nullptr,nullptr,nullptr);
+            L"STATIC",L"IceMinimizeGhost",WS_POPUP,g.canvas.left,g.canvas.top,w,h,nullptr,nullptr,nullptr,nullptr);
         if (!ghost) return false;
         if (a.settings.engine==Engine::Classic) {rows.resize(static_cast<std::size_t>(a.image.height)+1);return true;}
         d2dModule=LoadLibraryExW(L"d2d1.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -1129,7 +1129,7 @@ void Shown(HWND hwnd,UINT message,WPARAM w,LPARAM parameter) {
     }
 }
 }
-extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeCbt(int code,WPARAM w,LPARAM l) {
+extern "C" __declspec(dllexport) LRESULT CALLBACK IceMinimizeCbt(int code,WPARAM w,LPARAM l) {
     if (code==HCBT_SYSCOMMAND) {
         explicitMinimizeUntil=(w&0xfff0)==SC_MINIMIZE ? GetTickCount64()+100 : 0;
     } else if (code==HCBT_MINMAX) {
@@ -1198,7 +1198,7 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeCbt(int code,WPARA
     }
     return CallNextHookEx(nullptr,code,w,l);
 }
-extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeShown(int code,WPARAM w,LPARAM l) {
+extern "C" __declspec(dllexport) LRESULT CALLBACK IceMinimizeShown(int code,WPARAM w,LPARAM l) {
     if (code>=0 && l) {
         const auto* message=reinterpret_cast<const CWPRETSTRUCT*>(l);
         try { Shown(message->hwnd,message->message,message->wParam,message->lParam); } catch (...) {}

@@ -2,13 +2,13 @@
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include "platform/windows/widget_ui/ui_font.h"
 #include "platform/windows/widget_ui/direct_write_edit.h"
-#include "LumeWidgetPositionEditor.h"
+#include "IceWidgetPositionEditor.h"
 
 #include <commctrl.h>
 
 namespace
 {
-constexpr WCHAR kWindowClass[] = L"LumeWidgetPositionEditorWindow";
+constexpr WCHAR kWindowClass[] = L"IceWidgetPositionEditorWindow";
 constexpr int kEditX = 5201;
 constexpr int kEditY = 5202;
 
@@ -174,7 +174,7 @@ bool RegisterWindowClass()
 }
 }
 
-bool LumeWidgetPositionEditor::Show(HWND owner, int& x, int& y)
+bool IceWidgetPositionEditor::Show(HWND owner, int& x, int& y)
 {
 	if (!RegisterWindowClass()) return false;
 	EditorState state;

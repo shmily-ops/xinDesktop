@@ -3,8 +3,8 @@
 #include "platform/windows/widget_ui/widget_corner.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/widget_ui/StdAfx.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include "platform/windows/widget_ui/widget_snap_protocol.h"
 #include "platform/windows/widget_ui/desktop_level.h"
 #include "platform/windows/widget_ui/widget_placement.h"
@@ -186,7 +186,7 @@ void NativeCalendarWindow::UpdateMaterial() {
         if(material_.State()!=WidgetMaterialState::Detached)material_.Detach();
         return;
     }
-    LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window_;
+    IceMaterialParameters p{};p.size=sizeof(p);p.owner=window_;
     p.frosted=selection==calendar::Material::FrostedGlass;p.studioScope=glassScope_;
     const auto rgb=preferences_.TextColor().rgb;
     p.opticalProfile=1;p.lightForeground=299*((rgb>>16)&255)+587*((rgb>>8)&255)+114*(rgb&255)>=128000;
@@ -245,7 +245,7 @@ void NativeCalendarWindow::ShowMenu(POINT position) {
     dayTooltip_.Hide();picker_.Close();MenuGraphics graphics;if(!graphics.valid)return;
     menuOpen_=true;const auto alive=alive_;const auto owner=window_;
     const auto selection=preferences_.MaterialChoice();
-    const auto command=LumeWidgetMenu::ShowActions(owner,position,false,false,false,false,
+    const auto command=IceWidgetMenu::ShowActions(owner,position,false,false,false,false,
         selection==calendar::Material::FrostedGlass,true,preferences_.locked,true,
         static_cast<int>(preferences_.theme),selection==calendar::Material::Solid,L"新建日历",
         selection==calendar::Material::None,true,true,selection==calendar::Material::Acrylic,
@@ -254,7 +254,7 @@ void NativeCalendarWindow::ShowMenu(POINT position) {
     if(!*alive)return;
     menuOpen_=false;if(window_!=owner||!IsWindow(owner))return;
     switch(command) {
-    case LumeWidgetMenu::CreateCommand:Dispatch({calendar::ActionType::Create});return;
+    case IceWidgetMenu::CreateCommand:Dispatch({calendar::ActionType::Create});return;
     case 1:Dispatch({calendar::ActionType::Enable,0});return;
     case 8:Dispatch({calendar::ActionType::Material,0});return;
     case 9:Dispatch({calendar::ActionType::Material,1});return;
@@ -266,22 +266,22 @@ void NativeCalendarWindow::ShowMenu(POINT position) {
     case 14:Dispatch({calendar::ActionType::SelectTheme,1});return;
     case 15:Dispatch({calendar::ActionType::SelectTheme,2});return;
     case 16:Dispatch({calendar::ActionType::SelectTheme,3});return;
-    case LumeWidgetMenu::CalendarSquareCommand:case LumeWidgetMenu::CalendarSquareCommand+1:
-    case LumeWidgetMenu::CalendarSquareCommand+2:case LumeWidgetMenu::CalendarSquareCommand+3:
-    case LumeWidgetMenu::CalendarSquareCommand+4:
-        Dispatch({calendar::ActionType::SelectTheme,static_cast<int>(calendar::Theme::Tile)+static_cast<int>(command-LumeWidgetMenu::CalendarSquareCommand)});return;
+    case IceWidgetMenu::CalendarSquareCommand:case IceWidgetMenu::CalendarSquareCommand+1:
+    case IceWidgetMenu::CalendarSquareCommand+2:case IceWidgetMenu::CalendarSquareCommand+3:
+    case IceWidgetMenu::CalendarSquareCommand+4:
+        Dispatch({calendar::ActionType::SelectTheme,static_cast<int>(calendar::Theme::Tile)+static_cast<int>(command-IceWidgetMenu::CalendarSquareCommand)});return;
     case 20:Dispatch({calendar::ActionType::Material,2});return;
-    case LumeWidgetMenu::AcrylicCommand:Dispatch({calendar::ActionType::Material,static_cast<int>(calendar::Material::Acrylic)});return;
-    case LumeWidgetMenu::PanelColorCommand:case 22:case 23:{
-        const bool panel=command==LumeWidgetMenu::PanelColorCommand;
+    case IceWidgetMenu::AcrylicCommand:Dispatch({calendar::ActionType::Material,static_cast<int>(calendar::Material::Acrylic)});return;
+    case IceWidgetMenu::PanelColorCommand:case 22:case 23:{
+        const bool panel=command==IceWidgetMenu::PanelColorCommand;
         if(panel&&preferences_.MaterialChoice()!=calendar::Material::Solid)return;
         const auto current=panel?preferences_.PanelColor():command==23?preferences_.TextColor():preferences_.HighlightColor();
-        LumeWidgetColor color{static_cast<BYTE>((current.rgb>>16)&255),static_cast<BYTE>((current.rgb>>8)&255),static_cast<BYTE>(current.rgb&255),static_cast<BYTE>(current.alpha)};
+        IceWidgetColor color{static_cast<BYTE>((current.rgb>>16)&255),static_cast<BYTE>((current.rgb>>8)&255),static_cast<BYTE>(current.rgb&255),static_cast<BYTE>(current.alpha)};
         auto defaultPreferences=calendar::Preferences{};
         defaultPreferences.theme=preferences_.theme;
         const auto defaultColor=panel?defaultPreferences.PanelColor():command==23?defaultPreferences.TextColor():defaultPreferences.HighlightColor();
         const COLORREF defaults=RGB((defaultColor.rgb>>16)&255,(defaultColor.rgb>>8)&255,defaultColor.rgb&255);
-        if(!LumeWidgetColorPicker::Show(owner,color,defaults)||!*alive||window_!=owner)return;
+        if(!IceWidgetColorPicker::Show(owner,color,defaults)||!*alive||window_!=owner)return;
         if(preferences_.theme!=defaultPreferences.theme||(panel&&preferences_.MaterialChoice()!=calendar::Material::Solid))return;
         const auto type=panel?calendar::ActionType::PanelColor:command==23?calendar::ActionType::TextColor:calendar::ActionType::HighlightColor;
         Dispatch({type,(color.red<<16)|(color.green<<8)|color.blue,color.alpha});
@@ -399,7 +399,7 @@ LRESULT CALLBACK NativeCalendarWindow::WindowProc(HWND w,UINT message,WPARAM wp,
     if(message==widget_corner::Message()){if(IsWindowVisible(w))self->Paint();return 0;}
     if(message==desktop_level::Message()){if(IsWindowVisible(w))desktop_level::Place(w,false);return 0;}
     switch(message) {
-    case LumeMaterialStatusChangedMessage:{self->Paint();const auto callback=self->onMaterialChanged_;if(callback)callback();return 0;}
+    case IceMaterialStatusChangedMessage:{self->Paint();const auto callback=self->onMaterialChanged_;if(callback)callback();return 0;}
     case LumeAcrylicChangedMessage:
         if(self->preferences_.MaterialChoice()==calendar::Material::Acrylic)self->Paint();
         return 0;

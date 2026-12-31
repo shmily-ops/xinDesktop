@@ -178,7 +178,7 @@ void Scenarios(const fs::path& self, const fs::path& helper, const fs::path& roo
     // Keep an exited remake's process object around for the remaining tests.
     // A stale same-name record must not block installation in an empty
     // directory or hide a live process from a later upgrade.
-    const auto retired = root / L"retired" / L"LumeRemake.exe";
+    const auto retired = root / L"retired" / L"IceRemake.exe";
     CopyFixture(self, retired);
     Child exitedRemake;
     exitedRemake.Start(retired, L"--fixture exited " + Quoted(root / L"retired.ready"));
@@ -186,22 +186,22 @@ void Scenarios(const fs::path& self, const fs::path& helper, const fs::path& roo
         "retired remake fixture has no running threads");
     Check(RunInstallShutdownWorker(helper, root / L"new install") == InstallShutdownResult::Stopped,
         "an exited same-name process does not block a fresh install");
-    CopyFixture(self, target / L"LumeShell.exe");
-    CopyFixture(self, target / L"LumeRemake.exe");
+    CopyFixture(self, target / L"IceShell.exe");
+    CopyFixture(self, target / L"IceRemake.exe");
     CopyFixture(self, target / L"wallpaper-runtime" / L"mpv.exe");
-    CopyFixture(self, foreign / L"LumeShell.exe");
-    CopyFixture(self, foreign / L"LumeRemake.exe");
+    CopyFixture(self, foreign / L"IceShell.exe");
+    CopyFixture(self, foreign / L"IceRemake.exe");
     CopyFixture(self, foreign / L"mpv.exe");
     Child otherShell, otherRemake, otherPlayer;
-    otherShell.Start(foreign / L"LumeShell.exe", L"--fixture stubborn " + Quoted(root / L"foreign-shell.ready"));
-    otherRemake.Start(foreign / L"LumeRemake.exe", L"--fixture remake " + Quoted(root / L"foreign-remake.ready"));
+    otherShell.Start(foreign / L"IceShell.exe", L"--fixture stubborn " + Quoted(root / L"foreign-shell.ready"));
+    otherRemake.Start(foreign / L"IceRemake.exe", L"--fixture remake " + Quoted(root / L"foreign-remake.ready"));
     otherPlayer.Start(foreign / L"mpv.exe", L"--fixture stubborn " + Quoted(root / L"foreign-player.ready"));
     Check(Ready(root / L"foreign-shell.ready") && Ready(root / L"foreign-remake.ready") &&
         Ready(root / L"foreign-player.ready"), "foreign fixtures ready");
     for (const auto* mode : {L"normal", L"legacy"}) {
         const auto marker = root / (std::wstring(mode) + L".ready");
         Child shell;
-        shell.Start(target / L"LumeShell.exe", L"--fixture " + std::wstring(mode) + L" " + Quoted(marker));
+        shell.Start(target / L"IceShell.exe", L"--fixture " + std::wstring(mode) + L" " + Quoted(marker));
         Check(Ready(marker), "owned shell fixture ready");
         const auto started = GetTickCount64();
         const auto result = StopInstalledLume(target / L".", {1200, 1000});
@@ -211,7 +211,7 @@ void Scenarios(const fs::path& self, const fs::path& helper, const fs::path& roo
         Check(otherShell.Live() && otherRemake.Live() && otherPlayer.Live(),
             "same-name outside-directory processes stay alive");
     }
-    for (const auto* executable : {L"LumeShell.exe", L"LumeRemake.exe"}) {
+    for (const auto* executable : {L"IceShell.exe", L"IceRemake.exe"}) {
         for (const bool packaged : {false, true}) {
             const auto marker = root / (std::wstring(executable) +
                 (packaged ? L"-native-worker.ready" : L"-native.ready"));
@@ -231,7 +231,7 @@ void Scenarios(const fs::path& self, const fs::path& helper, const fs::path& roo
     }
     {
         Child shell, player;
-        shell.Start(target / L"LumeShell.exe", L"--fixture stubborn " + Quoted(root / L"stubborn.ready"));
+        shell.Start(target / L"IceShell.exe", L"--fixture stubborn " + Quoted(root / L"stubborn.ready"));
         player.Start(target / L"wallpaper-runtime" / L"mpv.exe", L"--fixture stubborn " + Quoted(root / L"player.ready"));
         Check(Ready(root / L"stubborn.ready") && Ready(root / L"player.ready"), "unresponsive fixtures ready");
         const auto started = GetTickCount64();

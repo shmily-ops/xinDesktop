@@ -21,8 +21,8 @@
 #include "platform/windows/organizer/organizer_drop_target.h"
 #include "platform/windows/organizer/organizer_text.h"
 #include "platform/windows/organizer/item_rename_dialog.h"
-#include "platform/windows/widget_ui/LumeGlassMenu.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceGlassMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "vendor/nlohmann/json.hpp"
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -73,7 +73,7 @@ constexpr UINT_PTR MotionTimer = 0x7b9;
 constexpr ULONGLONG MotionHealthMs = 10000, MotionBackoffMs = 30000;
 constexpr UINT EdgeSummonDwellMs = 150;
 constexpr int SummonHotkeyId = 0x7b6;
-// LumeWidgetMenu command codes for the Dock menus.
+// IceWidgetMenu command codes for the Dock menus.
 enum Command : UINT {
     Close = 1, CloseWindow = 24, NoMaterial = 7, Liquid = 8, Frosted = 9, Settings = 11,
     Pin = 20, Unpin = 21, Reveal = 22, RemoveAdded = 23, AddFiles = 30, AddFolders = 31,
@@ -540,7 +540,7 @@ struct DockSession::Impl {
         const auto* found = dock::FindCollection(prefs, id);
         if (!found) return;
         const auto title = found->title;
-        const UINT command = Menu([&] { return LumeWidgetMenu::ShowLaunchpadCollection(owner, point); });
+        const UINT command = Menu([&] { return IceWidgetMenu::ShowLaunchpadCollection(owner, point); });
         if (stopped || !ready) return;
         if (command == RenameCollectionCommand) {
             if (!collectionPopup.Visible() || popupId != id) ShowCollection(id);
@@ -575,7 +575,7 @@ struct DockSession::Impl {
     void PopupEntryMenu(const dock::Entry& entry, POINT point) {
         const auto path = entry.path;
         const auto id = popupId;
-        const auto command = Menu([&] { return LumeWidgetMenu::ShowDockItem(collectionPopup.Handle(), point, false, false, true,
+        const auto command = Menu([&] { return IceWidgetMenu::ShowDockItem(collectionPopup.Handle(), point, false, false, true,
             false, false, false, false, true, false, false, !IsManagedShellLocationShortcut(path)); });
         if (stopped || !ready) return;
         if (command == Reveal) { collectionPopup.Hide(); RevealPath(path); return; }
@@ -1762,9 +1762,9 @@ struct DockSession::Impl {
     }
     bool RequestMenuMaterial(UINT command) {
         const auto request = materialSelection;
-        if (!request || (command != Liquid && command != Frosted && command != NoMaterial && command != LumeWidgetMenu::AcrylicCommand)) return false;
+        if (!request || (command != Liquid && command != Frosted && command != NoMaterial && command != IceWidgetMenu::AcrylicCommand)) return false;
         request(command == Liquid ? ui::PageCommand::DockLiquidGlass : command == Frosted ?
-            ui::PageCommand::DockFrostedGlass : command == LumeWidgetMenu::AcrylicCommand ? ui::PageCommand::DockAcrylic : ui::PageCommand::DockNoMaterial, ActiveDock().Handle());
+            ui::PageCommand::DockFrostedGlass : command == IceWidgetMenu::AcrylicCommand ? ui::PageCommand::DockAcrylic : ui::PageCommand::DockNoMaterial, ActiveDock().Handle());
         return true;
     }
     using MenuAction = DockShellMenuAction;
@@ -1917,8 +1917,8 @@ struct DockSession::Impl {
         case A::NoneMaterial: command = NoMaterial; break;
         case A::Liquid: command = Liquid; break;
         case A::Frosted: command = Frosted; break;
-        case A::Acrylic: command = LumeWidgetMenu::AcrylicCommand; break;
-        case A::AddStartMenu: command = LumeWidgetMenu::AddStartMenu; break;
+        case A::Acrylic: command = IceWidgetMenu::AcrylicCommand; break;
+        case A::AddStartMenu: command = IceWidgetMenu::AddStartMenu; break;
         case A::Reveal: RevealPath(item.path); return;
         default: return;
         }
@@ -2067,7 +2067,7 @@ struct DockSession::Impl {
         return ShellExecuteExW(&execute) != FALSE;
     }
 
-    void ApplyDockAppMenuResult(const dock::Item& item, const LumeGlassMenu::Result& result) {
+    void ApplyDockAppMenuResult(const dock::Item& item, const IceGlassMenu::Result& result) {
         if (stopped || !ready || !result.command) return;
         const DockMenuAnchorScope anchor(ActiveDock().Handle(), ActiveDock().ScreenBounds(), prefs.edge);
         using C = AppMenuCommand;
@@ -2143,8 +2143,8 @@ struct DockSession::Impl {
 
     void DockAppMenu(const dock::Item& item, HWND owner, POINT point) {
         if (!IsWindow(owner)) return;
-        using Menu = LumeGlassMenu;
-        using MenuIcon = LumeGlassMenu::Icon;
+        using Menu = IceGlassMenu;
+        using MenuIcon = IceGlassMenu::Icon;
         using Command = AppMenuCommand;
         const bool running = item.kind == dock::Kind::Running || item.running;
         const bool pinned = item.kind == dock::Kind::Pinned;
@@ -2270,7 +2270,7 @@ struct DockSession::Impl {
                 Command::EndTask, MenuIcon::EndTask, true);
         }
 
-        const auto result = LumeGlassMenu::Show(owner, point, appearance, std::move(entries));
+        const auto result = IceGlassMenu::Show(owner, point, appearance, std::move(entries));
         ApplyDockAppMenuResult(item, result);
     }
 
@@ -2304,7 +2304,7 @@ struct DockSession::Impl {
         if (!item || item->kind == dock::Kind::Separator || item->kind == dock::Kind::Launchpad ||
             item->kind == dock::Kind::SystemTray || item->kind == dock::Kind::NotificationArea) {
             const UINT command = Menu([&] {
-                return LumeWidgetMenu::ShowDock(ActiveDock().Handle(), point, prefs.frosted, prefs.transparent,
+                return IceWidgetMenu::ShowDock(ActiveDock().Handle(), point, prefs.frosted, prefs.transparent,
                                                 prefs.showStartMenu, true, prefs.acrylic);
             });
             ApplyDockMenuCommand(command, std::nullopt, point);
@@ -2326,7 +2326,7 @@ struct DockSession::Impl {
         if (item->kind == dock::Kind::Collection) { CollectionMenu(item->path.substr(11), ActiveDock().Handle(), point); return; }
         const bool onDock = item->kind == dock::Kind::Pinned || item->kind == dock::Kind::Lume;
         const UINT command = Menu([&] {
-            return LumeWidgetMenu::ShowDockItem(ActiveDock().Handle(), point, onDock, false, false,
+            return IceWidgetMenu::ShowDockItem(ActiveDock().Handle(), point, onDock, false, false,
                                                 true, prefs.frosted, prefs.transparent,
                                                 item->kind == dock::Kind::Running && !IsLumePath(item->path),
                                                 prefs.showStartMenu, true, prefs.acrylic);
@@ -2336,8 +2336,8 @@ struct DockSession::Impl {
     void ApplyDockMenuCommand(UINT command, const std::optional<dock::Item>& item, POINT point) {
         if (stopped || !ready) return;
         const DockMenuAnchorScope anchor(ActiveDock().Handle(), ActiveDock().ScreenBounds(), prefs.edge);
-        if (command == LumeWidgetMenu::DockAppearanceCommand || command == LumeWidgetMenu::DockAnimationCommand) {
-            const auto section = command == LumeWidgetMenu::DockAppearanceCommand ?
+        if (command == IceWidgetMenu::DockAppearanceCommand || command == IceWidgetMenu::DockAnimationCommand) {
+            const auto section = command == IceWidgetMenu::DockAppearanceCommand ?
                 DockSettingsSection::Appearance : DockSettingsSection::Animation;
             if (options.openSectionSettings) options.openSectionSettings(section, ActiveDock().Handle(), point);
             else if (openSettings) openSettings();
@@ -2347,7 +2347,7 @@ struct DockSession::Impl {
         auto next = prefs;
         switch (command) {
         case NewCollectionCommand: CreateNewCollection(true); break;
-        case LumeWidgetMenu::AddStartMenu:
+        case IceWidgetMenu::AddStartMenu:
             if (!next.showStartMenu) { next.showStartMenu = true; Update(next); }
             break;
         case Pin:
@@ -2394,7 +2394,7 @@ struct DockSession::Impl {
             break;
         case Liquid: next.acrylic = false; next.frosted = false; next.transparent = false; Update(next); break;
         case Frosted: next.acrylic = false; next.frosted = true; next.transparent = false; Update(next); break;
-        case LumeWidgetMenu::AcrylicCommand: next.acrylic = true; next.frosted = next.transparent = false; Update(next); break;
+        case IceWidgetMenu::AcrylicCommand: next.acrylic = true; next.frosted = next.transparent = false; Update(next); break;
         case NoMaterial: next.acrylic = false; next.transparent = true; Update(next); break;
         case Settings: if (openSettings) openSettings(); break;
         case Close: next.enabled = false; Update(next); break;
@@ -2404,7 +2404,7 @@ struct DockSession::Impl {
     void EntryMenu(const dock::Entry& entry, POINT point) {
         if (stopped || !ready || !launchpad.Visible() || (pendingMenu && pendingMenu->FromLaunchpad())) return;
         if (entry.collection) {
-            const UINT command = Menu([&] { return LumeWidgetMenu::ShowLaunchpadCollection(launchpad.Handle(), point, true, OnDock(entry.collectionId)); });
+            const UINT command = Menu([&] { return IceWidgetMenu::ShowLaunchpadCollection(launchpad.Handle(), point, true, OnDock(entry.collectionId)); });
             if (command == 44) { auto next = prefs; if (dock::PinCollection(next, entry.collectionId, pathKey) == dock::Change::Changed) Update(next); }
             else if (command == 45) {
                 auto next = prefs;
@@ -2445,7 +2445,7 @@ struct DockSession::Impl {
         const UINT command = Menu([&] {
             // Every launchpad item can be removed: added items leave the list,
             // desktop items are hidden from the launchpad (the file stays).
-            return LumeWidgetMenu::ShowDockItem(launchpad.Handle(), point, pinned, true, inCollection,
+            return IceWidgetMenu::ShowDockItem(launchpad.Handle(), point, pinned, true, inCollection,
                 false, false, false, false, true, false, false, !IsManagedShellLocationShortcut(entry.path));
         });
         ApplyEntryMenu(command, entry.path, group);
@@ -2657,10 +2657,10 @@ struct DockSession::Impl {
         if (dock::Arrange(next, std::move(order), pathKey) == dock::Change::Changed) Update(next);
     }
     void AddMenu(POINT point) {
-        UINT command = LumeWidgetMenu::ShowLaunchpadAdd(launchpad.Handle(), point);
+        UINT command = IceWidgetMenu::ShowLaunchpadAdd(launchpad.Handle(), point);
         if (command == NewCollectionCommand) { CreateNewCollection(); return; }
         if (command != AddFiles) return;
-        command = LumeWidgetMenu::ShowLaunchpadAddKind(launchpad.Handle(), point);
+        command = IceWidgetMenu::ShowLaunchpadAddKind(launchpad.Handle(), point);
         if (command != AddFiles && command != AddFolders) return;
         const auto paths = Choose(launchpad.Handle(), command == AddFolders);
         if (paths.empty()) return;

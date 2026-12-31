@@ -256,8 +256,8 @@ private:
 };
 
 inline void SubmitMaterial(WidgetMaterialRuntime& material,
-                           const LumeMaterialParameters& parameters,
-                           LumeMaterialParameters& last) {
+                           const IceMaterialParameters& parameters,
+                           IceMaterialParameters& last) {
     if (material.State() == WidgetMaterialState::Detached) {
         material.Attach(parameters);
         last = parameters;

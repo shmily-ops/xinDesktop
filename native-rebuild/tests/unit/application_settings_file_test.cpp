@@ -80,7 +80,7 @@ public:
                 StartupTaskName(L"Lumedesktop") == L"Lumedesktop Startup (" +
                     std::wstring(username) + L")",
                 "计划任务名称按产品隔离，默认仍使用 Lume");
-        const auto originalEntry = EnabledStartupEntry(L"\"C:\\Original\\LumeShell.exe\" --tray-only");
+        const auto originalEntry = EnabledStartupEntry(L"\"C:\\Original\\IceShell.exe\" --tray-only");
         seed(L"Lume", originalEntry);
         constexpr auto approvedPath =
             L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
@@ -190,7 +190,7 @@ int main(int argc, char** argv) {
     const auto verification = CreateApplicationStartupRegistration(true);
     StartupEntry startup;
     Check(verification->Read(startup) && !startup.exists &&
-          !verification->Write(EnabledStartupEntry(L"\"X:\\LumeShell.exe\" --tray-only")),
+          !verification->Write(EnabledStartupEntry(L"\"X:\\IceShell.exe\" --tray-only")),
           "verification startup adapter never accesses or mutates real Run");
     Cancellation cancelled;
     cancelled.cancelled = true;

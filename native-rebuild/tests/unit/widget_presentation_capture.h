@@ -1,5 +1,5 @@
 #pragma once
-// Opt-in screen evidence for the production NativeWidgetWindow and LumeGlass.
+// Opt-in screen evidence for the production NativeWidgetWindow and IceGlass.
 // Only our isolated background rectangle is captured; no user state is loaded.
 #include "vendor/nlohmann/json.hpp"
 #include "material_release_wait.h"
@@ -132,8 +132,8 @@ inline int Run(const char* directory){
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         const auto output=std::filesystem::absolute(std::filesystem::u8path(directory));
         std::filesystem::create_directories(output);
-        Module material{LoadLibraryW(L"LumeGlass.dll")};Require(material.value!=nullptr,"LumeGlass.dll unavailable");
-        const auto statistics=Function<LumeMaterialStatisticsFn>(material.value,"LumeMaterialStatistics");
+        Module material{LoadLibraryW(L"IceGlass.dll")};Require(material.value!=nullptr,"IceGlass.dll unavailable");
+        const auto statistics=Function<IceMaterialStatisticsFn>(material.value,"IceMaterialStatistics");
         Require(statistics!=nullptr,"material statistics unavailable");
         WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Background;wc.hInstance=GetModuleHandleW(nullptr);
         wc.lpszClassName=L"LumeIsolatedPresentationBackground";
@@ -172,12 +172,12 @@ inline int Run(const char* directory){
             while(window.MaterialState()!=WidgetMaterialState::Ready&&GetTickCount64()<timeout)Pump(4);
             const bool ready=window.MaterialState()==WidgetMaterialState::Ready;
             recorder.phase=2;Pump(250);
-            LumeMaterialStatisticsData active{};active.size=sizeof(active);Require(statistics(&active)!=0,"active statistics failed");
+            IceMaterialStatisticsData active{};active.size=sizeof(active);Require(statistics(&active)!=0,"active statistics failed");
             recorder.phase=3;const auto closingAt=GetTickCount64()-recorder.started;
             window.Stop();const auto closedAt=GetTickCount64()-recorder.started;
             recorder.phase=4;Pump(250);recorder.Finish();
             Require(recorder.error.empty(),recorder.error.c_str());
-            LumeMaterialStatisticsData closed{};closed.size=sizeof(closed);
+            IceMaterialStatisticsData closed{};closed.size=sizeof(closed);
             Require(material_test::Released(statistics,closed,Pump),"closed statistics report actual resource release");
             double maximumBlack=0,maximumReadyChange=0,finalChange=1;
             unsigned baselineFrames=0,startingFrames=0,readyFrames=0,closedFrames=0;
@@ -204,7 +204,7 @@ inline int Run(const char* directory){
         }
         bool passed=true;for(const auto& mode:modes)passed=passed&&mode.at("passed").get<bool>();
         Json report{{"version",1},{"passed",passed},
-            {"scope","Production NativeWidgetWindow Start/Stop and production LumeGlass.dll, on an isolated patterned Win32 background. Compositor-paced screen samples include synchronous Start/Stop."},
+            {"scope","Production NativeWidgetWindow Start/Stop and production IceGlass.dll, on an isolated patterned Win32 background. Compositor-paced screen samples include synchronous Start/Stop."},
             {"limits","Actual monitor DPI only. Sampled frames cannot prove every scanout or all machines. Fixed foreground; no live feature data or Explorer/wallpaper integration acceptance."},
             {"phases",{"background","starting","ready","closing","closed"}},{"modes",modes}};
         std::ofstream stream(output/"presentation-report.json");stream<<report.dump(2);

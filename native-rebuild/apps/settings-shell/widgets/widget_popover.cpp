@@ -18,7 +18,7 @@ namespace {
 using namespace popover;
 using Items = std::vector<Entry>;
 using Clock = MotionValue::Clock;
-constexpr wchar_t ClassName[] = L"LumeWidgetPopover";
+constexpr wchar_t ClassName[] = L"IceWidgetPopover";
 constexpr float Margin = PopoverGlass::Margin, Inset = Margin + 21;
 constexpr float Top = Margin + 17, Footer = Margin + 64, Row = 36, Choice = 30;
 constexpr UINT_PTR Hint = 2;
@@ -241,7 +241,7 @@ private:
             // The panel command range is shared by music and several other widgets.
             if ((item.label == L"时间样式" && shell::MemberClockStyle(static_cast<int>(child.command) - 15)) ||
                 (item.label == L"音乐样式" && shell::MemberMusicStyle(static_cast<int>(child.command) -
-                    static_cast<int>(LumeWidgetMenu::PanelStyleCommand) + 1)))
+                    static_cast<int>(IceWidgetMenu::PanelStyleCommand) + 1)))
                 options.back() += L"  VIP";
         }
         open_.Snap(1);
@@ -597,11 +597,11 @@ void InstallWidgetPopover(std::string_view selected, const SettingsCanvas* host)
     if (active && language != selected) SendMessageW(active, WM_CANCELMODE, 0, 0);
     language = selected;
     hostCanvas = host;
-    LumeWidgetMenu::SetWidgetPresenter([](HWND owner, POINT at, const Items& items) {
+    IceWidgetMenu::SetWidgetPresenter([](HWND owner, POINT at, const Items& items) {
         colorOwner = nullptr;
         return Popover(owner, at, items).Run();
     });
-    LumeWidgetColorPicker::SetPresenter([](HWND owner, LumeWidgetColor& color, COLORREF defaults) -> std::optional<bool> {
+    IceWidgetColorPicker::SetPresenter([](HWND owner, IceWidgetColor& color, COLORREF defaults) -> std::optional<bool> {
         POINT at{};
         if (std::exchange(colorOwner, nullptr) == owner) {
             at = colorAnchor;
@@ -616,8 +616,8 @@ void InstallWidgetPopover(std::string_view selected, const SettingsCanvas* host)
 
 void UninstallWidgetPopover() {
     hostCanvas = nullptr;
-    LumeWidgetMenu::SetWidgetPresenter(nullptr);
-    LumeWidgetColorPicker::SetPresenter(nullptr);
+    IceWidgetMenu::SetWidgetPresenter(nullptr);
+    IceWidgetColorPicker::SetPresenter(nullptr);
     colorOwner = nullptr;
     if (active) SendMessageW(active, WM_CANCELMODE, 0, 0);
 }

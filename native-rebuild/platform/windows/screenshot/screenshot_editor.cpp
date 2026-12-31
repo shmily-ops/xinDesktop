@@ -4,7 +4,7 @@
 #include "platform/windows/widget_ui/direct_write_text.h"
 #include "platform/windows/widget_ui/direct_write_edit.h"
 #include "platform/windows/widget_ui/direct_write_tooltip.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <dwmapi.h>
@@ -86,7 +86,7 @@ struct ScreenshotEditor::Impl {
                 return 0;
             case WM_CONTEXTMENU:{
                 POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};if(p.x==-1&&p.y==-1)GetCursorPos(&p);
-                const auto command=LumeWidgetMenu::ShowItems(hwnd,p,{{L"\u590d\u5236",1},{L"\u4fdd\u5b58",2},{L"100%",3},{L"\u5173\u95ed",4}});
+                const auto command=IceWidgetMenu::ShowItems(hwnd,p,{{L"\u590d\u5236",1},{L"\u4fdd\u5b58",2},{L"100%",3},{L"\u5173\u95ed",4}});
                 if(command==1){if(!self->owner->Copy(hwnd,self->image))MessageBeep(MB_ICONWARNING);}
                 else if(command==2)self->Save();
                 else if(command==3){self->zoom=1;SetWindowPos(hwnd,nullptr,0,0,self->image.width,self->image.height,SWP_NOMOVE|SWP_NOZORDER);InvalidateRect(hwnd,nullptr,FALSE);}

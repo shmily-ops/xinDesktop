@@ -4,7 +4,7 @@
 #include "platform/windows/weather/weather_view.h"
 #include "platform/windows/weather/weather_tooltip.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "vendor/nlohmann/json.hpp"
 #include <shellapi.h>
 #include <optional>
@@ -305,23 +305,23 @@ struct WeatherSession::Impl {
     }
     WidgetWindowPorts WithMenu(WidgetWindowPorts ports){
         ports.menu=[this](HWND owner,POINT point,const widget::Preferences& appearance){
-            return LumeWidgetMenu::ShowWeather(owner,point,prefs.style,appearance.frosted,appearance.locked,create?L"新建天气":nullptr,
+            return IceWidgetMenu::ShowWeather(owner,point,prefs.style,appearance.frosted,appearance.locked,create?L"新建天气":nullptr,
                 appearance.transparent,true,appearance.acrylic,runtimeCity,manualOnly,offerHourlyCurve);
         };
         ports.command=[this](UINT command,const widget::Preferences&){
             if(stopped||applying)return;
-            if(manualOnly&&command==LumeWidgetMenu::WeatherOpenLocation){
+            if(manualOnly&&command==IceWidgetMenu::WeatherOpenLocation){
                 if(const auto open=openLocation?openLocation:openSettings)open();
                 return;
             }
-            if(const auto city=LumeWidgetMenu::WeatherLocationFromCommand(command);!manualOnly&&city){
+            if(const auto city=IceWidgetMenu::WeatherLocationFromCommand(command);!manualOnly&&city){
                 auto next=prefs;next.city=*city;
                 const bool ok=Apply(std::move(next));if(ok&&window.Handle())window.Paint();if(notify)notify(State(ok,ok),!ok);return;
             }
-            if(command!=LumeWidgetMenu::WeatherRainfallCommand&&
-               (command<LumeWidgetMenu::WeatherStyleCommand||command>LumeWidgetMenu::WeatherStyleCommand+(offerHourlyCurve?3u:2u)))return;
-            auto next=prefs;next.style=command==LumeWidgetMenu::WeatherRainfallCommand?5:
-                static_cast<int>(command-LumeWidgetMenu::WeatherStyleCommand)+1;
+            if(command!=IceWidgetMenu::WeatherRainfallCommand&&
+               (command<IceWidgetMenu::WeatherStyleCommand||command>IceWidgetMenu::WeatherStyleCommand+(offerHourlyCurve?3u:2u)))return;
+            auto next=prefs;next.style=command==IceWidgetMenu::WeatherRainfallCommand?5:
+                static_cast<int>(command-IceWidgetMenu::WeatherStyleCommand)+1;
             const bool ok=Apply(std::move(next));if(ok&&window.Handle())window.Paint();if(notify)notify(State(),!ok);
         };
         return ports;

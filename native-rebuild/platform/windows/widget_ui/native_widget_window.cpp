@@ -2,7 +2,7 @@
 #include "platform/windows/widget_ui/native_widget_window.h"
 #include "platform/windows/widget_ui/widget_corner.h"
 #include "platform/windows/lume_window_ids.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "platform/windows/widget_ui/widget_snap_controller.h"
 #include "platform/windows/widget_ui/desktop_level.h"
 #include "platform/windows/widget_ui/widget_placement.h"
@@ -20,7 +20,7 @@ namespace lume::platform::windows {
 namespace {
 constexpr wchar_t ClassName[]=L"LumeNativeDesktopWidget";
 // Deliberately outside the desktop class prefix: it is a surface, not a widget.
-constexpr wchar_t DisplayClassName[]=L"LumeWidgetDisplaySurface";
+constexpr wchar_t DisplayClassName[]=L"IceWidgetDisplaySurface";
 constexpr UINT_PTR SnapTimer=0x6a41,RemoteSnapTimer=0x6a42;
 void DesktopLevel(HWND window){desktop_level::Place(window,true);}
 }
@@ -228,7 +228,7 @@ struct NativeWidgetWindow::State {
     void UpdateMaterial(){
         if(!window||stopping)return;
         if(prefs.acrylic||prefs.solid||prefs.transparent||!ports.glass){if(material.State()!=WidgetMaterialState::Detached)material.Detach();return;}
-        LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=prefs.frosted?1u:0u;
+        IceMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=prefs.frosted?1u:0u;
         p.opticalProfile=prefs.frosted?1u:6u;p.lightForeground=1;p.studioScope=ports.glassScope;
         p.cornerRadius=CornerRadius(Width(),Height());
         if(ports.revealBounds)if(const auto pane=ports.revealBounds(Width(),Height())){
@@ -270,18 +270,18 @@ struct NativeWidgetWindow::State {
         if(Gdiplus::GdiplusStartup(&token,&input,nullptr)!=Gdiplus::Ok)return;
         menu=true;
         const auto result=ports.menu?ports.menu(window,point,Bounds()):
-            LumeWidgetMenu::ShowActions(window,point,ports.canRefresh,false,false,false,prefs.frosted,ports.glass,prefs.locked,
+            IceWidgetMenu::ShowActions(window,point,ports.canRefresh,false,false,false,prefs.frosted,ports.glass,prefs.locked,
                 false,0,false,ports.createLabel.empty()?nullptr:ports.createLabel.c_str(),prefs.transparent,ports.supportsNoMaterial,ports.glass,prefs.acrylic);
         menu=false;
         Gdiplus::GdiplusShutdown(token);
         if(stopping||!window)return;
         switch(result){
             case 2:Action(WidgetAction::Refresh);break;
-            case LumeWidgetMenu::CreateCommand:Action(WidgetAction::Create);break;
+            case IceWidgetMenu::CreateCommand:Action(WidgetAction::Create);break;
             case 1:Action(WidgetAction::Close);break;case 8:Action(WidgetAction::Liquid);break;case 9:Action(WidgetAction::Frosted);break;
             case 10:Action(WidgetAction::Reset);break;case 11:Action(WidgetAction::Settings);break;case 12:Action(WidgetAction::Lock);break;
             case 7:Action(WidgetAction::Transparent);break;
-            case LumeWidgetMenu::AcrylicCommand:Action(WidgetAction::Acrylic);break;
+            case IceWidgetMenu::AcrylicCommand:Action(WidgetAction::Acrylic);break;
             default:if(result&&ports.menu&&ports.command){const auto callback=ports.command;callback(result,Bounds());}break;
         }
     }
@@ -458,7 +458,7 @@ struct NativeWidgetWindow::State {
                 if(!s->stopping&&s->ports.event)s->ports.event(hwnd,message,w,l);
                 return 0;}
             case WM_DISPLAYCHANGE:s->WorkAreaChanged();return 0;
-            case LumeMaterialStatusChangedMessage:
+            case IceMaterialStatusChangedMessage:
                 if(!s->stopping){
                     // The first layered foreground may have been submitted
                     // before DWM showed the owner. Refresh it when glass is

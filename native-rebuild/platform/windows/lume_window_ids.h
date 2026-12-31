@@ -27,11 +27,11 @@ inline constexpr wchar_t FileDropProp[] = L"LumeFileDrop";
 // shares that widget's place in the desktop layer, directly below it.
 inline constexpr wchar_t DesktopCompanionOwnerProp[] = L"LumeDesktopCompanionOwner";
 // A window that owns a glass material instance.
-inline constexpr wchar_t GlassOwnerProp[] = L"LumeGlassOwner";
+inline constexpr wchar_t GlassOwnerProp[] = L"IceGlassOwner";
 // On a glass surface window: the HWND it renders glass for.
-inline constexpr wchar_t GlassSurfaceOwnerProp[] = L"LumeGlassSurfaceOwner";
+inline constexpr wchar_t GlassSurfaceOwnerProp[] = L"IceGlassSurfaceOwner";
 // Coalesces UI requests while the material's own thread is busy rendering.
-inline constexpr wchar_t GlassRestackPendingProp[] = L"LumeGlassRestackPending";
+inline constexpr wchar_t GlassRestackPendingProp[] = L"IceGlassRestackPending";
 // The icon HWND supplies the stable length of the Dock's frosted canvas.
 inline constexpr wchar_t DockHorizontalStageProp[] = L"LumeDockHorizontalStage";
 inline constexpr wchar_t DockVerticalStageProp[] = L"LumeDockVerticalStage";
@@ -62,8 +62,8 @@ inline constexpr wchar_t MenuBarClass[] = L"Lume.Native.MenuBar";
 inline constexpr wchar_t IslandClass[] = L"LumeWindowsDynamicIsland";
 inline constexpr wchar_t LaunchpadClass[] = L"LumeDockLaunchpad";
 inline constexpr wchar_t CollectionPopupClass[] = L"LumeDockCollectionPopup";
-inline constexpr wchar_t WidgetMenuClass[] = L"LumeWidgetMenuWindow";
-inline constexpr wchar_t GlassMenuClass[] = L"LumeGlassMenuWindow";
+inline constexpr wchar_t WidgetMenuClass[] = L"IceWidgetMenuWindow";
+inline constexpr wchar_t GlassMenuClass[] = L"IceGlassMenuWindow";
 inline constexpr wchar_t ManagerClass[] = L"LumeOriginalPageWindow";
 inline constexpr wchar_t TrayClass[] = L"LumeNativeApplicationTray";
 inline constexpr wchar_t GlassSurfaceClass[] = L"LumeSharedMaterialSurfaceV1";
@@ -71,7 +71,7 @@ inline constexpr wchar_t GlassSurfaceClass[] = L"LumeSharedMaterialSurfaceV1";
 // Private messages that cross a window or process boundary. A receiver must
 // never reuse one of these numbers for its own private message. Values are
 // unchanged from before they were collected here.
-// Posted by a second LumeShell to the running tray window: open the manager.
+// Posted by a second IceShell to the running tray window: open the manager.
 inline constexpr UINT TrayOpenMessage = WM_APP + 42;
 // Posted to the shell's UI thread (no window): drain queued music work.
 inline constexpr UINT ShellWakeMessage = WM_APP + 43;
@@ -82,8 +82,8 @@ inline constexpr UINT MenuBarStackChanged = WM_APP + 0x6e8;
 inline constexpr UINT MenuBarOverlayChanged = WM_APP + 0x6e9;
 // Also cross-window, defined beside their protocols and checked below:
 // widget_snap::Message/CancelMessage (WM_APP+0x6a4/0x6a5, sent between
-// desktop widgets) and LumeMaterialStatusChangedMessage (WM_APP+0x5a0, posted
-// by LumeGlass.dll to the window owning the glass).
+// desktop widgets) and IceMaterialStatusChangedMessage (WM_APP+0x5a0, posted
+// by IceGlass.dll to the window owning the glass).
 
 inline bool HasDesktopClassPrefix(const wchar_t* name) {
     return name && wcsncmp(name, DesktopClassPrefix, sizeof(DesktopClassPrefix) / sizeof(wchar_t) - 1) == 0;

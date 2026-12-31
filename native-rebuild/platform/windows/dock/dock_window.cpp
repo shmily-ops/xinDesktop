@@ -357,7 +357,7 @@ struct DockWindow::Impl {
     std::unique_ptr<WidgetCanvas> iconCanvas, barCanvas;
     LayeredSurface iconSurface, barSurface;
     WidgetMaterialRuntime material;
-    LumeMaterialParameters lastMaterial{};
+    IceMaterialParameters lastMaterial{};
     FrameClock clock;
     DockDesktopLayer desktopLayer;
     OrganizerDropTarget dropTarget;
@@ -866,7 +866,7 @@ struct DockWindow::Impl {
         return true;
     }
     void PaintMaterial(WidgetRect body) {
-        LumeMaterialParameters p;
+        IceMaterialParameters p;
         std::memset(&p, 0, sizeof(p));
         p.size = sizeof(p);
         p.owner = bar;
@@ -2006,7 +2006,7 @@ struct DockWindow::Impl {
             if (self->visible) self->RestackVisible();
             return 0;
         }
-        if (message == LumeMaterialStatusChangedMessage && hwnd == self->bar) {
+        if (message == IceMaterialStatusChangedMessage && hwnd == self->bar) {
             self->CheckLaunchpadReturnMaterial();
             return 0;
         }

@@ -209,7 +209,7 @@ void DataDirectoryRegression(const fs::path& root, LocalSettingsFileStore& files
     const auto previousData = previous / "Data";
     write(previousData / "application-settings.json", "{}");
     profile.SetActiveData(previousData.wstring());
-    write(previous / "LumeShell.exe", "fixture");
+    write(previous / "IceShell.exe", "fixture");
     Expect(discover().customData == previousData.u8string(), "a hand-picked Data folder is not necessarily an installation");
     write(previous / "LumeLauncher.exe", "fixture");
     roots = discover();

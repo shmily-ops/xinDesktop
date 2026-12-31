@@ -13,8 +13,8 @@
 namespace lume::platform::windows::control_center {
 namespace {
 using Icon = StatusStrip::Icon;
-using Entry = LumeWidgetMenu::Entry;
-using Role = LumeWidgetMenu::Role;
+using Entry = IceWidgetMenu::Entry;
+using Role = IceWidgetMenu::Role;
 using dock_ui::Text;
 thread_local StatusStrip::Menu showMenu = nullptr;
 thread_local std::vector<std::pair<const void*, std::vector<RECT>>> topBarRegions;

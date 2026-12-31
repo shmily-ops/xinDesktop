@@ -100,14 +100,14 @@ void CornerScenario(const fs::path& root) {
           ReadFile(file) == committed && !fs::exists(root / "corners.json.tmp"),
           "failed replacement and clear preserve live corners, committed snapshot and file without a temporary leak");
     Check(restarted.Reset(MaterialKind::Liquid) &&
-          restarted.Values().glareAngle == LumeStudioSettingsDefaults.glareAngle &&
+          restarted.Values().glareAngle == IceStudioSettingsDefaults.glareAngle &&
           restarted.Values().frostBlur == 43 &&
           restarted.CornerRadius(scope::Dock, Natural) == 48.f &&
           restarted.CornerRadius(scope::Calendar, Natural) == 7.f &&
           corners::Resolve(scope::Dock, Natural) == 48.f,
           "resetting liquid material leaves component corner choices intact");
     Check(restarted.Reset(MaterialKind::Frosted) &&
-          restarted.Values().frostBlur == LumeStudioSettingsDefaults.frostBlur &&
+          restarted.Values().frostBlur == IceStudioSettingsDefaults.frostBlur &&
           restarted.Initialize(path) && restarted.CornerRadius(scope::Dock, Natural) == 48.f &&
           restarted.CornerRadius(scope::Calendar, Natural) == 7.f &&
           corners::Resolve(scope::Dock, Natural) == 48.f,
@@ -122,7 +122,7 @@ void CornerScenario(const fs::path& root) {
           "clearing the Dock override restores natural 34 DIP after restart and preserves other component choices");
     Check(restarted.SaveCornerRadius(scope::Calendar, std::nullopt) &&
           corners::Resolve(scope::Calendar, Natural) == Natural &&
-          !GetModuleHandleW(L"LumeGlass.dll"), "corner settings alone do not load the renderer");
+          !GetModuleHandleW(L"IceGlass.dll"), "corner settings alone do not load the renderer");
 }
 
 void GroupScenario(const fs::path& root) {
@@ -132,9 +132,9 @@ void GroupScenario(const fs::path& root) {
     MaterialSettings settings;
     Check(settings.Initialize(file.u8string()) && settings.SaveCornerRadius(scope::Dock, 13.f),
           "create isolated group reset profile with a corner override");
-    auto defaults = codec::Encode(LumeStudioSettingsDefaults);
+    auto defaults = codec::Encode(IceStudioSettingsDefaults);
     defaults["blurRadius"] = 1.f;
-    auto edited = LumeStudioSettingsDefaults;
+    auto edited = IceStudioSettingsDefaults;
     for (const auto& field : codec::Fields) edited.*field.member = 3.f;
     edited.refDistance = .148f;
     edited.tintAlpha = .8f;
@@ -155,7 +155,7 @@ void GroupScenario(const fs::path& root) {
                 key.find("frost") == 0 ? MaterialGroup::Frosted : MaterialGroup::Glass;
             if (section == group) expected[key] = entry.value();
         }
-        settings.Preview(LumeStudioSettingsDefaults);
+        settings.Preview(IceStudioSettingsDefaults);
         Check(settings.ResetGroup(group) && codec::Encode(settings.Values()) == expected,
               "reset only the selected material section, ignoring uncommitted slider previews");
         Check(settings.Initialize(file.u8string()) && codec::Encode(settings.Values()) == expected &&
@@ -165,7 +165,7 @@ void GroupScenario(const fs::path& root) {
     const auto committed = ReadFile(file);
     HANDLE lock = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     Check(lock != INVALID_HANDLE_VALUE, "lock group profile");
-    settings.Preview(LumeStudioSettingsDefaults);
+    settings.Preview(IceStudioSettingsDefaults);
     const bool reset = settings.ResetGroup(MaterialGroup::Lighting);
     CloseHandle(lock);
     Check(!reset && settings.Values().glareFactor == edited.glareFactor && ReadFile(file) == committed &&
@@ -177,7 +177,7 @@ void GroupScenario(const fs::path& root) {
 void LegacyFixedBlurScenario(const fs::path& root) {
     namespace codec = lume::shell::glass_codec;
     const auto file = root / "legacy-blur-off.json";
-    auto saved = LumeStudioSettingsDefaults;
+    auto saved = IceStudioSettingsDefaults;
     saved.blurEdge = 0;
     saved.blurRadius = 1.f;
     saved.refDistance = .117f;
@@ -216,14 +216,14 @@ void LegacyFixedBlurScenario(const fs::path& root) {
     Check(restarted.Initialize(file.u8string()) &&
           codec::Encode(restarted.Values()) == codec::Encode(expected),
           "the enabled edge blur and preserved legacy tint survive a fresh settings instance");
-    Check(!GetModuleHandleW(L"LumeGlass.dll"), "legacy profile normalization never loads the material DLL");
+    Check(!GetModuleHandleW(L"IceGlass.dll"), "legacy profile normalization never loads the material DLL");
 }
 
 void LiquidPageScenario(const fs::path& root) {
     namespace codec = lume::shell::glass_codec;
     using lume::remake::MaterialPage;
     using lume::remake::PageBounds;
-    using S = LumeStudioSettings;
+    using S = IceStudioSettings;
     struct NumericControl {
         std::size_t group, row;
         float S::*field;
@@ -310,13 +310,13 @@ void LiquidPageScenario(const fs::path& root) {
               settings.Values().tintBlue == 213 && settings.Values().tintAlpha == .34f,
               "the simplified page preserves previously saved hidden tint values");
     }
-    Check(!GetModuleHandleW(L"LumeGlass.dll"), "page keyboard coverage never loads the material renderer");
+    Check(!GetModuleHandleW(L"IceGlass.dll"), "page keyboard coverage never loads the material renderer");
 }
 
 void Scenario(const fs::path& root) {
     const auto file = root / "materials.json";
     const auto path = file.u8string();
-    const auto& defaults = LumeStudioSettingsDefaults;
+    const auto& defaults = IceStudioSettingsDefaults;
     MaterialSettings settings;
     Check(settings.Initialize(path) && !fs::exists(file) && settings.Values().blurRadius == 1.f && settings.Values().blurEdge,
           "first run uses minimum radius 1 without writing a profile");
@@ -383,7 +383,7 @@ void Scenario(const fs::path& root) {
     Check(!reopened.Initialize(broken.u8string()) && value.refDistance == defaults.refDistance &&
           !reopened.Save(edited) && fs::file_size(broken) == 1, "unreadable profile is not overwritten");
     Check(!reopened.Initialize("relative.json") && !reopened.Save(edited), "reject a working directory path");
-    Check(!GetModuleHandleW(L"LumeGlass.dll"), "settings alone do not load the renderer");
+    Check(!GetModuleHandleW(L"IceGlass.dll"), "settings alone do not load the renderer");
 }
 }  // namespace
 

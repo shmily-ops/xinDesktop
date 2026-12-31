@@ -14,7 +14,7 @@ class LocalProbe {
         ULONGLONG at = 0, cpu = 0;
         SIZE_T working = 0, committed = 0;
         DWORD handles = 0;
-        std::array<LumeGlassCounters, 32> glass{};
+        std::array<IceGlassCounters, 32> glass{};
         int count = -1;
     };
     std::vector<Sample> samples_;
@@ -35,12 +35,12 @@ class LocalProbe {
         }
         GetProcessHandleCount(process, &s.handles);
         HMODULE module{};
-        if (GetModuleHandleExW(0, L"LumeGlass.dll", &module)) {
-            const auto proc = GetProcAddress(module, "LumeReadGlassCounters");
-            LumeGlassCountersFn read = nullptr;
+        if (GetModuleHandleExW(0, L"IceGlass.dll", &module)) {
+            const auto proc = GetProcAddress(module, "IceReadGlassCounters");
+            IceGlassCountersFn read = nullptr;
             static_assert(sizeof(read) == sizeof(proc));
             std::memcpy(&read, &proc, sizeof(read));
-            if (read) s.count = read(s.glass.data(), static_cast<uint32_t>(s.glass.size()), sizeof(LumeGlassCounters));
+            if (read) s.count = read(s.glass.data(), static_cast<uint32_t>(s.glass.size()), sizeof(IceGlassCounters));
             FreeLibrary(module);
         } else s.count = 0;
         return s;

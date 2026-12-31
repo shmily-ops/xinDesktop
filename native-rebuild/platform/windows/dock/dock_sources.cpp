@@ -587,7 +587,7 @@ bool SafeEndTaskPid(DWORD pid) {
         L"explorer.exe", L"sihost.exe", L"ctfmon.exe", L"SearchHost.exe",
         L"SearchIndexer.exe", L"RuntimeBroker.exe", L"ShellExperienceHost.exe",
         L"StartMenuExperienceHost.exe", L"TextInputHost.exe", L"SystemSettings.exe",
-        L"ApplicationFrameHost.exe", L"LumeShell.exe", L"LumeIconHost.exe"
+        L"ApplicationFrameHost.exe", L"IceShell.exe", L"IceIconHost.exe"
     };
     const auto name = std::filesystem::path(image).filename().wstring();
     for (const auto* blocked : reserved)

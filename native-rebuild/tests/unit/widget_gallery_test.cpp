@@ -12,7 +12,7 @@
 #include "platform/windows/menu_bar/menu_bar_runtime.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 #include "platform/windows/wallpaper/static_image.h"
 #include <filesystem>
 #include <fstream>
@@ -55,7 +55,7 @@ bool WritePng(const win::WidgetBitmap& image,const std::wstring& path) {
 }
 struct MusicChoiceDriver { int selected=0; bool opened=false,chosen=false; ULONGLONG deadline=0; } musicChoice;
 void CALLBACK DriveMusicChoice(HWND owner,UINT,UINT_PTR timer,DWORD) {
-    const auto popup=FindWindowW(L"LumeWidgetPopover",nullptr);
+    const auto popup=FindWindowW(L"IceWidgetPopover",nullptr);
     const auto choice=FindWindowW(L"Lume.Remake.ChoiceMenu.v1",nullptr);
     if(choice&&IsWindowVisible(choice)) {
         KillTimer(owner,timer);
@@ -81,16 +81,16 @@ void CheckMusicSettings(HWND owner,const fs::path& root) {
     auto musicWindow=FindWindowW(L"LumeNativeDesktopWidget",nullptr);
     Check(musicWindow!=nullptr,"native music window");
     for(int style:{3,1,2}) {
-        static std::vector<LumeWidgetMenu::Entry> captured;
+        static std::vector<IceWidgetMenu::Entry> captured;
         captured.clear();
-        LumeWidgetMenu::SetWidgetPresenter([](HWND,POINT,const auto& items)->std::optional<UINT>{
+        IceWidgetMenu::SetWidgetPresenter([](HWND,POINT,const auto& items)->std::optional<UINT>{
             captured=items;return 0;
         });
         SendMessageW(musicWindow,WM_CONTEXTMENU,reinterpret_cast<WPARAM>(musicWindow),MAKELPARAM(100,100));
-        LumeWidgetMenu::SetWidgetPresenter(nullptr);
+        IceWidgetMenu::SetWidgetPresenter(nullptr);
         const auto current=std::stoi(nlohmann::json::parse(music.State()).at("style").get<std::string>());
         const auto parent=std::find_if(captured.begin(),captured.end(),[](const auto& entry){
-            return entry.role==LumeWidgetMenu::Role::Style;
+            return entry.role==IceWidgetMenu::Role::Style;
         });
         Check(parent!=captured.end()&&parent->children.size()==3&&parent->children[current-1].checked&&
             std::count_if(parent->children.begin(),parent->children.end(),[](const auto& e){return e.checked;})==1,
@@ -110,21 +110,21 @@ void CheckMusicSettings(HWND owner,const fs::path& root) {
     music.SetMembership(false,[&]{++prompts;});
     Check(nlohmann::json::parse(music.State()).at("style")=="1"&&music.Running(),
         "expiring membership keeps the standard player running");
-    LumeWidgetMenu::SetWidgetPresenter([](HWND,POINT,const auto&)->std::optional<UINT>{
-        return LumeWidgetMenu::PanelStyleCommand+2;
+    IceWidgetMenu::SetWidgetPresenter([](HWND,POINT,const auto&)->std::optional<UINT>{
+        return IceWidgetMenu::PanelStyleCommand+2;
     });
     SendMessageW(musicWindow,WM_CONTEXTMENU,reinterpret_cast<WPARAM>(musicWindow),MAKELPARAM(100,100));
-    LumeWidgetMenu::SetWidgetPresenter(nullptr);
+    IceWidgetMenu::SetWidgetPresenter(nullptr);
     Check(prompts==1&&nlohmann::json::parse(music.State()).at("style")=="1"&&Read(options.path)==saved,
         "non-member vinyl shortcut is blocked without a settings write");
     music.SetMembership(true,{});
     Check(nlohmann::json::parse(music.State()).at("style")=="2","membership restores the selected record");
     music.SetMembership(false,{});
-    LumeWidgetMenu::SetWidgetPresenter([](HWND,POINT,const auto&)->std::optional<UINT>{
-        return LumeWidgetMenu::PanelStyleCommand;
+    IceWidgetMenu::SetWidgetPresenter([](HWND,POINT,const auto&)->std::optional<UINT>{
+        return IceWidgetMenu::PanelStyleCommand;
     });
     SendMessageW(musicWindow,WM_CONTEXTMENU,reinterpret_cast<WPARAM>(musicWindow),MAKELPARAM(100,100));
-    LumeWidgetMenu::SetWidgetPresenter(nullptr);
+    IceWidgetMenu::SetWidgetPresenter(nullptr);
     music.SetMembership(true,{});
     Check(nlohmann::json::parse(music.State()).at("style")=="1"&&Read(options.path)!=saved,
         "choosing standard from the native menu replaces the suspended vinyl preference");
@@ -177,7 +177,7 @@ win::WidgetBitmap SaveWindow(HWND hwnd,const fs::path& path) {
     return frame;
 }
 void CheckWidgetMenus(HWND owner,const fs::path& root) {
-    using Menu=LumeWidgetMenu;
+    using Menu=IceWidgetMenu;
     using Role=Menu::Role;
     static std::vector<Menu::Entry> rows;
     static UINT selection;

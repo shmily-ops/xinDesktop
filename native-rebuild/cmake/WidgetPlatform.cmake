@@ -33,8 +33,8 @@ add_library(lume-widget-ui STATIC
   platform/windows/widget_ui/vinyl_record.cpp
   platform/windows/widget_ui/icon_art.cpp
   platform/windows/widget_ui/direct_write_text.cpp
-  platform/windows/widget_ui/LumeGlassMenu.cpp
-  platform/windows/widget_ui/LumeWidgetMenu.cpp
+  platform/windows/widget_ui/IceGlassMenu.cpp
+  platform/windows/widget_ui/IceWidgetMenu.cpp
   platform/windows/organizer/shell_menu_appearance.cpp
 )
 target_include_directories(lume-widget-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -46,13 +46,13 @@ find_program(LUME_POWERSHELL NAMES pwsh powershell REQUIRED)
 file(GLOB_RECURSE LUME_MATERIAL_SOURCES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/material/*")
 list(FILTER LUME_MATERIAL_SOURCES EXCLUDE REGEX "/acrylic_background\\.(cpp|h)$")
-add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/LumeGlass.dll" "${CMAKE_BINARY_DIR}/LumeGlass.NOTICE"
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/IceGlass.dll" "${CMAKE_BINARY_DIR}/IceGlass.NOTICE"
   BYPRODUCTS "${CMAKE_BINARY_DIR}/material-shader-bytecode.h"
   COMMAND "${LUME_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -File
     "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/material/build-material.ps1" -OutputDirectory "${CMAKE_BINARY_DIR}"
   DEPENDS ${LUME_MATERIAL_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/core/dynamic_island/island_shape.h"
   VERBATIM)
-add_custom_target(lume-material-dll ALL DEPENDS "${CMAKE_BINARY_DIR}/LumeGlass.dll" "${CMAKE_BINARY_DIR}/LumeGlass.NOTICE")
+add_custom_target(lume-material-dll ALL DEPENDS "${CMAKE_BINARY_DIR}/IceGlass.dll" "${CMAKE_BINARY_DIR}/IceGlass.NOTICE")
 
 add_library(lume-widget-material STATIC platform/windows/material/widget_material_runtime.cpp)
 target_include_directories(lume-widget-material PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -67,17 +67,17 @@ target_link_libraries(lume-offscreen-liquid-glass PRIVATE d3d11)
 add_dependencies(lume-offscreen-liquid-glass lume-material-dll)
 lume_enable_native_warnings(lume-offscreen-liquid-glass)
 
-add_executable(LumeIconHost WIN32
+add_executable(IceIconHost WIN32
   platform/windows/organizer/organizer_icon_host.cpp
   platform/windows/organizer/shell_menu_content.cpp
   platform/windows/organizer/shell_menu_appearance.cpp)
-target_include_directories(LumeIconHost PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(LumeIconHost PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(LumeIconHost PRIVATE shell32 windowscodecs ole32 uuid dwmapi msimg32 advapi32)
+target_include_directories(IceIconHost PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(IceIconHost PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(IceIconHost PRIVATE shell32 windowscodecs ole32 uuid dwmapi msimg32 advapi32)
 if(MINGW)
-  target_link_options(LumeIconHost PRIVATE -static -municode)
+  target_link_options(IceIconHost PRIVATE -static -municode)
 endif()
-lume_enable_native_warnings(LumeIconHost)
+lume_enable_native_warnings(IceIconHost)
 
 # File shelf: shell drag/drop, animated arrangement, and isolated icon loading.
 add_library(lume-file-shelf STATIC
@@ -89,4 +89,4 @@ add_library(lume-file-shelf STATIC
 target_compile_definitions(lume-file-shelf PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-file-shelf PUBLIC lume-widget-core lume-widget-ui PRIVATE lume-widget-platform normaliz shell32 windowscodecs ole32 oleaut32 advapi32 uuid)
 lume_enable_native_warnings(lume-file-shelf)
-add_dependencies(lume-file-shelf LumeIconHost)
+add_dependencies(lume-file-shelf IceIconHost)

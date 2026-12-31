@@ -1,4 +1,4 @@
-#define RemakeName "ice"
+#define RemakeName "Ice"
 ; Keep the existing window identity so older native builds still share one instance.
 #define RemakeStartupName "Lumedesktop"
 #define RemakeAppId "Lumedesktop.Settings"
@@ -28,8 +28,8 @@ SignToolRetryCount=1
 AppId={{8B29B016-65A4-4F35-8F0A-F6D7B9C10101}
 AppName={#RemakeName}
 AppVersion={#RemakeVersion}
-AppPublisher=ice
-SetupMutex=Local\Lume.Remake.Setup.v1
+AppPublisher=Ice
+SetupMutex=Local\Ice.Remake.Setup.v1
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=commandline
 ArchitecturesAllowed=x64compatible
@@ -38,17 +38,17 @@ DisableDirPage=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 DisableProgramGroupPage=yes
-DefaultGroupName=ice
+DefaultGroupName=Ice
 CloseApplications=no
 RestartApplications=no
-UninstallDisplayIcon={app}\LumeShell.exe
+UninstallDisplayIcon={app}\IceShell.exe
 SetupIconFile=ice.ico
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#RemakeOutput}
-OutputBaseFilename=LumeSetup-{#RemakeVersion}
-VersionInfoCompany=ice
+OutputBaseFilename=IceSetup-{#RemakeVersion}
+VersionInfoCompany=Ice
 VersionInfoVersion={#RemakeVersion}
 VersionInfoProductVersion={#RemakeVersion}
 VersionInfoProductName={#RemakeName}
@@ -69,17 +69,17 @@ Type: files; Name: "{app}\midnight\midnight.png"
 Type: dirifempty; Name: "{app}\midnight"
 
 [Files]
-Source: "{#RemakeBin}\LumeSetupShutdown.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeGlass.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeGlass.NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceSetupShutdown.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceGlass.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceGlass.NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RemakeBin}\LumeMusic.NOTICE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeIconHost.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeMinimizeHost32.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeMinimizeHook32.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeMinimizeHost64.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeMinimizeHook64.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeMinimize.NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RemakeBin}\LumeMinimize.SOURCES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceIconHost.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceMinimizeHost32.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceMinimizeHook32.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceMinimizeHost64.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceMinimizeHook64.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceMinimize.NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\IceMinimize.SOURCES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RemakeBin}\ui\assets\dock\launchpad.png"; DestDir: "{app}\ui\assets\dock"; Flags: ignoreversion
 Source: "{#RemakeBin}\ui\assets\dock\system-tray.png"; DestDir: "{app}\ui\assets\dock"; Flags: ignoreversion
 Source: "{#RemakeBin}\ui\assets\dock\control-center.png"; DestDir: "{app}\ui\assets\dock"; Flags: ignoreversion
@@ -115,21 +115,21 @@ Source: "{#RemakeBin}\Assets\*.png"; DestDir: "{app}\Assets"; Flags: ignoreversi
 #endif
 ; The silent [Run] entry precedes ssPostInstall. Install the Shell last so its
 ; identity, registration scripts and external logos are all in place first.
-Source: "{#RemakeBin}\LumeShell.exe"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: PrepareRemakeLaunch
+Source: "{#RemakeBin}\IceShell.exe"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: PrepareRemakeLaunch
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"
 
 [UninstallDelete]
-Type: files; Name: "{app}\LumeMinimizeHook*.dll.*.old"
+Type: files; Name: "{app}\IceMinimizeHook*.dll.*.old"
 
 [Icons]
-Name: "{group}\ice"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; AppUserModelID: "{#RemakeAppId}"
-Name: "{autodesktop}\ice"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; AppUserModelID: "{#RemakeAppId}"; Tasks: desktopicon
+Name: "{group}\Ice"; Filename: "{app}\IceShell.exe"; WorkingDir: "{app}"; AppUserModelID: "{#RemakeAppId}"
+Name: "{autodesktop}\Ice"; Filename: "{app}\IceShell.exe"; WorkingDir: "{app}"; AppUserModelID: "{#RemakeAppId}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\LumeShell.exe"; Description: "运行 {#RemakeName}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: CanLaunchRemake
-Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; Flags: nowait skipifnotsilent runasoriginaluser; Check: IsRemakeUpdate
+Filename: "{app}\IceShell.exe"; Description: "运行 {#RemakeName}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: CanLaunchRemake
+Filename: "{app}\IceShell.exe"; WorkingDir: "{app}"; Flags: nowait skipifnotsilent runasoriginaluser; Check: IsRemakeUpdate
 
 [Code]
 const
@@ -288,11 +288,11 @@ begin
     Target := Link.TargetPath;
     Arguments := Link.Arguments;
     if Arguments <> '' then Exit;
-    Result := (CompareText(Target, ExpandConstant('{app}\LumeShell.exe')) = 0) or
-      (CompareText(Target, ExpandConstant('{app}\LumeRemake.exe')) = 0);
+    Result := (CompareText(Target, ExpandConstant('{app}\IceShell.exe')) = 0) or
+      (CompareText(Target, ExpandConstant('{app}\IceRemake.exe')) = 0);
     if not Result and RegQueryStringValue(HKCU, PreviewUninstallKey,
       'Inno Setup: App Path', Preview) then
-      Result := CompareText(Target, AddBackslash(Preview) + 'LumeRemake.exe') = 0;
+      Result := CompareText(Target, AddBackslash(Preview) + 'IceRemake.exe') = 0;
   except
     Log('Could not identify shortcut: ' + FileName);
   end;
@@ -362,9 +362,9 @@ begin
     if (Result = '') and RegQueryStringValue(HKCU, PreviewUninstallKey,
       'Inno Setup: App Path', Previous) and
       (CompareText(Target, RemoveBackslashUnlessRoot(Previous)) <> 0) and
-      FileExists(AddBackslash(Previous) + 'LumeRemake.exe') then
+      FileExists(AddBackslash(Previous) + 'IceRemake.exe') then
     begin
-      if (not Exec(ExpandConstant('{tmp}\LumeSetupShutdown.exe'),
+      if (not Exec(ExpandConstant('{tmp}\IceSetupShutdown.exe'),
         '--directory "' + AddBackslash(Previous) + '."',
         ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode)) or
         ((ExitCode <> 0) and (ExitCode <> 10)) then
@@ -417,17 +417,17 @@ var
   ResultCode: Integer;
 begin
   if CurUninstallStep <> usUninstall then Exit;
-  if (not Exec(ExpandConstant('{app}\LumeSetupShutdown.exe'),
+  if (not Exec(ExpandConstant('{app}\IceSetupShutdown.exe'),
     '--directory "' + ExpandConstant('{app}\.') + '"',
     ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
     ((ResultCode <> 0) and (ResultCode <> 10)) then
     RaiseException('无法关闭 Lume，请退出后重新卸载。');
   RemoveInstalledNotificationIdentity;
-  Executable := ExpandConstant('{app}\LumeShell.exe');
+  Executable := ExpandConstant('{app}\IceShell.exe');
   RemoveOwnedStartup('Lume', Executable);
   RemoveOwnedStartup('Lumedesktop', Executable);
   { An incomplete preview rename can retain its former filename. }
-  Executable := ExpandConstant('{app}\LumeRemake.exe');
+  Executable := ExpandConstant('{app}\IceRemake.exe');
   RemoveOwnedStartup('Lume', Executable);
   RemoveOwnedStartup('Lumedesktop', Executable);
 end;

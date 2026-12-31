@@ -18,8 +18,8 @@
 
 namespace lume::remake {
 namespace {
-using Entry = LumeWidgetMenu::Entry;
-using Role = LumeWidgetMenu::Role;
+using Entry = IceWidgetMenu::Entry;
+using Role = IceWidgetMenu::Role;
 using Entries = std::vector<Entry>;
 namespace window_layer = platform::windows::window_layer;
 namespace menu_motion = platform::windows::menu_bar_motion;
@@ -172,7 +172,7 @@ public:
         Finish(0, true);
     }
 
-    std::optional<LumeMaterialStatus> InspectMaterial(HWND window) const {
+    std::optional<IceMaterialStatus> InspectMaterial(HWND window) const {
         for (const auto& level : levels_)
             if (level->hwnd == window && UseMaterial(*level))
                 return level->material.Status();
@@ -217,7 +217,7 @@ private:
     }
     bool UpdateMaterial(Level& level, float opacity, float zoom) {
         using namespace platform::windows;
-        LumeMaterialParameters parameters{};
+        IceMaterialParameters parameters{};
         parameters.size = sizeof(parameters);
         parameters.owner = level.hwnd;
         parameters.frosted = 1;
@@ -857,7 +857,7 @@ private:
                 return 0;
             }
             break;
-        case LumeMaterialStatusChangedMessage:
+        case IceMaterialStatusChangedMessage:
             self.CheckMaterial(*level);
             return 0;
         case WM_SETTINGCHANGE:
@@ -958,7 +958,7 @@ std::optional<UINT> TrackContextMenu(HWND owner, POINT position, const Entries& 
 void CancelContextMenus() {
     if (activeMenu) activeMenu->Cancel();
 }
-std::optional<LumeMaterialStatus> InspectContextMenuMaterial(HWND window) {
-    return activeMenu ? activeMenu->InspectMaterial(window) : std::optional<LumeMaterialStatus>{};
+std::optional<IceMaterialStatus> InspectContextMenuMaterial(HWND window) {
+    return activeMenu ? activeMenu->InspectMaterial(window) : std::optional<IceMaterialStatus>{};
 }
 }

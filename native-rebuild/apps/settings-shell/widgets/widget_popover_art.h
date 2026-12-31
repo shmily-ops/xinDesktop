@@ -1,11 +1,11 @@
 #pragma once
 #include "apps/settings-shell/settings_text.h"
 #include "apps/settings-shell/ui/settings_canvas.h"
-#include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/IceWidgetMenu.h"
 
 namespace lume::remake::popover {
-using Role = LumeWidgetMenu::Role;
-using Entry = LumeWidgetMenu::Entry;
+using Role = IceWidgetMenu::Role;
+using Entry = IceWidgetMenu::Entry;
 using D2D1::ColorF;
 
 inline std::wstring Label(const Entry& item, std::string_view lang) {

@@ -243,7 +243,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     int panelHeight=kHeight;
     bool fromMenuBar=false,retiring=false,waitingForGlass=false;
     float revealScale=1.f,revealOffset=0.f;
-    std::vector<LumeMaterialPanel> glassLenses;
+    std::vector<IceMaterialPanel> glassLenses;
     POINT cursor{};
     WidgetBitmap lastFrame;
     WidgetBitmap inputMask;
@@ -401,14 +401,14 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     bool UpdateMaterial(){
         if(!window||closing||!shown||!UseGlass()||lastFrame.pixels.empty())return false;
-        LumeMaterialParameters parameters{};parameters.size=sizeof(parameters);parameters.owner=window;
+        IceMaterialParameters parameters{};parameters.size=sizeof(parameters);parameters.owner=window;
         parameters.frosted=look==Material::Frosted;parameters.opticalProfile=look==Material::Frosted?1u:3u;
         parameters.studioScope=lume::platform::windows::glass_scope::Dock; // Opened from the Dock: one glass with it.
         parameters.opacityEnabled=1;parameters.opacity=opacity;parameters.lightForeground=1;parameters.cornerRadius=0;
         RECT rect{};GetClientRect(window,&rect);
         parameters.contentEnabled=1;parameters.contentWidth=rect.right*96.f/Dpi();parameters.contentHeight=rect.bottom*96.f/Dpi();
         parameters.contentPixels=lastFrame.pixels.data();parameters.contentPixelWidth=lastFrame.width;parameters.contentPixelHeight=lastFrame.height;parameters.contentGeneration=contentGeneration;
-        std::vector<LumeMaterialPanel> scaled;
+        std::vector<IceMaterialPanel> scaled;
         scaled.reserve(glassLenses.size());
         const float scale=layoutScale*revealScale;
         for(const auto& lens:glassLenses)
@@ -1120,7 +1120,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             else if(wp==kContactTimer&&self->shown){POINT cursor{};GetCursorPos(&cursor);if(cursor.x!=self->cursor.x||cursor.y!=self->cursor.y){self->cursor=cursor;if(!self->UpdateMaterial())self->Fallback();}}
             else if(wp==kMaterialStartTimer&&self->shown)self->CheckMaterial(true);return 0;
         case LumeAcrylicChangedMessage:if(self->look==Material::Acrylic)self->Render();return 0;
-        case LumeMaterialStatusChangedMessage:self->CheckMaterial();return 0;
+        case IceMaterialStatusChangedMessage:self->CheckMaterial();return 0;
         case kBluetoothState:if(self->bluetoothGeneration&&static_cast<cc::PanelWorker::Generation>(wp)==self->bluetoothGeneration){
             auto value=Json::parse(self->bluetoothWorker->Take(self->bluetoothGeneration),nullptr,false);
             if(self->shown&&self->page=="bluetooth"&&self->On("bluetooth")&&value.is_object()&&value!=self->bluetoothState){

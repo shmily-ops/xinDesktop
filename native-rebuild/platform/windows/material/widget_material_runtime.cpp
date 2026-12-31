@@ -15,11 +15,11 @@ template<class T> T Resolve(HMODULE module,const char* name) {
 }
 // Kept here as well as in the DLL: the DLL is loaded by the first Attach.
 std::mutex g_studioMutex;
-std::map<uint32_t,LumeStudioSettings> g_studioSettings;
+std::map<uint32_t,IceStudioSettings> g_studioSettings;
 void PushStudioSettings(HMODULE module) {
-    const auto set=Resolve<LumeMaterialSetStudioSettingsFn>(module,"LumeMaterialSetStudioSettings");
+    const auto set=Resolve<IceMaterialSetStudioSettingsFn>(module,"IceMaterialSetStudioSettings");
     if(!set)return;
-    std::map<uint32_t,LumeStudioSettings> settings;
+    std::map<uint32_t,IceStudioSettings> settings;
     {std::lock_guard<std::mutex> lock(g_studioMutex);settings=g_studioSettings;}
     for(const auto& entry:settings)set(entry.first,&entry.second);
 }
@@ -28,37 +28,37 @@ void WidgetMaterialRuntime::SetWallpaper(const RECT* monitor,const wchar_t* stil
     // With no glass loaded the first lease will read the sign-in still from
     // Windows. Do not load the graphics stack just to announce a wallpaper.
     HMODULE module=nullptr;
-    if(!GetModuleHandleExW(0,L"LumeGlass.dll",&module))return;
-    const auto fade=fadeMs?Resolve<LumeMaterialFadeWallpaperFn>(module,"LumeMaterialFadeWallpaper"):nullptr;
+    if(!GetModuleHandleExW(0,L"IceGlass.dll",&module))return;
+    const auto fade=fadeMs?Resolve<IceMaterialFadeWallpaperFn>(module,"IceMaterialFadeWallpaper"):nullptr;
     if(!fade||!fade(monitor,still,cover?1:0,fadeMs)) {
-        if(const auto set=Resolve<LumeMaterialSetWallpaperFn>(module,"LumeMaterialSetWallpaper"))
+        if(const auto set=Resolve<IceMaterialSetWallpaperFn>(module,"IceMaterialSetWallpaper"))
             set(monitor,still,cover?1:0);
     }
     FreeLibrary(module);
 }
-void WidgetMaterialRuntime::SetStudioSettings(uint32_t scope,const LumeStudioSettings* settings) {
+void WidgetMaterialRuntime::SetStudioSettings(uint32_t scope,const IceStudioSettings* settings) {
     {std::lock_guard<std::mutex> lock(g_studioMutex);
      if(settings)g_studioSettings[scope]=*settings;else g_studioSettings.erase(scope);}
     HMODULE module=nullptr;
-    if(!GetModuleHandleExW(0,L"LumeGlass.dll",&module))return; // Not loaded yet: Attach hands them over.
-    if(const auto set=Resolve<LumeMaterialSetStudioSettingsFn>(module,"LumeMaterialSetStudioSettings"))set(scope,settings);
+    if(!GetModuleHandleExW(0,L"IceGlass.dll",&module))return; // Not loaded yet: Attach hands them over.
+    if(const auto set=Resolve<IceMaterialSetStudioSettingsFn>(module,"IceMaterialSetStudioSettings"))set(scope,settings);
     FreeLibrary(module);
 }
-bool WidgetMaterialRuntime::Attach(const LumeMaterialParameters& p) {
+bool WidgetMaterialRuntime::Attach(const IceMaterialParameters& p) {
     Detach();attempted_=true;
-    struct NotifyOnReturn {HWND owner;~NotifyOnReturn(){if(IsWindow(owner))PostMessageW(owner,LumeMaterialStatusChangedMessage,0,0);}} notify{p.owner};
+    struct NotifyOnReturn {HWND owner;~NotifyOnReturn(){if(IsWindow(owner))PostMessageW(owner,IceMaterialStatusChangedMessage,0,0);}} notify{p.owner};
     wchar_t path[32768]{};
     const DWORD length=GetModuleFileNameW(nullptr,path,32768);
     if(!length||length>=32768){loadError_=ERROR_BAD_PATHNAME;Status();return false;}
     std::wstring dll(path,length);const auto slash=dll.find_last_of(L"\\/");
     if(slash==std::wstring::npos){loadError_=ERROR_BAD_PATHNAME;Status();return false;}
-    dll.resize(slash+1);dll+=L"LumeGlass.dll";
+    dll.resize(slash+1);dll+=L"IceGlass.dll";
     module_=LoadLibraryExW(dll.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if(!module_){loadError_=GetLastError();Status();return false;}
-    const auto attach=Resolve<LumeMaterialAttachFn>(module_,"LumeMaterialAttach");
-    update_=Resolve<LumeMaterialUpdateFn>(module_,"LumeMaterialUpdate");
-    detach_=Resolve<LumeMaterialDetachFn>(module_,"LumeMaterialDetach");
-    inspect_=Resolve<LumeMaterialInspectFn>(module_,"LumeMaterialInspect");
+    const auto attach=Resolve<IceMaterialAttachFn>(module_,"IceMaterialAttach");
+    update_=Resolve<IceMaterialUpdateFn>(module_,"IceMaterialUpdate");
+    detach_=Resolve<IceMaterialDetachFn>(module_,"IceMaterialDetach");
+    inspect_=Resolve<IceMaterialInspectFn>(module_,"IceMaterialInspect");
     if(!attach||!update_||!detach_||!inspect_){Detach();attempted_=true;loadError_=ERROR_PROC_NOT_FOUND;Status();return false;}
     PushStudioSettings(module_);
     handle_=attach(&p);parameters_=p;
@@ -66,7 +66,7 @@ bool WidgetMaterialRuntime::Attach(const LumeMaterialParameters& p) {
     Status();
     return true;
 }
-bool WidgetMaterialRuntime::Update(const LumeMaterialParameters& p) {
+bool WidgetMaterialRuntime::Update(const IceMaterialParameters& p) {
     if(!handle_||!update_)return false;
     if(std::memcmp(&parameters_,&p,sizeof(p))==0)return true;
     if(!update_(handle_,&p))return false;
@@ -82,15 +82,15 @@ void WidgetMaterialRuntime::Detach() {
     if(handle&&detach)detach(handle);
     if(module)FreeLibrary(module);
 }
-LumeMaterialStatus WidgetMaterialRuntime::Status() const {
-    LumeMaterialStatus result{};result.size=sizeof(result);
+IceMaterialStatus WidgetMaterialRuntime::Status() const {
+    IceMaterialStatus result{};result.size=sizeof(result);
     if(!(handle_&&inspect_&&inspect_(handle_,&result))) {
         result.failed=attempted_;result.lastError=loadError_?static_cast<int32_t>(HRESULT_FROM_WIN32(loadError_)):0;
     }
     if(attempted_)RecordStatus(result);
     return result;
 }
-void WidgetMaterialRuntime::RecordStatus(const LumeMaterialStatus& status) const {
+void WidgetMaterialRuntime::RecordStatus(const IceMaterialStatus& status) const {
     const auto& prior=diagnosticPrevious_;
     if(diagnosticSeen_&&prior.initialized==status.initialized&&prior.frameReady==status.frameReady&&
        prior.failed==status.failed&&prior.lastError==status.lastError&&

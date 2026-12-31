@@ -62,7 +62,7 @@ void Pipeline(bool failedDownload, bool failedLaunch, bool cancel) {
     auto installer = std::make_shared<Installer>();
     installer->failDownload = failedDownload;installer->failLaunch = failedLaunch;installer->pause = cancel;
     ApplicationSettingsOptions options;options.verification = true;
-    options.testPorts = {std::make_shared<File>(),std::make_shared<Startup>(),std::make_shared<Transport>(),L"C:\\Lume\\LumeShell.exe",installer};
+    options.testPorts = {std::make_shared<File>(),std::make_shared<Startup>(),std::make_shared<Transport>(),L"C:\\Lume\\IceShell.exe",installer};
     bool sawProgress = false;
     ApplicationSettingsSession session(nullptr, options, [&](const std::wstring& text) {
         const auto json = nlohmann::json::parse(text);

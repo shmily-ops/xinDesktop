@@ -11,36 +11,36 @@ using Json = nlohmann::json;
 
 struct Field {
     const char* key;
-    float LumeStudioSettings::*member;
+    float IceStudioSettings::*member;
 };
 // The page and the file use these names; blurEdge, a switch, is handled apart.
 inline constexpr Field Fields[]={
-    {"refThickness",&LumeStudioSettings::refThickness},{"refFactor",&LumeStudioSettings::refFactor},
-    {"refDistance",&LumeStudioSettings::refDistance},{"refDispersion",&LumeStudioSettings::refDispersion},
-    {"tintRed",&LumeStudioSettings::tintRed},{"tintGreen",&LumeStudioSettings::tintGreen},
-    {"tintBlue",&LumeStudioSettings::tintBlue},{"tintAlpha",&LumeStudioSettings::tintAlpha},
-    {"blurRadius",&LumeStudioSettings::blurRadius},
-    {"glareAngle",&LumeStudioSettings::glareAngle},{"glareFactor",&LumeStudioSettings::glareFactor},
-    {"glareRange",&LumeStudioSettings::glareRange},{"glareHardness",&LumeStudioSettings::glareHardness},
-    {"glareConvergence",&LumeStudioSettings::glareConvergence},
-    {"glareOppositeFactor",&LumeStudioSettings::glareOppositeFactor},
-    {"fresnelFactor",&LumeStudioSettings::fresnelFactor},{"fresnelRange",&LumeStudioSettings::fresnelRange},
-    {"fresnelHardness",&LumeStudioSettings::fresnelHardness},
-    {"darkEdgeFactor",&LumeStudioSettings::darkEdgeFactor},{"darkEdgeWidth",&LumeStudioSettings::darkEdgeWidth},
-    {"darkEdgeRange",&LumeStudioSettings::darkEdgeRange},{"darkEdgeFade",&LumeStudioSettings::darkEdgeFade},
-    {"darkEdgeSoftness",&LumeStudioSettings::darkEdgeSoftness},
-    {"darkEdgeLighting",&LumeStudioSettings::darkEdgeLighting},
-    {"shadowFactor",&LumeStudioSettings::shadowFactor},{"shadowExpand",&LumeStudioSettings::shadowExpand},
-    {"shadowX",&LumeStudioSettings::shadowX},{"shadowY",&LumeStudioSettings::shadowY},
-    {"frostTint",&LumeStudioSettings::frostTint},{"frostBlur",&LumeStudioSettings::frostBlur},
-    {"frostBrightness",&LumeStudioSettings::frostBrightness},
+    {"refThickness",&IceStudioSettings::refThickness},{"refFactor",&IceStudioSettings::refFactor},
+    {"refDistance",&IceStudioSettings::refDistance},{"refDispersion",&IceStudioSettings::refDispersion},
+    {"tintRed",&IceStudioSettings::tintRed},{"tintGreen",&IceStudioSettings::tintGreen},
+    {"tintBlue",&IceStudioSettings::tintBlue},{"tintAlpha",&IceStudioSettings::tintAlpha},
+    {"blurRadius",&IceStudioSettings::blurRadius},
+    {"glareAngle",&IceStudioSettings::glareAngle},{"glareFactor",&IceStudioSettings::glareFactor},
+    {"glareRange",&IceStudioSettings::glareRange},{"glareHardness",&IceStudioSettings::glareHardness},
+    {"glareConvergence",&IceStudioSettings::glareConvergence},
+    {"glareOppositeFactor",&IceStudioSettings::glareOppositeFactor},
+    {"fresnelFactor",&IceStudioSettings::fresnelFactor},{"fresnelRange",&IceStudioSettings::fresnelRange},
+    {"fresnelHardness",&IceStudioSettings::fresnelHardness},
+    {"darkEdgeFactor",&IceStudioSettings::darkEdgeFactor},{"darkEdgeWidth",&IceStudioSettings::darkEdgeWidth},
+    {"darkEdgeRange",&IceStudioSettings::darkEdgeRange},{"darkEdgeFade",&IceStudioSettings::darkEdgeFade},
+    {"darkEdgeSoftness",&IceStudioSettings::darkEdgeSoftness},
+    {"darkEdgeLighting",&IceStudioSettings::darkEdgeLighting},
+    {"shadowFactor",&IceStudioSettings::shadowFactor},{"shadowExpand",&IceStudioSettings::shadowExpand},
+    {"shadowX",&IceStudioSettings::shadowX},{"shadowY",&IceStudioSettings::shadowY},
+    {"frostTint",&IceStudioSettings::frostTint},{"frostBlur",&IceStudioSettings::frostBlur},
+    {"frostBrightness",&IceStudioSettings::frostBrightness},
 };
 inline constexpr const char* BlurEdge="blurEdge";
 
 // Three decimals: the finest control step, without float noise in the text.
 inline double Rounded(float value) {return std::round(static_cast<double>(value)*1000.0)/1000.0;}
 
-inline Json Encode(const LumeStudioSettings& settings) {
+inline Json Encode(const IceStudioSettings& settings) {
     Json result=Json::object();
     for(const auto& field:Fields)result[field.key]=Rounded(settings.*field.member);
     result[BlurEdge]=settings.blurEdge!=0;
@@ -48,7 +48,7 @@ inline Json Encode(const LumeStudioSettings& settings) {
 }
 // Unknown or mistyped entries keep the default, so an old or damaged file
 // still loads what it can.
-inline LumeStudioSettings Decode(const Json& value, LumeStudioSettings settings=LumeStudioSettingsDefaults) {
+inline IceStudioSettings Decode(const Json& value, IceStudioSettings settings=IceStudioSettingsDefaults) {
     if(!value.is_object())return settings;
     for(const auto& field:Fields) {
         const auto found=value.find(field.key);

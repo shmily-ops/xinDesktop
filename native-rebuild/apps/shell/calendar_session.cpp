@@ -1,6 +1,6 @@
 #include "apps/shell/calendar_session.h"
 #include "core/widget/widget_preferences.h"
-#include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
+#include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <utility>
@@ -130,7 +130,7 @@ std::wstring CalendarSession::EditColor(ui::PageCommand command,HWND owner) {
     const auto& preferences=controller_.Snapshot();
     const auto original=command==ui::PageCommand::CalendarTextColor?preferences.TextColor():
         command==ui::PageCommand::CalendarPanelColor?preferences.PanelColor():preferences.HighlightColor();
-    LumeWidgetColor color{static_cast<BYTE>((original.rgb>>16)&255),static_cast<BYTE>((original.rgb>>8)&255),
+    IceWidgetColor color{static_cast<BYTE>((original.rgb>>16)&255),static_cast<BYTE>((original.rgb>>8)&255),
         static_cast<BYTE>(original.rgb&255),static_cast<BYTE>(original.alpha)};
     auto defaultPreferences=calendar::Preferences{};
     defaultPreferences.theme=preferences.theme;
@@ -142,7 +142,7 @@ std::wstring CalendarSession::EditColor(ui::PageCommand command,HWND owner) {
     const HWND surface=runtime_.Handle();
     const bool enableSurface=surface && IsWindowEnabled(surface);
     if(enableSurface) EnableWindow(surface,FALSE);
-    const bool accepted=LumeWidgetColorPicker::Show(owner,color,defaults);
+    const bool accepted=IceWidgetColorPicker::Show(owner,color,defaults);
     editing_=false;
     if(enableSurface && IsWindow(surface)) EnableWindow(surface,TRUE);
     if(!accepted || stopped_ || epoch!=editorEpoch_ || !IsWindow(owner)) return State(ui::CalendarPageResult::Cancelled);

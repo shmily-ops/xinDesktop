@@ -34,7 +34,7 @@ namespace lume::platform::windows {
 namespace {
 constexpr const wchar_t* ClassName = lume::window_ids::LaunchpadClass;
 // The dragged item's own layered window, as the Dock's icon reorder uses.
-constexpr const wchar_t* DragGhostClass = L"LumeLaunchpadDragIcon";
+constexpr const wchar_t* DragGhostClass = L"IceLaunchpadDragIcon";
 constexpr UINT DesktopChanged = WM_APP + 0x7a1, PresentSearchMessage = WM_APP + 0x7a2, FrameMessage = WM_APP + 0x7a5;
 constexpr UINT_PTR CaretTimer = 0x7a3, RefreshTimer = 0x7a4, SearchTimer = 0x7a7, IdleReleaseTimer = 0x7a8;
 constexpr UINT IdleReleaseDelayMs = 1000;
@@ -653,12 +653,12 @@ struct LaunchpadWindow::Impl {
     bool ghostPlaced = false;
     WidgetMaterialRuntime material;
     bool materialNeedsReattach = false;
-    LumeMaterialParameters lastMaterial{};
+    IceMaterialParameters lastMaterial{};
     // The staged open or close as a timeline the glass follows by display time
-    // (see LumeMaterialParameters::timeline): the springs are closed-form, so
+    // (see IceMaterialParameters::timeline): the springs are closed-form, so
     // sampling them ahead gives exactly the states Step() reaches.
     static constexpr float TimelineStepMs = 2;
-    std::vector<LumeMaterialKeyframe> timeline;
+    std::vector<IceMaterialKeyframe> timeline;
     std::vector<std::array<DockSpring, 3>> timelineSprings;  // spreadX, spreadY, presence per frame
     LONGLONG timelineStart = 0;
     // The springs as the glass shows them `aheadMs` from now (it presents for the
@@ -690,13 +690,13 @@ struct LaunchpadWindow::Impl {
                 EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1
             ? 1000.0 / mode.dmDisplayFrequency : 1000.0 / 60;
     }
-    LumeMaterialKeyframe Keyframe(float x, float y, float fade) const {
+    IceMaterialKeyframe Keyframe(float x, float y, float fade) const {
         const float sx = std::clamp(x, .05f, MaxSpread), sy = std::clamp(y, .05f, MaxSpread);
         const float s = std::max(.05f, std::min(sx, sy));
         const float frameWidth = width * sx, frameHeight = height * sy;
         const float offsetX = (frameWidth - width * s) / 2, offsetY = (frameHeight - height * s) / 2;
         const float sink = Sink(x);
-        LumeMaterialKeyframe k{};
+        IceMaterialKeyframe k{};
         k.lensX = (width - frameWidth) / 2;
         k.lensY = (height - frameHeight) / 2 + sink;
         k.lensWidth = frameWidth;
@@ -2021,12 +2021,12 @@ struct LaunchpadWindow::Impl {
         const POINT at{screen.left, screen.top};
         const SIZE size{screen.right - screen.left, screen.bottom - screen.top};
         if (!animationSurface.Compose(window, at, size)) return false;
-        LumeMaterialParameters p{};
+        IceMaterialParameters p{};
         p.size = sizeof(p);
         p.owner = window;
         p.lightForeground = 1;
         p.frosted = 1;
-        p.opticalProfile = LumeLaunchpadBackdropProfile;
+        p.opticalProfile = IceLaunchpadBackdropProfile;
         p.studioScope = glass_scope::Dock;
         p.lensOverride = 1;
         p.lensWidth = zoom.screenLayout.width;
@@ -2180,7 +2180,7 @@ struct LaunchpadWindow::Impl {
             lastMaterial = {};
             return true;
         }
-        LumeMaterialParameters p;
+        IceMaterialParameters p;
         std::memset(&p, 0, sizeof(p));
         p.size = sizeof(p);
         p.owner = window;
@@ -2189,7 +2189,7 @@ struct LaunchpadWindow::Impl {
         // Frosted: exactly the desktop widgets' material profile, so the
         // launchpad and the widgets cannot drift apart. Liquid glass ignores
         // the profile.
-        p.opticalProfile = Full() ? LumeLaunchpadBackdropProfile : frosted ? 1 : 3;
+        p.opticalProfile = Full() ? IceLaunchpadBackdropProfile : frosted ? 1 : 3;
         p.lightForeground = 1;
         p.cornerRadius = Radius() * std::min(s, 1.f);
         p.reducedMotion = reducedMotion;
@@ -2545,7 +2545,7 @@ struct LaunchpadWindow::Impl {
         if (!search) return false;
         window_layer::Register(search,window_layer::Kind::Popup,window);
         if (!direct_write_edit::Attach(search)) { DestroyWindow(search); search = nullptr; return false; }
-        SetPropW(search, L"LumeLaunchpadSearch", reinterpret_cast<HANDLE>(this));
+        SetPropW(search, L"IceLaunchpadSearch", reinterpret_cast<HANDLE>(this));
         searchProcedure = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(search, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(SearchProcedure)));
         SendMessageW(search, EM_SETLIMITTEXT, 120, 0);
         PositionSearch();
@@ -2760,7 +2760,7 @@ struct LaunchpadWindow::Impl {
         else Hide();
     }
     static LRESULT CALLBACK SearchProcedure(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
-        auto* self = reinterpret_cast<Impl*>(GetPropW(hwnd, L"LumeLaunchpadSearch"));
+        auto* self = reinterpret_cast<Impl*>(GetPropW(hwnd, L"IceLaunchpadSearch"));
         if (!self) return DefWindowProcW(hwnd, message, w, l);
         const auto original = self->searchProcedure;
         if (message == PresentSearchMessage) {
@@ -2794,7 +2794,7 @@ struct LaunchpadWindow::Impl {
             }
         }
         const auto result = CallWindowProcW(original, hwnd, message, w, l);
-        if (message == WM_NCDESTROY) { KillTimer(hwnd, CaretTimer); RemovePropW(hwnd, L"LumeLaunchpadSearch"); return result; }
+        if (message == WM_NCDESTROY) { KillTimer(hwnd, CaretTimer); RemovePropW(hwnd, L"IceLaunchpadSearch"); return result; }
         if (self->search != hwnd) return result;
         switch (message) {
         case WM_CHAR: case WM_SETTEXT: case WM_PASTE: case WM_CUT: case WM_CLEAR: case WM_UNDO:
@@ -3251,7 +3251,7 @@ struct LaunchpadWindow::Impl {
             self->ReleaseIdleResources();
             return 0;
         case WM_CLOSE: self->Hide(); return 0;
-        case LumeLaunchpadPanelReadyMessage: {
+        case IceLaunchpadPanelReadyMessage: {
             const auto now = ui::MotionValue::Clock::now();
             if (self->visible && !self->CoversScreen() && self->panelTint.Value(now) == 1.f) {
                 self->panelTint.Snap(0);
@@ -3261,7 +3261,7 @@ struct LaunchpadWindow::Impl {
             }
             return 0;
         }
-        case LumeMaterialStatusChangedMessage:
+        case IceMaterialStatusChangedMessage:
             if (self->visible && self->CoversScreen()) {
                 // A backdrop transition normally only re-composes the retained
                 // frame. The ready notification can also arrive after it settled.
