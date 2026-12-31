@@ -123,6 +123,9 @@ void DockDesktopLayer::SetAlwaysOnTop(bool enabled) {
     alwaysOnTop_ = enabled;
     Request();
 }
+void DockDesktopLayer::SetSummonEndedCallback(std::function<void()> callback) {
+    summonEnded_ = std::move(callback);
+}
 void DockDesktopLayer::Stop() {
     EndSummon(false);
     for (auto& hook : hooks_) { if (hook) UnhookWinEvent(hook); hook = nullptr; }
