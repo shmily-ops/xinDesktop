@@ -429,25 +429,29 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     // Pointer-following specular: the soft light spring in GlassInteraction
     // glides the highlight around the rim. At its rest position the extra
     // contribution is zero, so the fixed studio key remains the baseline.
-    // Two lobes give a tight glint and a broader sheen; both fade out with the
-    // existing glare strength and only act on the curved rim.
+    // Two lobes give a tight glint and a broader sheen. The facing normal
+    // lives in the lens frame q, whose y points up, while motion.zw keeps
+    // the contact pair's screen-space y (down); only the pointer is flipped.
     float2 restLight = float2(-0.62, -0.85);
     float2 pointerLight = motion.zw;
     float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
     float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
     [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
-      // Both the contour normal (facing) and the contact pair (motion.zw) are
-      // in screen space with y pointing down. Do not flip either: flipping
-      // only one mirrors the glint onto the opposite edge from the pointer.
-      float pointerLength = length(pointerLight);
+      float2 pointerUp = float2(pointerLight.x, -pointerLight.y);
+      float pointerLength = length(pointerUp);
       float2 pointerDirection = pointerLength > 0.05
-          ? pointerLight / pointerLength
-          : normalize(restLight);
+          ? pointerUp / pointerLength
+          : normalize(float2(restLight.x, -restLight.y));
       float facingPointer = saturate(dot(facing, pointerDirection));
       float tightLobe = pow(facingPointer, 42.0);
       float broadLobe = pow(facingPointer, 7.0);
-      float pointerSpec = (tightLobe * 0.26 + broadLobe * 0.055)
-          * geometry * pointerActivity * glareControl.y;
+      // The old geometry term was a sub-pixel rim falloff, so the highlight
+      // vanished into the Fresnel line. Use a CSS-pixel sheen that starts at
+      // the outline and fades softly over 14 px into the glass instead.
+      float pointerBand = 1.0 - smoothstep(0.0, 14.0, inside);
+      pointerBand *= pointerBand;
+      float pointerSpec = (tightLobe * 0.30 + broadLobe * 0.085)
+          * pointerBand * pointerActivity * glareControl.y;
       colour += float3(1.0, 0.99, 0.975) * pointerSpec * 0.72;
     }
   }
