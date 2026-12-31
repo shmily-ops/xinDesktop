@@ -472,9 +472,14 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         float fresnel = 0.04 + 0.96 * pow(saturate(1.0 - vDotH), 5.0);
         float attenuation = (lightHeight * lightHeight) / max(lightDistance * lightDistance, 1.0);
         float bevelMask = pow(bevelSide, 0.6);
-        float pointerSpec = pow(nDotH, 14.0) * fresnel * nDotL * attenuation * bevelMask
+        float pointerBase = fresnel * nDotL * attenuation * bevelMask
             * pointerActive * glareControl.y;
-        pointerSpec = min(pointerSpec * 28.0, 0.55);
+        // Two lobes from the same point light: a tight sparkle plus a wide,
+        // softer reflection halo. The wide lobe keeps the glass presence
+        // readable along the lit arc without lighting the whole straight edge.
+        float pointerCore = min(pow(nDotH, 12.0) * pointerBase * 36.0, 0.55);
+        float pointerHalo = min(pow(nDotH, 4.0) * pointerBase * 9.0, 0.20);
+        float pointerSpec = min(pointerCore + pointerHalo, 0.70);
         colour += float3(1.0, 0.99, 0.975) * pointerSpec;
       }
     }
