@@ -138,8 +138,8 @@ SnowWindState ComputeSnowWind(float t)
 // with the mean wind direction, while the shared gust integral moves the
 // whole field sideways and breathes its fall speed. Each flake is a short
 // capsule sheared into the instantaneous wind axis: brighter rounded head,
-// softer trailing tail, slightly wavering sideways. Close layers get a wider
-// soft edge so they read as lens-defocused foreground, not hard white rods.
+// softer trailing tail, slightly wavering sideways. Streaks stay crisp at
+// every depth; heavy defocus is reserved for the closest approach layer.
 void SnowStreakLayer(inout float4 acc, float2 p, float t,
                      float2 dir, float2 side,
                      float cellW, float cellH, float speed,
@@ -208,8 +208,7 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     float u = saturate((local.y + halfLen) / max(len, 0.001));
 
     float aa = max(uPixel.x * 0.55, 0.12);
-    float softAmt = saturate((width - 2.2) / 7.0);
-    float edge = max(aa * lerp(1.55, 1.0, u), width * 0.34 * softAmt);
+    float edge = aa * lerp(1.55, 1.0, u);
     float body = 1.0 - smoothstep(-edge, edge, dist);
     if (body <= 0.0) return;
 
@@ -225,6 +224,7 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     float alpha = body * taper * cover * peakAlpha * bright * lerp(0.80, 1.0, sz);
     acc = Over(acc, color, alpha);
 }
+
 )HLSL"
 R"HLSL(
 // Flakes that visibly travel from far to near: born as tiny crisp specks
@@ -250,20 +250,21 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
     if (Hash12(idSeed + float2(5.7, 2.9)) >= dens) return;
 
     float phase = Hash12(idSeed + float2(8.3, 4.1));
-    float rate = lerp(0.11, 0.18, Hash12(idSeed + float2(15.9, 3.3)));
+    float rate = lerp(0.095, 0.155, Hash12(idSeed + float2(15.9, 3.3)));
     float u = frac(phase + t * rate);
-    float fade = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.82, 1.0, u));
+    float fade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.88, 1.0, u));
     if (fade <= 0.0) return;
 
-    float grow = pow(u, 1.5);
-    float path = pow(u, 1.3);
+    float grow = pow(u, 1.55);
+    float path = pow(u, 1.35);
     float br = Hash12(idSeed + float2(21.1, 9.7));
     float white = Hash12(idSeed + float2(17.9, 4.8));
 
-    // Apparent size grows from a couple of distant pixels to near-camera bokeh.
-    float dia = lerp(1.6, 29.0, grow);
+    // Stays small for most of its journey, then balloons into a very close
+    // near-lens smudge roughly twice the size of the old bokeh layer.
+    float dia = lerp(2.0, 84.0, grow);
     float halfW = dia * 0.5;
-    float elong = lerp(1.02, 1.42, grow) * lerp(1.0, 1.12, clamp(s - 1.0, 0.0, 0.8));
+    float elong = lerp(1.02, 1.38, grow) * lerp(1.0, 1.12, clamp(s - 1.0, 0.0, 0.8));
     elong *= lerp(0.92, 1.12, saturate((gust - 0.70) * 1.6));
     float halfL = halfW * elong;
 
@@ -274,9 +275,10 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
 
     float2 rnd = Hash22(idSeed + float2(14.1, 4.3));
     float pad = uPixel.x * 2.0;
-    float marginX = 15.0 + abs(slope) * 24.0 + pad;
-    float yTop = -cellH * 0.5 + 5.0;
-    float yBot = cellH * 0.5 - 25.0;
+    // Keep room for the wider gaussian halo plus wind shear inside the cell.
+    float marginX = 60.0 + abs(slope) * 90.0 + pad;
+    float yTop = -cellH * 0.5 + 10.0;
+    float yBot = cellH * 0.5 - 92.0;
     float xC = lerp(-cellW * 0.5 + marginX, cellW * 0.5 - marginX, rnd.x);
     float yC = lerp(yTop, yBot, path);
 
@@ -285,17 +287,21 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
 
     float2 q = local / float2(halfW, halfL);
     float rr = length(q);
-    float soft = lerp(0.10, 0.30, grow);
-    float disc = 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.35, rr);
-    if (disc <= 0.0) return;
+    if (rr > 1.5) return;
 
-    float body = disc * (0.70 + 0.30 * (1.0 - saturate(rr * rr)));
-    float peak = lerp(0.66, 0.28, smoothstep(0.10, 0.85, u)) * lerp(0.65, 1.0, br);
+    float blur = smoothstep(0.12, 0.72, u);
+    float crisp = 1.0 - smoothstep(0.72, 1.02, rr);
+    float gaussian = exp(-rr * rr * lerp(4.0, 2.2, blur));
+    float body = lerp(crisp, gaussian, blur);
+
+    float peak = lerp(0.74, 0.38, smoothstep(0.15, 0.82, u)) * lerp(0.68, 1.0, br);
     float alpha = body * peak * fade;
 
     float3 coolCol = lerp(float3(0.66, 0.73, 0.82), float3(0.86, 0.885, 0.915), br);
     float3 warmCol = lerp(float3(0.76, 0.78, 0.80), float3(0.91, 0.885, 0.84), br);
     float3 color = lerp(coolCol, warmCol, smoothstep(0.74, 0.95, white));
+    // The closest smudges lean cool grey-blue, picking up fog and ambient sky.
+    color = lerp(color, float3(0.66, 0.72, 0.80), smoothstep(0.25, 0.85, u) * 0.5);
     acc = Over(acc, color, alpha);
 }
 
@@ -325,8 +331,8 @@ float4 Snow(float2 p, float t)
     SnowStreakLayer(acc, p, t, dir, side, 240.0,  700.0, 228.0,
                     4.60, 8.00, 13.5, 27.0, 0.40, 0.62, 3.20, 58.9, wind);
     SnowStreakLayer(acc, p, t, dir, side, 420.0, 1200.0, 300.0,
-                    8.50, 15.0, 22.0, 46.0, 0.34, 0.50, 4.50, 71.3, wind);
-    SnowApproachLayer(acc, p, t, dir, side, 210.0, 230.0, 195.0, 0.60, 84.1, wind);
+                    7.50, 13.0, 20.0, 40.0, 0.30, 0.50, 4.00, 71.3, wind);
+    SnowApproachLayer(acc, p, t, dir, side, 360.0, 430.0, 195.0, 0.95, 84.1, wind);
     return acc;
 }
 
