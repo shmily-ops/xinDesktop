@@ -26,16 +26,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cmake-
       - name: Compile native client and icon host
-        shell: pwsh
-        run: |
-          & cmd.exe /c "call Build.cmd > build-compile.log 2>&1"
-          $code = $LASTEXITCODE
-          Get-Content -LiteralPath build-compile.log
-          Get-Content -LiteralPath build-compile.log | Select-String -Pattern 'error C\d+|error LNK\d+|fatal error|ninja: build stopped' | Select-Object -First 20 | ForEach-Object {
-            $line = ($_.Line -replace '%','%25' -replace "`r",'' -replace "`n",'%0A')
-            Write-Output "::error::$line"
-          }
-          exit $code
+        shell: cmd
+        run: call Build.cmd
       - name: Run local wallpaper and idle tests
         shell: cmd
         working-directory: native-rebuild
