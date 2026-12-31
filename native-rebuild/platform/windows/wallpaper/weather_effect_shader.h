@@ -7,9 +7,9 @@ namespace lume::platform::windows::wallpaper {
 // jittered depth layer, following the layered image-space approach used for
 // real-time rain (Tatarchuk, SIGGRAPH 2006) and the streak/trail language of
 // open-source rain-on-glass work (BigWings "Heartfelt", raindrop-fx).
-// Snow uses depth-sorted layers: distant subpixel dust, a few crisp
-// six-fold crystals in the focal band, and soft near-camera bokeh, which is
-// how real snow reads to a camera instead of uniformly sized white discs.
+// Snow follows photographic snowfall footage: depth-sorted wind-aligned streak
+// layers (short motion-blurred capsules with a white head and fading tail) plus
+// a few sparse out-of-focus near-camera ovals. No crystals or hard discs.
 inline constexpr char WeatherEffectShaderSource[] = R"HLSL(
 cbuffer WeatherConstants : register(b0)
 {
@@ -88,170 +88,143 @@ float4 Over(float4 dst, float3 color, float alpha)
 // Snow
 // ---------------------------------------------------------------------------
 
-// Six-fold stellar dendrite drawn from folded polar space. Only pixels very
-// close to a crystal centre reach this function, so atan2 is not a full-screen
-// cost. Coordinates are normalized so the main arms reach radius 1.
-float SnowCrystal(float2 v, float aa)
+// One depth layer of photographic falling-snow streaks. The grid is aligned
+// with the wind direction so every flake is a short motion-blurred capsule
+// elongated along its own path: brighter rounded head, softer trailing tail,
+// slightly wavering sideways.
+void SnowStreakLayer(inout float4 acc, float2 p, float t,
+                     float2 dir, float2 side,
+                     float cellW, float cellH, float speed,
+                     float widMin, float widMax, float lenMin, float lenMax,
+                     float density, float peakAlpha, float swayMax, float seed)
 {
-    float r = length(v);
-    if (r > 1.12) return 0.0;
+    float s = max(0.35, uSpeed);
+    float dens = saturate(density * clamp(uIntensity, 0.4, 1.6));
 
-    float a = atan2(v.y, v.x);
-    float sector = 1.0471975512; // pi / 3
-    a -= sector * floor(a / sector + 0.5);
-    float x = r * cos(a);
-    float y = abs(r * sin(a));
+    float2 grid = float2(dot(p, side) / cellW,
+                         (dot(p, dir) - speed * s * t) / cellH);
+    float2 id = floor(grid);
+    float2 f = frac(grid);
+    float2 idSeed = id + float2(seed, seed * 0.731);
 
-    // Tapered main arm with a rounded tip.
-    float armWidth = lerp(0.082, 0.032, saturate(x));
-    float dMain = length(float2(max(x - 1.0, 0.0), y)) - armWidth;
+    if (Hash12(idSeed + float2(5.3, 9.1)) >= dens) return;
 
-    // Hexagonal centre plate.
-    float dPlate = max(abs(v.x) * 0.8660254 + abs(v.y) * 0.5, abs(v.y)) - 0.16;
-    float d = min(dMain, dPlate);
+    float2 rnd = Hash22(idSeed + float2(2.7, 6.1));
+    float szRaw = Hash12(idSeed + float2(12.9, 3.7));
+    float br = Hash12(idSeed + float2(23.4, 8.2));
+    float sz = szRaw * szRaw;
 
-    // Three pairs of side branches along each arm.
-    float2 bdir = float2(0.5, 0.8660254);
-    float2 p = float2(x, y) - float2(0.30, 0.0);
-    float t = clamp(dot(p, bdir), 0.0, 0.30);
-    d = min(d, length(p - bdir * t) - lerp(0.046, 0.022, t / 0.30));
+    float width = lerp(widMin, widMax, sz);
+    float len = lerp(lenMin, lenMax, sz) * s;
+    float halfW = width * 0.5;
+    float halfLen = len * 0.5;
+    float swayAmp = swayMax * lerp(0.30, 1.0, rnd.y);
+    float pad = uPixel.x * 1.1;
+    float marginX = (halfW + swayAmp + pad) / cellW;
+    float marginY = (halfLen + pad) / cellH;
 
-    p = float2(x, y) - float2(0.53, 0.0);
-    t = clamp(dot(p, bdir), 0.0, 0.22);
-    d = min(d, length(p - bdir * t) - lerp(0.040, 0.020, t / 0.22));
+    float2 rnd2 = Hash22(idSeed + float2(14.1, 4.3));
+    float2 center;
+    center.x = (marginX < 0.46) ? lerp(marginX, 1.0 - marginX, rnd.x) : 0.5;
+    center.y = (marginY < 0.46) ? lerp(marginY, 1.0 - marginY, rnd2.x) : 0.5;
 
-    p = float2(x, y) - float2(0.73, 0.0);
-    t = clamp(dot(p, bdir), 0.0, 0.13);
-    d = min(d, length(p - bdir * t) - lerp(0.032, 0.018, t / 0.13));
+    float2 local = float2((f.x - center.x) * cellW, (f.y - center.y) * cellH);
 
-    float edge = max(aa, 0.022);
-    float strokes = 1.0 - smoothstep(-edge, edge, d);
-
-    // A little out-of-focus bloom keeps thin arms visible on any background.
-    float halo = exp(-r * r * 3.4) * 0.24 + exp(-r * r * 8.5) * 0.10;
-    return saturate(strokes + halo * (0.55 + 0.45 * strokes));
-}
-
-float SnowSoft(float2 local, float radius, float px)
-{
-    float sigma = max(radius * 0.52, px * 0.62);
-    float d2 = dot(local, local);
-    float g = exp(-d2 * 1.15 / (sigma * sigma));
-    // Energy compensation for flakes smaller than one physical pixel.
-    return g * saturate(radius / (px * 0.9));
-}
-
-float SnowBokeh(float2 local, float radius, float px)
-{
-    float2 q = local / radius;
-    float rr = length(q);
-    float aa = px / max(radius, px);
-    float disc = 1.0 - smoothstep(1.0 - aa * 1.35, 1.0 + aa * 0.9, rr);
-    if (disc <= 0.0) return 0.0;
-    // Defocused snow bokeh is a filled translucent disc with a slightly
-    // brighter rim, not a hollow ring.
-    float rim = smoothstep(0.55, 0.95, rr);
-    float profile = 0.80 + 0.20 * rim;
-    profile *= 0.94 + 0.06 * cos((q.x * 0.9 + q.y * 0.7) * 3.0);
-    return disc * profile;
-}
-
-void SnowLayer(inout float4 acc, float2 p, float t,
-               float cell, float rMin, float rMax, float fallSpeed,
-               float density, float peakAlpha, float bokehChance,
-               float crystalChance, float seed)
-{
-    float s = max(0.25, uSpeed);
-
-    // Gusting horizontal advection. The integral keeps velocity continuous
-    // and positive while varying between roughly 70% and 130% of base wind.
-    float phase = seed * 1.73;
-    float gust = t + 0.34 * sin(t * 0.43 + phase) + 0.13 * sin(t * 1.01 + phase * 1.9);
-    float windDistance = uWind * fallSpeed * 0.95 * gust;
-    float2 flow = float2(windDistance, fallSpeed * s * t);
-    float2 q = (p - flow) / cell;
-    float2 id = floor(q);
-    float2 f = frac(q);
-    float2 idSeed = id + float2(seed, seed * 0.618);
-
-    // Threshold on a stable per-particle hash so density changes do not make
-    // existing flakes wander to new locations.
-    float presence = Hash12(idSeed + float2(17.3, 3.7));
-    if (presence >= density) return;
-
-    float2 rnd = Hash22(idSeed + float2(1.7, 8.3));
-    float sizeR = Hash12(idSeed + float2(6.1, 2.9));
-    float white = Hash12(idSeed + float2(11.7, 4.2));
-    float pick = Hash12(idSeed + float2(31.2, 9.4));
-    float2 turn = Hash22(idSeed + float2(23.1, 5.5));
-
-    // Keep the particle 24% away from cell borders; this covers its radius,
-)HLSL"
-R"HLSL(    // sway and the longest crystal arm without clipping at cell edges.
-    float2 center = 0.5 + (rnd - 0.5) * 0.48;
-    float radius = lerp(rMin, rMax, sizeR * sizeR);
-
-    float2 local = (f - center) * cell;
-    float swayFreq = lerp(0.34, 0.76, rnd.x) * 6.2831853;
+    // Slow lateral flutter around the wind line.
     float swayPhase = rnd.y * 6.2831853;
-    float swayAmp = cell * lerp(0.032, 0.070, rnd.y) * (0.85 + 0.15 * abs(uWind));
+    float swayFreq = lerp(0.45, 1.15, rnd.x);
+    local.x += sin(t * swayFreq + swayPhase) * swayAmp +
+               0.35 * sin(t * swayFreq * 1.83 + swayPhase * 1.7) * swayAmp;
 
-    // Cheap bounding reject: most pixels in an occupied cell are nowhere
-    // near the flake, so skip sway/rotation/crystal evaluation for them.
-    float reach = radius * 1.16 + swayAmp * 1.45;
-    if (dot(local, local) > reach * reach) return;
+    if (abs(local.x) > halfW + pad) return;
+    if (abs(local.y) > halfLen + pad) return;
 
-    float swayX = sin(t * swayFreq + swayPhase) +
-                  0.35 * sin(t * swayFreq * 2.03 + swayPhase * 1.9);
-    float swayY = sin(t * swayFreq * 0.83 + swayPhase * 2.3) * 0.35;
-    local.x += swayX * swayAmp;
-    local.y += swayY * swayAmp;
+    // Rounded capsule along the flow axis; taper the intensity toward the
+    // trailing end so the streak reads as motion blur rather than a dash icon.
+    float capHalf = max(halfLen - halfW, 0.0);
+    float dy = max(abs(local.y) - capHalf, 0.0);
+    float dist = sqrt(local.x * local.x + dy * dy) - halfW;
+    float u = saturate((local.y + halfLen) / max(len, 0.001));
 
-    float tumble = turn.x * 6.2831853 +
-                   t * lerp(-1.35, 1.35, turn.y) * (0.35 + 0.65 * s);
+    float aa = max(uPixel.x * 0.55, 0.12);
+    float edge = aa * lerp(1.55, 1.0, u);
+    float body = 1.0 - smoothstep(-edge, edge, dist);
+    if (body <= 0.0) return;
 
-    float alpha;
-    if (pick < bokehChance)
-    {
-        alpha = SnowBokeh(local, radius, uPixel.x) * peakAlpha *
-                lerp(0.55, 1.0, sizeR);
-    }
-    else if (pick < bokehChance + crystalChance && radius > 2.35)
-    {
-        float2 v = Rotate(local, tumble) / radius;
-        float aa = max(uPixel.x * 0.9 / radius, 0.020);
-        float crystal = SnowCrystal(v, aa);
-        // Subtle tumbling glint without strobing.
-        float glint = 0.82 + 0.18 * abs(cos(tumble * 0.7 + white * 6.2831));
-        alpha = crystal * peakAlpha * lerp(0.85, 1.15, white) * glint;
-    }
-    else
-    {
-        alpha = SnowSoft(local, radius, uPixel.x) * peakAlpha *
-                lerp(0.75, 1.05, sizeR);
-    }
+    float taper = lerp(0.68, 1.0, smoothstep(0.02, 0.58, u));
+    float cover = saturate(width / max(uPixel.x * 0.9, 0.05));
+    float alpha = body * taper * cover * peakAlpha * lerp(0.68, 1.0, br) * lerp(0.82, 1.0, sz);
 
-    // Cool shadows, neutral highlights; a touch of variation stops the field
-    // from reading as a single flat white.
-    float3 snowColor = lerp(float3(0.90, 0.95, 1.0), float3(1.0, 1.0, 1.0), white);
-    acc = Over(acc, snowColor, alpha);
+    float3 color = lerp(float3(0.86, 0.92, 1.0), float3(1.0, 1.0, 1.0), br);
+    acc = Over(acc, color, alpha);
+}
+
+// Sparse out-of-focus near-camera flakes: soft translucent ovals, no hard
+// rim or ring, gently stretched along the fall direction.
+void SnowBokehLayer(inout float4 acc, float2 p, float t,
+                    float2 dir, float2 side,
+                    float cellW, float cellH, float speed,
+                    float diaMin, float diaMax, float density, float peakAlpha, float seed)
+{
+    float s = max(0.35, uSpeed);
+    float dens = saturate(density * clamp(uIntensity, 0.4, 1.6));
+
+    float2 grid = float2(dot(p, side) / cellW,
+                         (dot(p, dir) - speed * s * t) / cellH);
+    float2 id = floor(grid);
+    float2 f = frac(grid);
+    float2 idSeed = id + float2(seed, seed * 0.619);
+    if (Hash12(idSeed + float2(5.7, 2.9)) >= dens) return;
+
+    float2 rnd = Hash22(idSeed + float2(8.3, 4.1));
+    float2 rnd2 = Hash22(idSeed + float2(15.9, 3.3));
+    float sz = Hash12(idSeed + float2(13.7, 6.5));
+    float br = Hash12(idSeed + float2(21.1, 9.7));
+    float dia = lerp(diaMin, diaMax, lerp(0.55, 1.0, sz));
+    float halfW = dia * 0.5;
+    float elong = lerp(1.08, 1.45, rnd.x) * lerp(1.0, 1.16, clamp(s - 1.0, 0.0, 0.8));
+    float halfL = halfW * elong;
+
+    float pad = uPixel.x * 2.0;
+    float marginX = (halfW + pad) / cellW;
+    float marginY = (halfL + pad) / cellH;
+    float2 center = float2((marginX < 0.45) ? lerp(marginX, 1.0 - marginX, rnd.x) : 0.5,
+                           (marginY < 0.45) ? lerp(marginY, 1.0 - marginY, rnd2.x) : 0.5);
+    float2 local = float2((f.x - center.x) * cellW, (f.y - center.y) * cellH);
+
+    float2 q = local / float2(halfW, halfL);
+    float rr = length(q);
+    float disc = 1.0 - smoothstep(0.58, 1.10, rr);
+    if (disc <= 0.0) return;
+
+    float body = disc * (0.72 + 0.28 * (1.0 - saturate(rr * rr)));
+    float alpha = body * peakAlpha * lerp(0.62, 1.0, br);
+    float3 color = lerp(float3(0.84, 0.90, 1.0), float3(0.98, 0.99, 1.0), br);
+    acc = Over(acc, color, alpha);
 }
 
 float4 Snow(float2 p, float t)
 {
-    float k = saturate((uIntensity - 0.4) / 1.2);
-    float d = lerp(0.32, 1.0, k);
+    // Reference direction from the Senxue wallpaper: falling down and to the
+    // right, about 23 degrees off vertical, with a slow soft gust wobble.
+    float2 dir = normalize(float2(0.42 + uWind * 0.55 + 0.02 * sin(t * 0.37), 1.0));
+    float2 side = float2(dir.y, -dir.x);
     float4 acc = float4(0.0, 0.0, 0.0, 0.0);
 
-    // Far -> near. Six depth bands: almost all real snow is tiny distant
-    // specks; near-camera flakes are sparse, large and out of focus, and only
-    // the focal band resolves into crystal silhouettes.
-    SnowLayer(acc, p, t, 26.0, 0.55, 1.15, 20.0, 0.44 * d, 0.25, 0.0, 0.0, 3.1);
-    SnowLayer(acc, p, t, 40.0, 1.00, 2.20, 34.0, 0.46 * d, 0.42, 0.0, 0.0, 11.7);
-    SnowLayer(acc, p, t, 72.0, 2.20, 4.60, 52.0, 0.42 * d, 0.62, 0.0, 0.38, 27.4);
-    SnowLayer(acc, p, t, 124.0, 4.00, 8.20, 78.0, 0.34 * d, 0.62, 0.32, 0.25, 41.3);
-    SnowLayer(acc, p, t, 230.0, 9.00, 19.0, 110.0, 0.24 * d, 0.14, 1.0, 0.0, 58.9);
-    SnowLayer(acc, p, t, 360.0, 17.0, 32.0, 140.0, 0.18 * d, 0.07, 1.0, 0.0, 73.2);
+    // Far -> near. Counts are dominated by the fine distant streak layers;
+    // near layers are sparse and faster, matching a heavy snowfall shot on camera.
+    SnowStreakLayer(acc, p, t, dir, side,  15.0,  38.0,  56.0,
+                    0.80, 1.45, 1.8, 3.8, 0.72, 0.76, 0.6, 3.1);
+    SnowStreakLayer(acc, p, t, dir, side,  25.0,  68.0,  84.0,
+                    1.05, 1.95, 3.0, 6.2, 0.70, 0.82, 0.9, 11.7);
+    SnowStreakLayer(acc, p, t, dir, side,  44.0, 132.0, 122.0,
+                    1.60, 2.90, 4.8, 10.0, 0.66, 0.88, 1.5, 27.4);
+    SnowStreakLayer(acc, p, t, dir, side,  96.0, 280.0, 165.0,
+                    2.50, 4.60, 8.2, 16.0, 0.50, 0.92, 2.4, 41.3);
+    SnowStreakLayer(acc, p, t, dir, side, 280.0, 740.0, 220.0,
+                    4.20, 7.20, 12.0, 26.0, 0.36, 0.82, 3.0, 58.9);
+    SnowBokehLayer(acc, p, t, dir, side, 260.0, 640.0, 195.0,
+                   11.0, 26.0, 0.48, 0.26, 73.2);
     return acc;
 }
 
