@@ -58,6 +58,16 @@ float3 tapKnown(float2 samplePoint, float3 fallback, float level) {
 // original path, but uses sigma = radius/3 rather than a coarse mip tied to
 // radius, so the wallpaper detail is not flattened into a milky slab.
 float3 softBackground(float2 samplePoint, float3 fallback, float radius) {
+  [branch] if (radius <= 1.5) {
+    const float centre = 0.978265 * 0.978265;
+    const float side = 0.978265 * 0.010868;
+    float3 sum = tapKnown(samplePoint, fallback, 0.0) * centre;
+    sum += tapKnown(samplePoint + float2(1.0, 0.0), fallback, 0.0) * side;
+    sum += tapKnown(samplePoint - float2(1.0, 0.0), fallback, 0.0) * side;
+    sum += tapKnown(samplePoint + float2(0.0, 1.0), fallback, 0.0) * side;
+    sum += tapKnown(samplePoint - float2(0.0, 1.0), fallback, 0.0) * side;
+    return sum / (centre + 4.0 * side);
+  }
   float sigma = max(radius / 3.0, 0.5);
   float level = max(log2(sigma), 0.0);
   float stepPx = max(sigma, 0.6);
@@ -207,7 +217,7 @@ float shadowAt(float2 q, float2 halfSize, float radius, float dpi) {
 }
 float3 shadedBackground(float2 q, float2 screenPoint, float2 offsetUp, float blurMix, float2 halfSize, float radius, float dpi, float3 fallback) {
   float2 samplePoint = screenPoint + float2(offsetUp.x, -offsetUp.y);
-  float regularRadius = max(blurControl.x, 2.5 * dpi);
+  float regularRadius = max(blurControl.x, 1.0);
   float3 soft = softBackground(samplePoint, fallback, regularRadius);
   float3 colour;
   [branch] if (blurMix >= 0.999) {
@@ -326,11 +336,12 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     colour = shadedBackground(q, screenPoint, float2(0.0, 0.0), 1.0, halfSize, radius, dpi, fallback);
     colour = lerp(colour, tint, tintControl.a * 0.8);
   } else {
-    // One bevel height field drives every optical term. Inside s is the
-    // distance from the silhouette in units of glass thickness: cubic rise
-    // with a flat interior, so no separate rim-band highlight is needed.
-    float slope = 3.0 * (1.0 - s) * (1.0 - s);
-    float2 nxy = gradient * (slope * 0.72 * 1.15);
+    // One wide, smooth bevel height field drives every optical term. A planar
+    // (linear) slope keeps the refraction band broad across the glass
+    // thickness; the earlier cubic slope concentrated all displacement in the
+    // outer few pixels, which made passing snow detail seem to disappear.
+    float slope = 2.0 * (1.0 - s);
+    float2 nxy = gradient * (slope * 0.90);
     float3 normal = normalize(float3(nxy, 1.0));
     float tilt = saturate(1.0 - normal.z);
     float2 facing = dot(normal.xy, normal.xy) > 0.000001
