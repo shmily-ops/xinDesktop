@@ -47,19 +47,47 @@ inline bool ShellFocus(HWND window) {
     return !wcscmp(name, L"Shell_TrayWnd") || !wcscmp(name, L"Shell_SecondaryTrayWnd") ||
            !wcscmp(name, L"ForegroundStaging");
 }
+inline bool WindowCloaked(HWND window) {
+    DWORD cloaked = 0;
+    return window && SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
+}
+inline bool TransparentOverlay(HWND window) {
+    if (!window) return true;
+    const DWORD ex = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
+    if (ex & WS_EX_TRANSPARENT) return true;
+    if (ex & WS_EX_LAYERED) {
+        BYTE alpha = 255; DWORD flags = 0;
+        if (GetLayeredWindowAttributes(window, nullptr, &alpha, &flags) && (flags & LWA_ALPHA) && alpha == 0) return true;
+    }
+    return false;
+}
+inline bool AuxiliaryWindow(HWND window) {
+    wchar_t name[64]{};
+    if (!window || !GetClassNameW(window, name, 64)) return false;
+    if (!wcscmp(name, L"Shell_TrayWnd") || !wcscmp(name, L"Shell_SecondaryTrayWnd") ||
+        !wcscmp(name, L"MultitaskingViewFrame") || !wcscmp(name, L"TaskSwitcherWnd") ||
+        !wcscmp(name, L"TXMiniSkin") || !wcscmp(name, L"ForegroundStaging") ||
+        !wcscmp(name, L"CtrlNotifySink")) return true;
+    const DWORD ex = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
+    if (!wcsncmp(name, L"HwndWrapper[", 12) && (ex & WS_EX_LAYERED) && (ex & WS_EX_TOOLWINDOW)) return true;
+    if ((ex & WS_EX_NOACTIVATE) && (ex & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT))) return true;
+    if ((ex & WS_EX_TRANSPARENT) && (ex & WS_EX_LAYERED)) return true;
+    return false;
+}
+inline bool DesktopHostWindow(HWND window) {
+    return window && ShellDesktop(window) &&
+        (window == GetShellWindow() || FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr) != nullptr);
+}
 // Win+D can raise Explorer's desktop host above a fullscreen game without
 // minimizing it or changing the reported foreground/QUNS state. Check the
 // z-order directly, like DeskGlaze's desktop-layer exposure scan.
 inline bool DesktopHostAbove(HWND window) {
     if (!window) return false;
-    const HWND shell = GetShellWindow();
     for (HWND above = GetWindow(window, GW_HWNDPREV); above; above = GetWindow(above, GW_HWNDPREV)) {
-        if (!IsWindowVisible(above) || IsIconic(above)) continue;
-        if (GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) continue;
+        if (!IsWindowVisible(above) || IsIconic(above) || WindowCloaked(above)) continue;
         DWORD pid = 0; GetWindowThreadProcessId(above, &pid);
         if (pid == GetCurrentProcessId()) continue;
-        if (!ShellDesktop(above)) continue;
-        if (above == shell || FindWindowExW(above, nullptr, L"SHELLDLL_DefView", nullptr)) return true;
+        if (DesktopHostWindow(above)) return true;
     }
     return false;
 }
@@ -96,57 +124,93 @@ inline void ApplyForegroundProtection(Context& result, bool shellForeground, QUE
         result.foregroundBounds = {};
         return;
     }
-    if (ExclusiveNotificationState(state)) {
+    // QUNS is system-wide and can remain QUNS_RUNNING_D3D_FULL_SCREEN after
+    // Win+D minimized the game. Only use it to relax the maximized-window
+    // check for a genuinely covering foreground; never as geometry-free
+    // global suppression.
+    if (ExclusiveNotificationState(state) && result.foreignForeground && !result.fullscreen.empty())
         result.exclusive = true;
-        result.allDisplays = result.fullscreen.empty();
-    }
+}
+inline bool CoversAnyMonitor(const RECT& bounds) {
+    struct Scan { const RECT* bounds; bool covered; } scan{&bounds, false};
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        auto& value = *reinterpret_cast<Scan*>(data); MONITORINFO info{sizeof(info)};
+        if (GetMonitorInfoW(monitor, &info) && Covers(*value.bounds, info.rcMonitor)) value.covered = true;
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&scan));
+    return scan.covered;
+}
+inline void RecordCoverage(Context& result, HWND window, const RECT& bounds,
+                           QUERY_USER_NOTIFICATION_STATE state) {
+    const auto exStyle = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
+    if (ForegroundCanOccludeContent(exStyle)) result.foregroundBounds = bounds;
+    struct Scan {
+        RECT bounds; bool maximized; DWORD style; QUERY_USER_NOTIFICATION_STATE notification;
+        std::vector<RECT>* displays;
+    } scan{bounds, IsZoomed(window) != FALSE,
+           static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE)), state, &result.fullscreen};
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        auto& value = *reinterpret_cast<Scan*>(data); MONITORINFO info{sizeof(info)};
+        if (GetMonitorInfoW(monitor, &info) && ForegroundCoversMonitor(value.bounds, info.rcMonitor,
+            value.maximized, value.style, value.notification)) value.displays->push_back(info.rcMonitor);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&scan));
 }
 inline Context Capture() {
     Context result; result.foreground = GetForegroundWindow();
     const HWND foreground = result.foreground;
     QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
     if (FAILED(SHQueryUserNotificationState(&state))) state = QUNS_ACCEPTS_NOTIFICATIONS;
-    DWORD pid = 0; GetWindowThreadProcessId(foreground, &pid);
+    DWORD pid = 0; if (foreground) GetWindowThreadProcessId(foreground, &pid);
     // A context menu is a transient modal window, never a foreground
-    // application covering a monitor. Explorer's native #32768 menu and
-    // Lume's own menu popup used to be scored as foreign foreground here;
-    // any fullscreen/exclusive state or stale foreground bounds on that
-    // event could then suppress the Dock and other desktop surfaces while
-    // the user was only right-clicking them.
+    // application covering a monitor.
     const bool transientMenu = foreground && IsWindowVisible(foreground) &&
         (lume::window_ids::IsClass(foreground, L"#32768") ||
          lume::window_ids::IsClass(foreground, lume::window_ids::WidgetMenuClass) ||
          lume::window_ids::IsClass(foreground, lume::window_ids::GlassMenuClass));
     const bool desktopRaised = foreground && !transientMenu && DesktopHostAbove(foreground);
-    const bool application = !transientMenu && foreground && IsWindowVisible(foreground) && !IsIconic(foreground) &&
-        pid && pid != GetCurrentProcessId() && !ShellDesktop(foreground) && !ShellFocus(foreground) && !desktopRaised;
-    result.foreignForeground = application;
-    if (application) {
+    const bool validForeground = !transientMenu && foreground && IsWindowVisible(foreground) && !IsIconic(foreground) &&
+        !WindowCloaked(foreground) && !TransparentOverlay(foreground) && !AuxiliaryWindow(foreground) &&
+        !ShellDesktop(foreground) && !ShellFocus(foreground) && !DesktopHostWindow(foreground) &&
+        !desktopRaised && pid && pid != GetCurrentProcessId();
+    bool shellForeground = false;
+    if (validForeground) {
+        result.foreignForeground = true;
         RECT bounds{};
-        DWORD cloaked = 0;
-        const bool hidden = SUCCEEDED(DwmGetWindowAttribute(foreground, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked;
-        if (!hidden && (SUCCEEDED(DwmGetWindowAttribute(foreground, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))) ||
-                        GetWindowRect(foreground, &bounds))) {
-            const auto exStyle = GetWindowLongPtrW(foreground, GWL_EXSTYLE);
-            if (ForegroundCanOccludeContent(static_cast<DWORD>(exStyle))) result.foregroundBounds = bounds;
-            struct Scan {
-                RECT bounds; bool maximized; DWORD style; QUERY_USER_NOTIFICATION_STATE notification;
-                std::vector<RECT>* displays;
-            } scan{bounds, IsZoomed(foreground) != FALSE,
-                   static_cast<DWORD>(GetWindowLongPtrW(foreground, GWL_STYLE)), state, &result.fullscreen};
-            EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
-                auto& value = *reinterpret_cast<Scan*>(data); MONITORINFO info{sizeof(info)};
-                if (GetMonitorInfoW(monitor, &info) && ForegroundCoversMonitor(value.bounds, info.rcMonitor,
-                    value.maximized, value.style, value.notification)) value.displays->push_back(info.rcMonitor);
-                return TRUE;
-            }, reinterpret_cast<LPARAM>(&scan));
+        if (SUCCEEDED(DwmGetWindowAttribute(foreground, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))) ||
+            GetWindowRect(foreground, &bounds)) {
+            RecordCoverage(result, foreground, bounds, state);
+        }
+    } else {
+        // Foreground can be empty, iconic, shelly or stale during Win+D.
+        // Like DeskGlaze's exposed-surface walk, scan the real Z-order for a
+        // visible covering application above the desktop host. Offscreen
+        // helper windows, cloaked input hosts and 1px DWM windows are ignored.
+        HWND cover = nullptr; RECT coverBounds{};
+        bool desktopFront = false;
+        for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT)) {
+            if (!IsWindowVisible(window) || IsIconic(window) || WindowCloaked(window) ||
+                TransparentOverlay(window) || AuxiliaryWindow(window)) continue;
+            if (DesktopHostWindow(window)) { desktopFront = true; break; }
+            if (ShellDesktop(window)) continue;
+            DWORD windowPid = 0; GetWindowThreadProcessId(window, &windowPid);
+            if (!windowPid || windowPid == GetCurrentProcessId()) continue;
+            RECT bounds{};
+            if (!GetWindowRect(window, &bounds) || IsRectEmpty(&bounds) || !CoversAnyMonitor(bounds)) continue;
+            cover = window; coverBounds = bounds; break;
+        }
+        if (cover) {
+            result.foreground = cover;
+            result.foreignForeground = true;
+            RecordCoverage(result, cover, coverBounds, state);
+        } else {
+            if (desktopFront) shellForeground = true;
+            else shellForeground = !foreground || ShellFocus(foreground) || desktopRaised ||
+                ShellDesktop(foreground) || ShellDesktop(GetAncestor(foreground, GA_ROOT)) ||
+                !IsWindowVisible(foreground) || IsIconic(foreground) ||
+                WindowCloaked(foreground) || AuxiliaryWindow(foreground);
         }
     }
-    bool shellForeground = !foreground || ShellFocus(foreground) || desktopRaised ||
-        (!transientMenu && (ShellDesktop(foreground) || ShellDesktop(GetAncestor(foreground, GA_ROOT))));
-    // Avoid opening the foreground process on ordinary windowed-app refreshes.
-    if (!shellForeground && !transientMenu && (!result.fullscreen.empty() || ExclusiveNotificationState(state)))
-        shellForeground = ShellSurface(foreground);
     ApplyForegroundProtection(result, shellForeground, state);
     return result;
 }

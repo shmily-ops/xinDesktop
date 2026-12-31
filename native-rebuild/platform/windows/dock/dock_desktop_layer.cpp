@@ -233,11 +233,6 @@ void DockDesktopLayer::Place() {
         window_layer::Apply(bar_);
         return;
     }
-    window_layer::RestoreDesktop(icons_);
-    // The bar follows the icon root, including its minimized state. Its
-    // application ceiling and visibility are restored as the same pair below.
-    if (desktop_level::DesktopForeground() && !window_layer::Suppressed(icons_) && IsIconic(bar_))
-        ShowWindow(bar_, SW_SHOWNOACTIVATE);
     if (const bool covered = fullscreenBlocking; covered != covered_) {
         // Win+D can raise the desktop without a foreground change; sync the
         // shared policy flags before RestoreDesktop checks Suppressed().
@@ -249,6 +244,12 @@ void DockDesktopLayer::Place() {
         else if (fallback_) SetTimer(icons_, FallbackTimer, 1500, nullptr);
         else KillTimer(icons_, FallbackTimer);
     }
+    desktop_level::SyncDesktopState(false);
+    window_layer::RestoreDesktop(icons_);
+    // The bar follows the icon root, including its minimized state. Its
+    // application ceiling and visibility are restored as the same pair below.
+    if (desktop_level::DesktopForeground() && !window_layer::Suppressed(icons_) && IsIconic(bar_))
+        ShowWindow(bar_, SW_SHOWNOACTIVATE);
     const HWND host = desktop_level::Host();
     const HWND ceiling = covered_ ? nullptr : ApplicationCeiling(host);
     // Explorer destroys many child/IME HWNDs while navigating. A queued

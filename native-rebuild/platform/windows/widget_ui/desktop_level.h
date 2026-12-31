@@ -164,32 +164,37 @@ inline bool IsDesktopInteractionForeground(HWND window,HWND host) {
     return IsDesktopForegroundWindow(window,host)||
         (host&&foregroundDesktop==host&&OwnDesktopInteraction(window));
 }
-// Win+D raises the desktop host above normal applications in the z-order.
-// Foreground/QUNS can still report the minimised or fullscreen game, so also
-// recognise the desktop when its host is the frontmost normal-band surface
-// (the same exposure logic DeskGlaze uses for its Dock and top bar).
+// Win+D can either raise the desktop host above normal applications or leave
+// it at the bottom after minimizing every application. Walk above the host
+// and ignore the same helper surfaces DeskGlaze's exposure scan ignores:
+// cloaked input hosts, offscreen windows, transparent/tool overlays and bare
+// wallpaper WorkerW windows. Only a real application overlapping the desktop
+// means the desktop is not exposed.
 inline bool DesktopIsFront(HWND host) {
     if (!host || !IsWindow(host) || !IsWindowVisible(host) || IsIconic(host)) return false;
-    for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT)) {
-        if (!IsWindowVisible(window) || IsIconic(window)) continue;
+    RECT hostBounds{};
+    if (!GetWindowRect(host, &hostBounds) || IsRectEmpty(&hostBounds)) return false;
+    for (HWND window = GetWindow(host, GW_HWNDPREV); window; window = GetWindow(window, GW_HWNDPREV)) {
+        if (!IsWindowVisible(window) || IsIconic(window) || window_layer::WindowCloaked(window) ||
+            window_layer::TransparentOverlay(window) || window_layer::AuxiliaryWindow(window)) continue;
         if (window == host) return true;
         if (InDesktopLayer(window)) continue;
+        if (window_layer::DesktopHostWindow(window)) return true;
+        if (window_layer::ShellDesktop(window)) continue;
         DWORD pid = 0; GetWindowThreadProcessId(window, &pid);
-        if (pid == GetCurrentProcessId()) return false;  // manager/music/launchpad
-        if (window_layer::ShellDesktop(window)) {
-            if (window == GetShellWindow() ||
-                FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr)) return true;
-            continue;
+        if (!pid) continue;
+        if (pid == GetCurrentProcessId()) {
+            if (window_layer::DesktopFamily(window) ||
+                (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) continue;
+            return false;  // manager/music/launchpad visible above the desktop
         }
-        wchar_t name[64]{};
-        if (GetClassNameW(window, name, 64) &&
-            (!wcscmp(name, L"Shell_TrayWnd") || !wcscmp(name, L"Shell_SecondaryTrayWnd") ||
-             !wcscmp(name, L"ForegroundStaging"))) continue;
-        DWORD cloaked = 0;
-        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) continue;
+        RECT bounds{};
+        if (!GetWindowRect(window, &bounds) || IsRectEmpty(&bounds)) continue;
+        RECT overlap{};
+        if (!IntersectRect(&overlap, &bounds, &hostBounds)) continue;
         return false;
     }
-    return false;
+    return true;
 }
 inline bool DesktopForeground(HWND host = Host()) {
     const HWND foreground = GetForegroundWindow();
@@ -501,14 +506,22 @@ inline void RequestAllImpl(bool immediate, HWND (WINAPI* foreground)()) {
         explicit Scope(bool value) : previous(restackingDesktop) { if (value) restackingDesktop = true; }
         ~Scope() { restackingDesktop = previous; }
     } scope(direct);
-    struct Request { bool direct; HWND (WINAPI* foreground)(); } request{direct, foreground};
+    const HWND host = Host();
+    const bool desktop = DesktopForeground(host);
+    struct Request { bool direct; HWND (WINAPI* foreground)(); HWND host; bool desktop; }
+        request{direct, foreground, host, desktop};
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
         const auto& request = *reinterpret_cast<Request*>(data);
         DWORD pid = 0;
         const DWORD thread = GetWindowThreadProcessId(window, &pid);
         if (pid != GetCurrentProcessId() || (!IsWindowVisible(window) && !window_layer::WantsDesktop(window)) ||
             !IsDesktopWidget(window)) return TRUE;
-        if (request.direct && thread == GetCurrentThreadId() && IsDesktopInteractionForeground(request.foreground(), Host()))
+        // Win+D can minimize resident surfaces even though their policy flag
+        // never changed. Restore them as soon as the desktop is exposed, not
+        // only after the user clicks the desktop to move focus there.
+        if (request.desktop) window_layer::RestoreDesktop(window);
+        if (request.direct && thread == GetCurrentThreadId() &&
+            (request.desktop || IsDesktopInteractionForeground(request.foreground(), request.host)))
             SendMessageW(window, Message(), 0, 0);
         else PostMessageW(window, Message(), 0, 0);
         return TRUE;
@@ -516,6 +529,30 @@ inline void RequestAllImpl(bool immediate, HWND (WINAPI* foreground)()) {
 }
 } // namespace detail
 inline void RequestAll(bool immediate) { detail::RequestAllImpl(immediate, &GetForegroundWindow); }
+inline bool DesktopShownNow() {
+    const HWND host = Host();
+    return host && (IsDesktopInteractionForeground(GetForegroundWindow(), host) || DesktopIsFront(host));
+}
+// Called from event hooks and Dock placement. Updates the cached desktop
+// foreground from the actual z-order (not just GetForegroundWindow) and
+// restores all resident desktop surfaces when the desktop becomes exposed.
+inline bool SyncDesktopState(bool immediate) {
+    const HWND host = Host();
+    if (!host) return false;
+    if (IsDesktopInteractionForeground(GetForegroundWindow(), host) || DesktopIsFront(host)) {
+        const bool changed = foregroundDesktop != host;
+        foregroundDesktop = host;
+        if (changed && window_layer::enabled) window_layer::Refresh();
+        if (changed) RequestAll(immediate);
+        return true;
+    }
+    if (foregroundDesktop && !IsDesktopInteractionForeground(GetForegroundWindow(), host)) {
+        foregroundDesktop = nullptr;
+        if (window_layer::enabled) window_layer::Refresh();
+        RequestAll();
+    }
+    return false;
+}
 
 // Watches Explorer for desktop host changes and asks widgets to restack.
 // Owned by the UI thread; it relies on that thread's message loop.
@@ -601,7 +638,9 @@ private:
         if (!GetClassNameW(window, name, 16) || (wcscmp(name, L"WorkerW") && wcscmp(name, L"Progman"))) return;
         if (IsDesktopInteractionForeground(GetForegroundWindow(), Host()) || DesktopIsFront(Host())) {
             window_layer::Refresh();
+            foregroundDesktop = Host();
             RequestAll(true);
+            if (current_) SetTimer(current_->window_, DesktopTimer, DesktopMs, nullptr);
         }
         SetTimer(current_->window_, SettleTimer, SettleMs, nullptr);
     }
@@ -650,6 +689,22 @@ private:
             if(self->slowPolicy_!=window_layer::balancedPolicyIdle) {
                 self->slowPolicy_=window_layer::balancedPolicyIdle;
                 SetTimer(window,PolicyTimer,self->slowPolicy_ ? 1500 : 250,nullptr);
+            }
+            const HWND host = Host();
+            const bool desktopShown = host && (IsDesktopInteractionForeground(GetForegroundWindow(), host) ||
+                                               DesktopIsFront(host));
+            if (desktopShown) {
+                const bool changed = foregroundDesktop != host;
+                foregroundDesktop = host;
+                if (changed && self->window_) {
+                    RequestAll(true);
+                    SetTimer(self->window_, SettleTimer, SettleMs, nullptr);
+                    SetTimer(self->window_, DesktopTimer, DesktopMs, nullptr);
+                }
+            } else if (foregroundDesktop && !IsDesktopInteractionForeground(GetForegroundWindow(), host)) {
+                foregroundDesktop = nullptr;
+                if (self->window_) KillTimer(self->window_, DesktopTimer);
+                RequestAll();
             }
             return 0;
         }
