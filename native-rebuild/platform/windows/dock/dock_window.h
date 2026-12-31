@@ -98,6 +98,9 @@ public:
     bool Paint();
     bool SummonTemporarily(bool allowFullscreen = true);
     bool IsTemporarilySummoned() const;
+    // The presentation layer reports a derived summon end (for example Win+D
+    // exposing the desktop) once; the session does not mirror its boolean.
+    void SetSummonEndedCallback(std::function<void()> callback);
     // Hide the active screen's Dock without changing its enabled preference.
     void SetLaunchpadCover(bool covered, bool closing = false);
     // Visual only: the launchpad still owns input until coverage is released.

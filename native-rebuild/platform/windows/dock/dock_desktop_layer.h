@@ -1,14 +1,25 @@
 #pragma once
 #include <windows.h>
 #include <array>
+#include <functional>
+#include <utility>
 
 namespace lume::platform::windows {
-// Dock-only policy: no application window may be below the Dock. Other desktop
-// widgets retain their existing direct-selection behavior.
+// Dock-only presentation policy. The layer owns the single derived state:
+// fullscreen policy, always-on-top and temporary summon are inputs; Place()
+// reconciles the pair to exactly one band/visibility presentation.
 class DockDesktopLayer final {
 public:
     static constexpr UINT Message = WM_APP + 0x7c2;
     static constexpr UINT_PTR FallbackTimer = 0x7c2;
+
+    enum class Presentation {
+        Hidden,    // fullscreen protection or shared game-idle suppression
+        Resident,  // desktop/icons above, normal applications below
+        Topmost,   // always-on-top preference while not summoned
+        Summoned,  // temporary fullscreen/user overlay
+    };
+
     DockDesktopLayer() = default;
     DockDesktopLayer(const DockDesktopLayer&) = delete;
     DockDesktopLayer& operator=(const DockDesktopLayer&) = delete;
@@ -20,24 +31,32 @@ public:
     bool Summon(bool allowFullscreen = true);
     void Restore(bool place = true);
     void Consumed();
-    // True only during shared foreground fullscreen/exclusive protection.
-    // Ordinary maximized/background windows just cover the resident Dock.
-    bool Summoned() const { return summoned_; }
-    bool FullscreenBypass() const { return summoned_ && summonFullscreenBypass_; }
-    // A temporary overlay that started over a fullscreen app ends as soon as
-    // Win+D (or anything else) exposes the desktop; it must not stay topmost
-    // above the restored desktop or fight the resident Dock placement.
-    bool DismissForExposedDesktop() const;
-    bool Covered() const { return covered_; }
+    // Called once when a summon ends without an explicit Restore (for example
+    // Win+D exposes the desktop while a fullscreen summon overlay is active).
+    void SetSummonEndedCallback(std::function<void()> callback);
+    Presentation State() const { return state_; }
+    bool Summoned() const { return state_ == Presentation::Summoned; }
+    bool FullscreenBypass() const { return summon_.requested && summon_.fullscreen; }
+    bool Covered() const { return state_ == Presentation::Hidden; }
 private:
+    struct SummonState {
+        bool requested = false;
+        bool fullscreen = false;
+        bool startedOnDesktop = false;
+    };
     void Request();
     void EndLowering();
     bool WaitingForGlass(HWND anchor);
+    Presentation DesiredPresentation(bool fullscreenBlocking) const;
+    bool PlaceSummoned();
+    void EndSummon(bool notify);
     static void CALLBACK Event(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     HWND icons_ = nullptr, bar_ = nullptr;
     ULONGLONG lowerDeadline_ = 0;
     std::array<HWINEVENTHOOK, 4> hooks_{};
-    bool pending_ = false, covered_ = false, fallback_ = false, summoned_ = false, summonFullscreenBypass_ = false,
-         summonStartedOnDesktop_ = false, alwaysOnTop_ = false;
+    std::function<void()> summonEnded_;
+    SummonState summon_;
+    Presentation state_ = Presentation::Resident;
+    bool pending_ = false, fallback_ = false, alwaysOnTop_ = false;
 };
 }  // namespace lume::platform::windows

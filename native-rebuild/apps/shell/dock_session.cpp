@@ -245,7 +245,7 @@ struct DockSession::Impl {
     HWND helper = nullptr, broadcast = nullptr;
     HWINEVENTHOOK hook = nullptr, minimizeHook = nullptr, foregroundHook = nullptr;
     HHOOK summonMouseHook = nullptr;
-    bool summonCapturing = false, summoned = false, summonHotkeyRegistered = false;
+    bool summonCapturing = false, summonHotkeyRegistered = false;
     bool launchpadHotkeyCapturing = false, launchpadHotkeyRegistered = false;
     DockSummonEdge summonEdge;
     std::optional<std::size_t> pendingEdgeSummon;
@@ -273,7 +273,8 @@ struct DockSession::Impl {
     std::vector<std::unique_ptr<DockWindow>> docks;
     std::vector<DisplayMonitor> screens, projected;
     ULONGLONG checkedScreens = 0;
-    std::size_t activeSlot = 0, summonedSlot = 0;
+    std::size_t activeSlot = 0;
+    std::optional<std::size_t> summonedSlot;
     std::optional<std::size_t> launchpadSlot;
     DockWindow& ActiveDock() const { return *docks[activeSlot]; }
     DockWindowPorts Ports(std::size_t slot) {
@@ -853,7 +854,7 @@ struct DockSession::Impl {
     }
     bool Refresh(bool force = false) {
         if (!ready) return false;
-        if (gameIdle && !force && !summoned) return true;
+        if (gameIdle && !force && !IsSummoned()) return true;
         bool inventoryChanged = false;
         const auto now = GetTickCount64();
         if (!force && motionCheckAt && now >= motionCheckAt) PollMotion();
@@ -901,7 +902,12 @@ struct DockSession::Impl {
             controlCenter.Close(); collectionPopup.Hide(); launchpad.Hide();
             activeSlot = 0;
         }
-        while (docks.size() < desired.size()) docks.push_back(std::make_unique<DockWindow>(instance, Ports(docks.size())));
+        while (docks.size() < desired.size()) {
+            docks.push_back(std::make_unique<DockWindow>(instance, Ports(docks.size())));
+            docks.back()->SetSummonEndedCallback([this] {
+                if (helper) PostMessageW(helper, SummonedDockDismissed, 0, 0);
+            });
+        }
         for (std::size_t slot = desired.size(); slot < projected.size(); ++slot) docks[slot]->Stop();
         projected = std::move(desired);
         if (moved) ResetSummonEdge();
@@ -992,7 +998,7 @@ struct DockSession::Impl {
             return;
         }
         CancelEdgeSummon();
-        if (!summoned) ReleaseSummonMouseHook();
+        if (!summonedSlot) ReleaseSummonMouseHook();
         if (!helper || !ready || !prefs.enabled || !prefs.summonEnabled || !code || summonCapturing ||
             prefs.summonMode != dock::SummonMode::Shortcut) return;
         summonHotkeyRegistered =
@@ -1003,12 +1009,17 @@ struct DockSession::Impl {
             !prefs.launchpadHotkeyEnabled || !prefs.launchpadHotkeyCode || !launchpadHotkeyRegistered) return;
         ToggleLaunchpad();
     }
+    bool IsSummoned() const {
+        return summonedSlot && *summonedSlot < docks.size() &&
+               docks[*summonedSlot]->IsTemporarilySummoned();
+    }
     void EndSummon() {
         CancelEdgeSummon();
-        const bool wasSummoned = summoned;
-        summoned = false;
+        const auto slot = summonedSlot;
+        summonedSlot.reset();
         if (!WantsEdgeSummon()) ReleaseSummonMouseHook();
-        if (wasSummoned) docks[summonedSlot]->RestoreDesktopLayer();
+        if (slot && *slot < docks.size() && docks[*slot]->IsTemporarilySummoned())
+            docks[*slot]->RestoreDesktopLayer();
     }
     void SyncLaunchpadDock() {
         if (!launchpadSlot) return;
@@ -1022,22 +1033,19 @@ struct DockSession::Impl {
             docks[slot]->SetLaunchpadCover(coversScreen, coversScreen && !open);
     }
     void RaiseDock(std::size_t slot, bool allowFullscreen) {
+        if (summonedSlot) EndSummon();
         if (slot >= projected.size() || !docks[slot]->SummonTemporarily(allowFullscreen)) return;
         if (!EnsureSummonMouseHook()) { docks[slot]->RestoreDesktopLayer(); return; }
-        activeSlot = summonedSlot = slot;
-        summoned = true;
+        activeSlot = slot;
+        summonedSlot = slot;
     }
     void BeginShortcutSummon() {
         if (stopped || summonCapturing || !prefs.enabled || !prefs.summonEnabled ||
             prefs.summonMode != dock::SummonMode::Shortcut || !prefs.summonShortcutCode || !summonHotkeyRegistered) return;
-        if (summoned) {
-            // The layer may have auto-dismissed a fullscreen summon after
-            // Win+D exposed the desktop. Reconcile the session flag instead of
-            // swallowing the next shortcut and requiring a second press.
-            const bool stillSummoned = summonedSlot < docks.size() &&
-                docks[summonedSlot]->IsTemporarilySummoned();
+        if (summonedSlot) {
+            const bool active = IsSummoned();
             EndSummon();
-            if (stillSummoned) return;
+            if (active) return;
         }
         POINT cursor{};
         if (GetCursorPos(&cursor)) for (std::size_t slot = 0; slot < projected.size(); ++slot)
@@ -1054,7 +1062,7 @@ struct DockSession::Impl {
         if (!WantsEdgeSummon() || slot >= projected.size() ||
             !GetCursorPos(&cursor) || !DockSummonEdge::AtEdge(cursor, projected[slot], prefs.edge) ||
             !CurrentDesktopAcceptsInput() || ExplorerTaskbarAt(cursor) ||
-            (summoned && docks[summonedSlot]->IsTemporarilySummoned())) {
+            IsSummoned()) {
             CancelEdgeSummon();
             return;
         }
@@ -1067,14 +1075,15 @@ struct DockSession::Impl {
             return;
         }
         CancelEdgeSummon();
-        summoned = false;
+        if (summonedSlot) EndSummon();
         RaiseDock(slot, false);
     }
     bool HitSummonedDock(POINT point) const {
+        if (!summonedSlot || *summonedSlot >= docks.size()) return false;
         // The icon window includes transparent room for enlarged icons. Use
         // the actual hit so a click through this area dismisses the Dock.
         const HWND hit = GetAncestor(WindowFromPoint(point), GA_ROOT);
-        return hit && (docks[summonedSlot]->OwnsInputWindow(hit) ||
+        return hit && (docks[*summonedSlot]->OwnsInputWindow(hit) ||
                        hit == launchpad.Handle() || hit == launchpad.SearchHandle() ||
                        hit == collectionPopup.Handle() || hit == controlCenter.Handle());
     }
@@ -1091,9 +1100,9 @@ struct DockSession::Impl {
                     self->CancelEdgeSummon();
                 const auto slot = self->summonEdge.Move(mouse.pt, self->projected, self->prefs.edge);
                 if (slot && !self->pendingEdgeSummon &&
-                    (!self->summoned || !self->docks[self->summonedSlot]->IsTemporarilySummoned()) &&
+                    !self->IsSummoned() &&
                     PostMessageW(self->helper, EdgeSummonRequested, 0, 0)) self->pendingEdgeSummon = slot;
-            } else if (click && self->summoned && !self->HitSummonedDock(mouse.pt)) {
+            } else if (click && self->IsSummoned() && !self->HitSummonedDock(mouse.pt)) {
                 PostMessageW(self->helper, SummonedDockDismissed, 0, 0);
             } else if (click && self->pendingEdgeSummon) {
                 self->CancelEdgeSummon();
@@ -1248,7 +1257,7 @@ struct DockSession::Impl {
         }
         if (self && message == WM_TIMER && (w == SettleTimer || w == PollTimer)) {
             if (w == SettleTimer) KillTimer(hwnd, SettleTimer);
-            if (self->gameIdle && !self->summoned) return 0;
+            if (self->gameIdle && !self->IsSummoned()) return 0;
             self->Refresh();
             if(self->ready&&!self->icons.RetryMissing())OutputDebugStringW(L"Lume Dock icon recovery rejected\n");
             return 0;

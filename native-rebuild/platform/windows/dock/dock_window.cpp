@@ -360,6 +360,7 @@ struct DockWindow::Impl {
     IceMaterialParameters lastMaterial{};
     FrameClock clock;
     DockDesktopLayer desktopLayer;
+    std::function<void()> summonEnded;
     OrganizerDropTarget dropTarget;
     Impl(HINSTANCE i, DockWindowPorts p) : instance(i), ports(std::move(p)) {}
     ~Impl() { Stop(); }
@@ -628,26 +629,23 @@ struct DockWindow::Impl {
     void RestackVisible() {
         if (!icons || !bar || !visible) return;
         if (!LayerOpacity()) { HideDockLayers(); return; }
-        // Pressing Win+D (or any transition that exposes the desktop) while a
-        // fullscreen summon overlay is active returns the Dock to its normal
-        // desktop layer. Keeping the topmost summon alive caused it to be
-        // minimized/restored by Win+D and restacked over the desktop.
-        if (desktopLayer.DismissForExposedDesktop()) {
-            const bool bypass = desktopLayer.FullscreenBypass();
+        // Explorer can hide either layered window during a desktop-host
+        // restart. Reinsert both windows as one pair and explicitly show
+        // them so a refresh can recover without restarting Lume.
+        const bool wasSummoned = desktopLayer.Summoned();
+        const bool wasBypass = desktopLayer.FullscreenBypass();
+        const bool wasCovered = desktopLayer.Covered();
+        desktopLayer.Place();
+        const bool leftSummon = wasSummoned && !desktopLayer.Summoned();
+        if (leftSummon) {
             if (preview) {
                 HidePreview();
                 window_layer::SetFullscreenBypass(preview, false);
             }
-            desktopLayer.Restore(LayerOpacity() != 0);
-            if (bypass || desktopLayer.Covered()) ResetMaterial();
-            if (!desktopLayer.Covered()) Paint();
+            if (wasBypass || desktopLayer.Covered()) ResetMaterial();
+            if (!desktopLayer.Covered() && Paint()) desktopLayer.Place();
             return;
         }
-        // Explorer can hide either layered window during a desktop-host
-        // restart. Reinsert both windows as one pair and explicitly show
-        // them so a refresh can recover without restarting Lume.
-        const bool wasCovered = desktopLayer.Covered();
-        desktopLayer.Place();
         if (desktopLayer.Covered() == wasCovered) return;
         if (desktopLayer.Covered()) {
             // Fullscreen protection: release the glass too.
@@ -2330,6 +2328,12 @@ bool DockWindow::SummonTemporarily(bool allowFullscreen) {
     return false;
 }
 bool DockWindow::IsTemporarilySummoned() const { return impl_->desktopLayer.Summoned(); }
+void DockWindow::SetSummonEndedCallback(std::function<void()> callback) {
+    impl_->summonEnded = std::move(callback);
+    impl_->desktopLayer.SetSummonEndedCallback([impl = impl_.get()] {
+        if (impl->summonEnded) impl->summonEnded();
+    });
+}
 bool DockWindow::OwnsInputWindow(HWND window) const {
     return window && (window == impl_->icons || window == impl_->bar || window == impl_->preview);
 }

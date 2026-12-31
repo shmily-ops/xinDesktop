@@ -124,13 +124,15 @@ void DockDesktopLayer::SetAlwaysOnTop(bool enabled) {
     Request();
 }
 void DockDesktopLayer::Stop() {
-    if (summoned_) Restore(false);
+    EndSummon(false);
     for (auto& hook : hooks_) { if (hook) UnhookWinEvent(hook); hook = nullptr; }
     if (icons_) KillTimer(icons_, FallbackTimer);
     watchers.erase(std::remove(watchers.begin(), watchers.end(), this), watchers.end());
     icons_ = bar_ = nullptr;
     lowerDeadline_ = 0;
-    pending_ = covered_ = fallback_ = summoned_ = summonFullscreenBypass_ = summonStartedOnDesktop_ = false;
+    pending_ = fallback_ = false;
+    summon_ = {};
+    state_ = Presentation::Resident;
 }
 void DockDesktopLayer::Consumed() {
     pending_ = false;
@@ -162,7 +164,7 @@ bool DockDesktopLayer::WaitingForGlass(HWND anchor) {
     return false;
 }
 void DockDesktopLayer::Request() {
-    if (!pending_ && icons_ && (covered_ || IsWindowVisible(icons_) || IsWindowVisible(bar_) || window_layer::WantsDesktop(icons_)))
+    if (!pending_ && icons_ && (Covered() || IsWindowVisible(icons_) || IsWindowVisible(bar_) || window_layer::WantsDesktop(icons_)))
         pending_ = PostMessageW(icons_, Message, 0, 0) != FALSE;
 }
 void CALLBACK DockDesktopLayer::Event(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object,
@@ -181,15 +183,62 @@ void CALLBACK DockDesktopLayer::Event(HWINEVENTHOOK hook, DWORD event, HWND wind
         if (std::find(watcher->hooks_.begin(), watcher->hooks_.end(), hook) != watcher->hooks_.end())
             watcher->Request();
 }
+bool DockDesktopLayer::PlaceSummoned() {
+    EndLowering();
+    KillTimer(icons_, FallbackTimer);
+    // Steady state must not touch the pair: repeatedly promoting bar then
+    // icons makes them swap for a frame on every desktop tick.
+    const auto topmost = [](HWND window) {
+        return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    };
+    if (IsWindowVisible(icons_) && IsWindowVisible(bar_) && !IsIconic(icons_) && !IsIconic(bar_) &&
+        topmost(icons_) && topmost(bar_) && desktop_level::Above(icons_, bar_)) {
+        desktop_level::KeepOwnedGlassBelow(bar_);
+        return true;
+    }
+    bool ok = true;
+    for (const HWND window : {bar_, icons_}) {
+        desktop_level::PlacementScope placement(window);
+        ok = SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW) != FALSE && ok;
+    }
+    desktop_level::KeepOwnedGlassBelow(bar_);
+    return ok;
+}
+void DockDesktopLayer::EndSummon(bool notify) {
+    const bool wasRequested = summon_.requested;
+    const bool hadBypass = summon_.fullscreen;
+    summon_ = {};
+    if (hadBypass) {
+        if (bar_) window_layer::SetFullscreenBypass(bar_, false);
+        if (icons_) window_layer::SetFullscreenBypass(icons_, false);
+    }
+    if (state_ == Presentation::Summoned)
+        state_ = alwaysOnTop_ ? Presentation::Topmost : Presentation::Resident;
+    if (wasRequested && notify && summonEnded_) summonEnded_();
+}
+DockDesktopLayer::Presentation DockDesktopLayer::DesiredPresentation(bool fullscreenBlocking) const {
+    if (summon_.requested) return Presentation::Summoned;
+    if (window_layer::balancedIdle) return Presentation::Hidden;
+    if (fullscreenBlocking) return Presentation::Hidden;
+    return alwaysOnTop_ ? Presentation::Topmost : Presentation::Resident;
+}
 void DockDesktopLayer::Place() {
     if (!icons_ || !bar_) return;
-    if (summoned_ && !summonFullscreenBypass_ && FullscreenProtected(bar_)) summoned_ = false;
+    // Derived summon lifetime: a summon started over a fullscreen target ends
+    // as soon as Win+D (or anything else) exposes the desktop. The observer is
+    // notified from this single transition, so no caller keeps a second bool.
+    if (summon_.requested && !summon_.startedOnDesktop && desktop_level::SyncDesktopState(false))
+        EndSummon(true);
     const bool fullscreenBlocking = FullscreenProtected(bar_);
+    if (summon_.requested && !summon_.fullscreen && fullscreenBlocking)
+        EndSummon(false);
+    const Presentation desired = DesiredPresentation(fullscreenBlocking);
+    const bool summoning = desired == Presentation::Summoned;
     RECT barArea{};
     // Only an actually visible, unsuppressed Dock owns the menu band. A stray
     // menu event while the Dock is hidden for fullscreen protection or Win+D
     // must never resurrect it over a game or over the shown desktop.
-    if (!fullscreenBlocking && IsWindowVisible(bar_) && IsWindowVisible(icons_) &&
+    if (!summoning && desired != Presentation::Hidden && IsWindowVisible(bar_) && IsWindowVisible(icons_) &&
         !window_layer::Suppressed(bar_) && !window_layer::Suppressed(icons_) &&
         GetWindowRect(bar_, &barArea)) {
         if (const HWND menu = OverlappingMenu(barArea)) {
@@ -199,6 +248,7 @@ void DockDesktopLayer::Place() {
             // destroy/reorder event that arrives when the menu closes.
             Demote(bar_);
             Demote(icons_);
+            state_ = desired;
             if (desktop_level::Above(icons_, menu) || desktop_level::Above(bar_, menu)) {
                 desktop_level::PlacementScope placement(icons_);
                 SetWindowPos(icons_, menu, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
@@ -212,49 +262,35 @@ void DockDesktopLayer::Place() {
             return;
         }
     }
-    if (summoned_) {
+    if (summoning) {
         EndLowering();
-        covered_ = false;
-        KillTimer(icons_, FallbackTimer);
-        // Win+D repeatedly asks the desktop layer to restack. Once the
-        // summoned pair is already topmost, visible and ordered, touching it
-        // again makes bar jump over icons on every tick and visibly flashes.
-        const auto topmost = [](HWND window) {
-            return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        };
-        if (IsWindowVisible(icons_) && IsWindowVisible(bar_) && !IsIconic(icons_) && !IsIconic(bar_) &&
-            topmost(icons_) && topmost(bar_) && desktop_level::Above(icons_, bar_)) {
-            desktop_level::KeepOwnedGlassBelow(bar_);
-            return;
-        }
-        for (const HWND window : {bar_, icons_}) {
-            desktop_level::PlacementScope placement(window);
-            SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
-        }
-        desktop_level::KeepOwnedGlassBelow(bar_);
+        state_ = desired;
+        PlaceSummoned();
         return;
     }
-    if(window_layer::balancedIdle) {
+    if (window_layer::balancedIdle) {
         EndLowering();
         // The shared foreground watcher resumes every display. An invisible
         // Dock needs neither its own recovery timer nor a desktop Z-order scan.
-        KillTimer(icons_,FallbackTimer);
-        covered_=true;
+        KillTimer(icons_, FallbackTimer);
+        state_ = desired;
         window_layer::Apply(icons_);
         window_layer::Apply(bar_);
         return;
     }
-    if (const bool covered = fullscreenBlocking; covered != covered_) {
+    const bool hidden = desired == Presentation::Hidden;
+    if (hidden != (state_ == Presentation::Hidden)) {
         // Win+D can raise the desktop without a foreground change; sync the
         // shared policy flags before RestoreDesktop checks Suppressed().
         if (window_layer::enabled) window_layer::Refresh();
         EndLowering();
-        covered_ = covered;
+        state_ = desired;
         // Recheck while protected so a missed foreground event cannot leave it hidden.
-        if (covered_) SetTimer(icons_, FallbackTimer, 700, nullptr);
+        if (hidden) SetTimer(icons_, FallbackTimer, 700, nullptr);
         else if (fallback_) SetTimer(icons_, FallbackTimer, 1500, nullptr);
         else KillTimer(icons_, FallbackTimer);
     }
+    const bool covered = state_ == Presentation::Hidden;
     desktop_level::SyncDesktopState(false);
     window_layer::RestoreDesktop(icons_);
     // The bar follows the icon root, including its minimized state. Its
@@ -262,18 +298,19 @@ void DockDesktopLayer::Place() {
     if (desktop_level::DesktopForeground() && !window_layer::Suppressed(icons_) && IsIconic(bar_))
         ShowWindow(bar_, SW_SHOWNOACTIVATE);
     const HWND host = desktop_level::Host();
-    const HWND ceiling = covered_ ? nullptr : ApplicationCeiling(host);
+    const HWND ceiling = covered ? nullptr : ApplicationCeiling(host);
     // Explorer destroys many child/IME HWNDs while navigating. A queued
     // destroy event no longer tells us whether its HWND was a top-level app.
     // Reconcile real changes, but never move an already-correct Dock pair:
     // moving its UI-owned bar makes the worker-owned glass follow later.
-    if (!covered_ && host && IsWindowVisible(icons_) && IsWindowVisible(bar_) &&
+    if (!covered && desired == Presentation::Resident && host && IsWindowVisible(icons_) && IsWindowVisible(bar_) &&
         !IsIconic(icons_) && !IsIconic(bar_) &&
         !(GetWindowLongPtrW(icons_,GWL_EXSTYLE)&WS_EX_TOPMOST) &&
         !(GetWindowLongPtrW(bar_,GWL_EXSTYLE)&WS_EX_TOPMOST) &&
         NextVisible(icons_)==bar_ && desktop_level::Above(bar_,host) &&
         (!ceiling || desktop_level::Above(ceiling,icons_)) && !OverlayAbove(icons_)) {
         EndLowering();
+        state_ = Presentation::Resident;
         const HWND below=NextVisible(bar_);
         if (!below || desktop_level::SurfaceOwner(below)!=bar_)
             desktop_level::KeepOwnedGlassBelow(bar_);
@@ -282,18 +319,22 @@ void DockDesktopLayer::Place() {
     // Show or hide only when visibility changes; even an unchanged show can
     // cause Windows to reorder owned input-method windows.
     for (const HWND window : {icons_, bar_}) {
-        if ((IsWindowVisible(window)!=FALSE)==!covered_) continue;
+        if ((IsWindowVisible(window)!=FALSE)==!covered) continue;
         desktop_level::PlacementScope placement(window);
-        SetWindowPos(window, nullptr, 0, 0, 0, 0, Flags | SWP_NOZORDER | (covered_ ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
+        SetWindowPos(window, nullptr, 0, 0, 0, 0, Flags | SWP_NOZORDER | (covered ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     }
-    if (covered_) return;
+    if (covered) {
+        state_ = desired;
+        return;
+    }
     // Upstream #233: below normal applications the Dock can only sample the
     // wallpaper, so its liquid glass changes as soon as the Lume manager
     // window closes. Opting into always-on-top keeps the pair above normal
     // windows and gives the glass a stable foreground source.
-    if (alwaysOnTop_) {
+    if (desired == Presentation::Topmost) {
         EndLowering();
         KillTimer(icons_, FallbackTimer);
+        state_ = desired;
         for (const HWND window : {bar_, icons_}) {
             desktop_level::PlacementScope placement(window);
             SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
@@ -301,6 +342,7 @@ void DockDesktopLayer::Place() {
         desktop_level::KeepOwnedGlassBelow(bar_);
         return;
     }
+    state_ = desired;
     Demote(bar_);
     // A raised/rebuilding Explorer host may be above applications. In that
     // inconsistent state prefer being covered by the desktop over covering an
@@ -363,13 +405,10 @@ void DockDesktopLayer::Place() {
     }
     desktop_level::KeepOwnedGlassBelow(bar_);
 }
-bool DockDesktopLayer::DismissForExposedDesktop() const {
-    if (!summoned_ || summonStartedOnDesktop_) return false;
-    return desktop_level::SyncDesktopState(false);
-}
 bool DockDesktopLayer::Summon(bool allowFullscreen) {
     if (!icons_ || !bar_) return false;
-    summonStartedOnDesktop_ = desktop_level::DesktopShownNow();
+    if (summon_.requested) EndSummon(false);
+    const bool startedOnDesktop = desktop_level::DesktopShownNow();
     if (allowFullscreen) {
         if (!window_layer::SetFullscreenBypass(icons_, true)) return false;
         if (!window_layer::SetFullscreenBypass(bar_, true)) {
@@ -379,28 +418,15 @@ bool DockDesktopLayer::Summon(bool allowFullscreen) {
     } else if (FullscreenProtected(bar_)) {
         return false;
     }
-    summonFullscreenBypass_ = allowFullscreen;
+    summon_ = {true, allowFullscreen, startedOnDesktop};
+    state_ = Presentation::Summoned;
     EndLowering();
-    summoned_ = true;
-    covered_ = false;
     KillTimer(icons_, FallbackTimer);
-    bool ok = true;
-    for (const HWND window : {bar_, icons_}) {
-        desktop_level::PlacementScope placement(window);
-        ok = SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW) != FALSE && ok;
-    }
-    if (!ok) { Restore(); return false; }
-    desktop_level::KeepOwnedGlassBelow(bar_);
+    if (!PlaceSummoned()) { EndSummon(false); return false; }
     return true;
 }
 void DockDesktopLayer::Restore(bool place) {
-    summoned_ = false;
-    summonStartedOnDesktop_ = false;
-    if (summonFullscreenBypass_) {
-        if (bar_) window_layer::SetFullscreenBypass(bar_, false);
-        if (icons_) window_layer::SetFullscreenBypass(icons_, false);
-        summonFullscreenBypass_ = false;
-    }
+    EndSummon(false);
     if (place) Place();
 }
 }  // namespace lume::platform::windows
