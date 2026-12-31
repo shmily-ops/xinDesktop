@@ -5,6 +5,7 @@ include_guard(GLOBAL)
 add_library(lume-wallpaper-core STATIC
   core/wallpaper/wallpaper_service.cpp
   core/wallpaper/playback_preferences.cpp
+  core/wallpaper/weather_effect.cpp
   core/wallpaper/catalog.cpp
   core/wallpaper/library.cpp
   core/wallpaper/favorites.cpp
@@ -25,10 +26,12 @@ add_library(lume-wallpaper-platform STATIC
   platform/windows/mpv_process_controller.cpp
   platform/windows/wallpaper/media_server.cpp
   platform/windows/wallpaper/system_wallpaper.cpp
+  platform/windows/wallpaper/weather_effect_renderer.cpp
   platform/windows/wallpaper/download.cpp)
 target_compile_definitions(lume-wallpaper-platform PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-wallpaper-platform PUBLIC lume-wallpaper-core lume-widget-platform lume-wallpaper-static-image
-  PRIVATE user32 gdi32 ws2_32 bcrypt crypt32 winhttp dwmapi ole32 advapi32 uuid shell32)
+  PRIVATE user32 gdi32 ws2_32 bcrypt crypt32 winhttp dwmapi ole32 advapi32 uuid shell32
+          d3d11 dxgi dcomp d3dcompiler)
 add_dependencies(lume-wallpaper-platform lume-mpv-stream)
 lume_enable_native_warnings(lume-wallpaper-platform)
 
@@ -57,7 +60,7 @@ lume_enable_native_warnings(lume-wallpaper-session)
 if(BUILD_TESTING AND LUME_BUILD_SETTINGS_SHELL_ONLY)
   foreach(suite IN ITEMS wallpaper-catalog-library wallpaper-preferences wallpaper-favorites
       wallpaper-service wallpaper-page-protocol wallpaper-media-server wallpaper-download
-      wallpaper-session mpv-process-controller static-wallpaper-image)
+      wallpaper-session mpv-process-controller static-wallpaper-image weather-effect)
     string(REPLACE "-" "_" source "${suite}")
     set(target "lume-${suite}-test")
     add_executable(${target} "tests/unit/${source}_test.cpp")

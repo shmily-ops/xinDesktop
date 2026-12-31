@@ -31,6 +31,14 @@ constexpr Text Effect{L"显示壁纸过渡", L"顯示桌布過渡", L"Transition
 constexpr Text Fade{L"淡化", L"淡化", L"Fade"};
 constexpr Text Direct{L"无", L"無", L"None"};
 constexpr Text Duration{L"过渡时间", L"過渡時間", L"Duration"};
+constexpr Text WeatherTitle{L"桌面天气特效", L"桌面天氣特效", L"Weather effects"};
+constexpr Text WeatherEffect{L"特效", L"特效", L"Effect"};
+constexpr Text WeatherOff{L"关闭", L"關閉", L"Off"};
+constexpr Text WeatherSnow{L"下雪", L"下雪", L"Snow"};
+constexpr Text WeatherRain{L"下雨", L"下雨", L"Rain"};
+constexpr Text WeatherIntensity{L"强度", L"強度", L"Intensity"};
+constexpr Text WeatherSpeed{L"速度", L"速度", L"Speed"};
+constexpr Text WeatherWind{L"风力", L"風力", L"Wind"};
 constexpr float Top = 64.5f, Panel = Top + 29.f, CardsTop = Panel + 31.f;
 constexpr float Inset = 10.f, ColumnGap = 7.f, RowGap = 6.f, Toolbar = 52.f;
 constexpr int Columns = 3, VisibleRows = 2, Slots = Columns * VisibleRows;
@@ -145,6 +153,47 @@ void WallpaperSettingsPage::Build() {
     if (s.fade) rows_.Slider(Duration,labels::Empty,labels::Empty,0,3000,100,s.durationMs,
         edit([](auto& next,int value){ next.durationMs = value; }),
         [](int value){ return std::to_wstring(value)+L" ms"; });
+    const auto weather = controller_.WeatherEffect();
+    rows_.Group(WeatherTitle, [this] {
+        return controller_.SetWeatherEffect(lume::wallpaper::WeatherEffectSettings{});
+    });
+    const auto updateWeather = [this](auto mutate, bool rebuild) {
+        return [this, mutate, rebuild](int value) {
+            auto next = controller_.WeatherEffect();
+            mutate(next, value);
+            if (!controller_.SetWeatherEffect(next)) return false;
+            if (rebuild) RebuildAfterCommit();
+            return true;
+        };
+    };
+    const int weatherIndex = weather.mode == lume::wallpaper::WeatherEffectMode::Snow ? 1 :
+                             weather.mode == lume::wallpaper::WeatherEffectMode::Rain ? 2 : 0;
+    rows_.Choice(WeatherEffect, {tr(WeatherOff), tr(WeatherSnow), tr(WeatherRain)}, weatherIndex,
+        updateWeather([](lume::wallpaper::WeatherEffectSettings& next, int value) {
+            next.mode = value == 1 ? lume::wallpaper::WeatherEffectMode::Snow :
+                        value == 2 ? lume::wallpaper::WeatherEffectMode::Rain :
+                        lume::wallpaper::WeatherEffectMode::Off;
+        }, true));
+    if (weather.mode != lume::wallpaper::WeatherEffectMode::Off) {
+        rows_.Slider(WeatherIntensity, labels::Empty, labels::Empty, 40, 160, 5,
+            static_cast<int>(std::lround(weather.intensity * 100.0f)),
+            updateWeather([](lume::wallpaper::WeatherEffectSettings& next, int value) {
+                next.intensity = static_cast<float>(value) / 100.0f;
+            }, false),
+            [](int value) { return std::to_wstring(value) + L"%"; });
+        rows_.Slider(WeatherSpeed, labels::Empty, labels::Empty, 50, 180, 5,
+            static_cast<int>(std::lround(weather.speed * 100.0f)),
+            updateWeather([](lume::wallpaper::WeatherEffectSettings& next, int value) {
+                next.speed = static_cast<float>(value) / 100.0f;
+            }, false),
+            [](int value) { return std::to_wstring(value) + L"%"; });
+        rows_.Slider(WeatherWind, labels::Empty, labels::Empty, -100, 100, 10,
+            static_cast<int>(std::lround(weather.wind * 100.0f)),
+            updateWeather([](lume::wallpaper::WeatherEffectSettings& next, int value) {
+                next.wind = static_cast<float>(value) / 100.0f;
+            }, false),
+            [](int value) { return std::to_wstring(value) + L"%"; });
+    }
     DataChanged();
 }
 

@@ -3,9 +3,11 @@
 
 #include "core/wallpaper/favorites.h"
 #include "core/wallpaper/playback_preferences.h"
+#include "core/wallpaper/weather_effect.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/text_util.h"
+#include "platform/windows/wallpaper/weather_effect_renderer.h"
 #include "vendor/nlohmann/json.hpp"
 #include <algorithm>
 #include <charconv>
@@ -102,6 +104,8 @@ struct WallpaperController::Impl {
     platform::windows::LocalSettingsFileStore files;
     wallpaper::LoadedFavorites favorites;
     std::unique_ptr<shell::WallpaperSession> session;
+    wallpaper::WeatherEffectSettings weather;
+    std::unique_ptr<platform::windows::wallpaper::WeatherEffectOverlay> weatherOverlay;
     WallpaperState state;
     std::uint64_t itemsVersion = 0;
     bool galleryOpen = false, panelOpen = false, choosing = false;
@@ -321,6 +325,16 @@ bool WallpaperController::Initialize(HINSTANCE instance, HWND owner, std::string
             std::lock_guard lock(self.policyMutex);
             self.performance = std::move(performance);
         }
+        self.weather = {};
+        std::string weatherBytes;
+        if (self.files.ReadBounded((directory / "weather-effects.json").u8string(), 65536, weatherBytes)) {
+            const auto decoded = wallpaper::DecodeWeatherEffectSettings(weatherBytes);
+            if (decoded.error.empty()) self.weather = decoded.settings;
+        }
+        if (self.weather.mode != wallpaper::WeatherEffectMode::Off) {
+            self.weatherOverlay = std::make_unique<platform::windows::wallpaper::WeatherEffectOverlay>();
+            if (!self.weatherOverlay->Start(self.weather)) self.weatherOverlay.reset();
+        }
         // An unused page must not create a worker, media folder, or network
         // request. Only saved playback or unfinished desktop restoration needs it.
         const auto saved = wallpaper::PlaybackPreferencesStore(self.files).Load(
@@ -410,6 +424,11 @@ bool WallpaperController::SetPerformanceSettings(const PerformanceSettings& sett
 
 void WallpaperController::Shutdown() {
     impl_->changed = {};
+    if (impl_->weatherOverlay) {
+        impl_->weatherOverlay->Stop();
+        impl_->weatherOverlay.reset();
+    }
+    impl_->weather = {};
     EndPlaylistRead();
     impl_->playlistStopped = false;
     ClosePanel();
@@ -494,6 +513,34 @@ bool WallpaperController::Pause(std::uint64_t display, bool paused) {
     for (const auto& screen : impl_->state.displays)
         if (!screen.wallpaperId.empty() && impl_->Send(action, {}, screen.id)) sent = true;
     return sent;
+}
+
+wallpaper::WeatherEffectSettings WallpaperController::WeatherEffect() const {
+    return impl_->weather;
+}
+
+bool WallpaperController::SetWeatherEffect(const wallpaper::WeatherEffectSettings& settings) {
+    auto& self = *impl_;
+    if (!wallpaper::ValidWeatherEffectSettings(settings) || self.root.empty()) return false;
+    const auto normalized = wallpaper::NormalizeWeatherEffectSettings(settings);
+    if (!self.files.Write((self.root / "weather-effects.json").u8string(),
+                          wallpaper::EncodeWeatherEffectSettings(normalized))) return false;
+    self.weather = normalized;
+    if (normalized.mode == wallpaper::WeatherEffectMode::Off) {
+        if (self.weatherOverlay) self.weatherOverlay->Stop();
+        return true;
+    }
+    if (!self.weatherOverlay)
+        self.weatherOverlay = std::make_unique<platform::windows::wallpaper::WeatherEffectOverlay>();
+    if (self.weatherOverlay->Running()) {
+        self.weatherOverlay->Update(normalized);
+        return true;
+    }
+    if (!self.weatherOverlay->Start(normalized)) {
+        self.weatherOverlay.reset();
+        return false;
+    }
+    return true;
 }
 
 } // namespace lume::remake

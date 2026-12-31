@@ -2,6 +2,7 @@
 
 #include "apps/settings-shell/wallpaper/legacy_library.h"
 #include "apps/shell/wallpaper_session.h"
+#include "core/wallpaper/weather_effect.h"
 #include <windows.h>
 #include <cstdint>
 #include <functional>
@@ -86,6 +87,11 @@ public:
     bool Apply(const std::string& id, std::uint64_t display = 0);
     bool Stop(std::uint64_t display = 0);
     bool Pause(std::uint64_t display, bool paused);
+
+    // Overlay weather particles rendered above the active desktop wallpaper.
+    // Persisted next to the wallpaper library; independent of the mpv player.
+    wallpaper::WeatherEffectSettings WeatherEffect() const;
+    bool SetWeatherEffect(const wallpaper::WeatherEffectSettings& settings);
 
 private:
     friend class WallpaperPlaylist;
