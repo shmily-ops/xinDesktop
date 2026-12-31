@@ -436,11 +436,13 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
     float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
     [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
-      float2 pointerUp = float2(pointerLight.x, -pointerLight.y);
-      float pointerLength = length(pointerUp);
+      // Both the contour normal (facing) and the contact pair (motion.zw) are
+      // in screen space with y pointing down. Do not flip either: flipping
+      // only one mirrors the glint onto the opposite edge from the pointer.
+      float pointerLength = length(pointerLight);
       float2 pointerDirection = pointerLength > 0.05
-          ? pointerUp / pointerLength
-          : normalize(float2(restLight.x, -restLight.y));
+          ? pointerLight / pointerLength
+          : normalize(restLight);
       float facingPointer = saturate(dot(facing, pointerDirection));
       float tightLobe = pow(facingPointer, 42.0);
       float broadLobe = pow(facingPointer, 7.0);
