@@ -324,8 +324,16 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   float s = saturate(inside / thickness);
   float edgeMask = s < 1.0 ? 1.0 : 0.0;
 
+  // Dark edge band: its width plus its soft edge and a two pixel guard.
+  // These are the original studio rim controls; they are kept alongside the
+  // v3 height-field refraction so the familiar bright outline / directional
+  // shadow on the lip does not disappear.
+  float edgeWidth = edgeControl.z;
+  float edgeSoftness = max(edgeControl2.y, 0.5 / dpi);
+  bool rimBand = edgeControl.y > 0.0 && edgeWidth > 0.0001 && abs(distanceCss) < edgeWidth + edgeSoftness + 2.0 / dpi;
+
   float2 gradient = float2(0.0, 0.0);
-  [branch] if (edgeMask > 0.0) {
+  [branch] if (edgeMask > 0.0 || rimBand) {
     gradient = 0.5 * float2(
       shapeDistance(q + float2(1.0, 0.0), halfSize, radius, dpi) - shapeDistance(q - float2(1.0, 0.0), halfSize, radius, dpi),
       shapeDistance(q + float2(0.0, 1.0), halfSize, radius, dpi) - shapeDistance(q - float2(0.0, 1.0), halfSize, radius, dpi));
@@ -336,17 +344,13 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     colour = shadedBackground(q, screenPoint, float2(0.0, 0.0), 1.0, halfSize, radius, dpi, fallback);
     colour = lerp(colour, tint, tintControl.a * 0.8);
   } else {
-    // One wide, smooth bevel height field drives every optical term. A planar
+    // One wide, smooth bevel height field drives refraction. A planar
     // (linear) slope keeps the refraction band broad across the glass
     // thickness; the earlier cubic slope concentrated all displacement in the
     // outer few pixels, which made passing snow detail seem to disappear.
     float slope = 2.0 * (1.0 - s);
     float2 nxy = gradient * (slope * 0.90);
     float3 normal = normalize(float3(nxy, 1.0));
-    float tilt = saturate(1.0 - normal.z);
-    float2 facing = dot(normal.xy, normal.xy) > 0.000001
-        ? normalize(normal.xy) : float2(0.0, 0.0);
-
     float refractStrength = thickness * 0.55 * (glassControl.z / 0.05) * saturate(glassControl.y * 0.7);
     float2 offsetCss = -normal.xy * (refractStrength * 0.55 / max(normal.z, 0.35));
     float2 offsetUp = offsetCss * dpi;
@@ -358,67 +362,108 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       shadedBackground(q, screenPoint, offsetUp * (1.0 - spread), blurMix, halfSize, radius, dpi, fallback).b);
     colour = lerp(refracted, tint, tintControl.a * 0.8);
 
-    // Fresnel is evaluated from the bevel normal and weighted by a single
-    // key light from the upper left. The shadow side fades out instead of
-    // keeping an old uniform contour stroke.
-    float2 keyLight2D = normalize(float2(-0.62, 0.78));
-    float keyRim = 0.18 + 0.82 * saturate(0.5 + 0.5 * dot(facing, keyLight2D));
-    float fresnel = pow(max(1.0 - normal.z, 0.0), 3.0) * saturate(glareControl2.z * 4.5) * keyRim;
+    // Rim lighting uses the original studio SDF normal so the bright edge
+    // returns at the same 1-2 CSS px width as before.
+    float2 rimNormal = gradient * (1414.213562 / kReferenceHeight);
+    float normalLength = length(rimNormal);
+    float2 facing = normalLength > 0.000001 ? rimNormal / normalLength : float2(0.0, 0.0);
+
+    // Pointer point light: a finite source hovering just outside the rim in
+    // the cursor's direction.
+    float2 restLight = float2(-0.62, -0.85);
+    float2 pointerLight = motion.zw;
+    float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
+    float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
+    float pointerActive = 0.0;
+    float pointerAttenuation = 0.0;
+    float2 lightPosition = float2(0.0, 0.0);
+    float lightHeight = thickness * 1.35;
+    [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
+      float2 pointerUp = float2(pointerLight.x, -pointerLight.y);
+      float pointerLength = length(pointerUp);
+      float centreFade = smoothstep(0.08, 0.22, pointerLength);
+      pointerActive = pointerActivity * centreFade;
+      float2 pointerCss = pointerUp * (halfSize / dpi);
+      float2 halfCss = halfSize / dpi;
+      float2 lightDirection2D = pointerLength > 0.0001
+          ? pointerCss / max(length(pointerCss), 0.0001)
+          : float2(0.0, 1.0);
+      float2 absDirection = abs(lightDirection2D);
+      float2 boxHit = halfCss / max(absDirection, float2(0.0001, 0.0001));
+      float rimDistance = min(boxHit.x, boxHit.y) + thickness * 0.6;
+      lightPosition = lightDirection2D * rimDistance;
+      float2 qCss = q / dpi;
+      float3 toLight = float3(lightPosition - qCss, lightHeight);
+      float lightDistance = max(length(toLight), 0.0001);
+      pointerAttenuation = (lightHeight * lightHeight) / max(lightDistance * lightDistance, 1.0);
+    }
+
+    // Fresnel: (1 + hardness + d * (500 / range)^2 / 1500)^5, d in CSS px.
+    float fresnelSlope = 500.0 / max(glareControl2.w, 0.01);
+    float fresnelRim = max(1.0 + edgeControl.x + distanceCss * fresnelSlope * fresnelSlope / 1500.0, 0.0);
+    float fresnel = saturate(fresnelRim * fresnelRim * fresnelRim * fresnelRim * fresnelRim);
     float3 fresnelColour = float3(1.0, 1.0, 1.0);
     [branch] if (tintControl.a > 0.0) {
       float3 lab = srgbToLab(lerp(float3(1.0, 1.0, 1.0), tint, tintControl.a * 0.5));
       lab.x = clamp(lab.x + 20.0 * fresnel * glareControl2.z, 0.0, 100.0);
       fresnelColour = labToSrgb(lab);
     }
-    colour = lerp(colour, fresnelColour, saturate(fresnel * 0.85));
-    // Only the side facing away from the key light gets a faint inner shade.
-    // The old contour-phase rim band is deliberately not used: it painted a
-    // uniform dark/warm ring around the glass instead of a lit bevel.
-    float shadowSide = saturate(-dot(facing, keyLight2D));
-    colour *= 1.0 - 0.06 * shadowSide * pow(tilt, 1.5);
+    float2 keyLight = normalize(float2(-0.55, 0.85));
+    float keyRim = 0.22 + 0.78 * saturate(0.5 + 0.5 * dot(facing, keyLight));
+    colour = lerp(colour, fresnelColour,
+        fresnel * glareControl2.z * 0.7 * normalLength * keyRim);
 
-    // Key-light specular: kept faint so it reads as a small corner glint and
-    // never turns into a floating blob inside the pane.
-    float specPower = lerp(64.0, 14.0, saturate(glareControl.w));
-    float3 keyLight = normalize(float3(-0.62, 0.78, 0.22));
-    float3 halfVector = normalize(keyLight + float3(0.0, 0.0, 1.0));
-    float keySpec = pow(saturate(dot(normal, halfVector)), specPower)
-        * glareControl.y * 0.20 * saturate(tilt * 3.5);
-    colour += float3(1.0, 0.99, 0.97) * keySpec;
+    // Studio glare: the luminous inner band that gives the original material
+    // its glass sheen rather than a flat frosted panel.
+    float glareSlope = 500.0 / max(glareControl.z, 0.01);
+    float glareRim = max(1.0 + glareControl.w + distanceCss * glareSlope * glareSlope / 1500.0, 0.0);
+    float geometry = saturate(glareRim * glareRim * glareRim * glareRim * glareRim);
 
-    // Pointer point light: a finite source hovering just outside the rim in
-    // the cursor's direction. The same bevel normal localises the glint; no
-    // ring mask or additive inner-reflection line is used.
-    float2 restLight = float2(-0.62, -0.85);
-    float2 pointerLight = motion.zw;
-    float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
-    float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
-    [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
-      float2 pointerUp = float2(pointerLight.x, -pointerLight.y);
-      float pointerLength = length(pointerUp);
-      float centreFade = smoothstep(0.08, 0.22, pointerLength);
-      float pointerActive = pointerActivity * centreFade;
-      float2 pointerCss = pointerUp * (halfSize / dpi);
-      float2 halfCss = halfSize / dpi;
-      float2 lightDirection2D = pointerLength > 0.0001
-          ? pointerCss / max(length(pointerCss), 0.0001) : float2(0.0, 1.0);
-      float2 absDirection = abs(lightDirection2D);
-      float2 boxHit = halfCss / max(absDirection, float2(0.0001, 0.0001));
-      float rimDistance = min(boxHit.x, boxHit.y) + thickness * 0.6;
-      float2 lightPosition = lightDirection2D * rimDistance;
-      float lightHeight = thickness * 1.35;
+    float angle = 0.0;
+    if (dot(facing, facing) >= 0.000000000001) {
+      angle = atan2(facing.y, facing.x);
+      if (angle < 0.0) angle += 2.0 * PI;
+    }
+    float glareAngle = (angle - PI / 4.0 + glareControl.x) * 2.0;
+    bool farSide = (glareAngle > PI * 1.5 && glareAngle < PI * 3.5) || glareAngle < -PI * 0.5;
+    float angular = (0.5 + sin(glareAngle) * 0.5) * (farSide ? 1.2 * glareControl2.y : 1.2) * glareControl.y;
+    angular = saturate(pow(max(angular, 0.0), 0.1 + glareControl2.x * 2.0));
+    float3 glare = glareTint(lerp(refracted, tint, tintControl.a * 0.5), angular * geometry);
+    colour = lerp(colour, glare, angular * geometry * normalLength);
+
+    // Pointer light: a grazing-angle specular strictly on the outer rim.
+    [branch] if (pointerActive > 0.001 && glareControl.y > 0.0) {
       float2 qCss = q / dpi;
       float3 toLight = float3(lightPosition - qCss, lightHeight);
-      float lightDistance = max(length(toLight), 0.0001);
-      float pointerAttenuation = (lightHeight * lightHeight) / max(lightDistance * lightDistance, 1.0);
-      float3 pointerHalf = normalize(toLight / lightDistance + float3(0.0, 0.0, 1.0));
-      float pointerPower = lerp(48.0, 12.0, saturate(glareControl.w));
-      float pointerSpec = pow(saturate(dot(normal, pointerHalf)), pointerPower)
-          * pointerAttenuation * pointerActive * glareControl.y * 0.90;
-      pointerSpec = min(pointerSpec * saturate(tilt * 4.0), 0.70);
+      float2 light2D = toLight.xy / max(length(toLight.xy), 0.0001);
+      float facingLight = saturate(dot(facing, light2D));
+      float rimBandMask = saturate(1.0 - inside / (thickness * 0.35));
+      rimBandMask *= rimBandMask;
+      float pointerSpec = min(pow(facingLight, 8.0) * pointerAttenuation
+          * rimBandMask * pointerActive * glareControl.y, 0.70);
       colour += float3(1.0, 0.99, 0.975) * pointerSpec;
     }
   }
+
+  // Dark edge: darkest where the light leaves the rim, over range (and its
+  // fade) of the way round. Restored from the original studio material.
+  float rimShade = 0.0;
+  [branch] if (rimBand) {
+    float2 phase = doublePhase(gradient, dot(gradient, gradient));
+    float antialias = 0.002;
+    [branch] if (contourInfo.x > 1.5) {
+      phase = lerp(rectangleContourPhase(q / dpi), phase, saturate(edgeControl2.z));
+      antialias = max(contourPoints[0].w / dpi, 0.00001);
+    }
+    float signal = dot(phase, float2(cos(2.0 * glareControl.x), -sin(2.0 * glareControl.x)));
+    float progress = acos(clamp(signal, -1.0, 1.0)) / PI;
+    float range = saturate(edgeControl.w);
+    float fade = range * saturate(edgeControl2.x);
+    rimShade = (1.0 - smoothstep(max(range - max(fade, antialias), 0.0), max(range, 0.00001), progress)) * step(0.00001, range);
+  }
+  float darkEdge = edgeControl.y * rimShade *
+      (1.0 - smoothstep(max(edgeWidth - edgeSoftness, 0.0), edgeWidth + edgeSoftness, max(inside, 0.0)));
+  colour = saturate(colour * (1.0 - saturate(darkEdge)));
 
   float alpha = coverage * saturate(direct.a);
   float4 result = float4(colour * alpha, alpha) + outside * (1.0 - alpha);
