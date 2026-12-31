@@ -7,6 +7,7 @@
 #include "platform/windows/wallpaper/thumbnail_loader.h"
 #include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <array>
@@ -108,6 +109,7 @@ struct WallpaperPanel::View {
     std::unique_ptr<Graphics> graphics;
     platform::windows::VBlankTicker ticker;
     HWND hwnd = nullptr, bar = nullptr;
+    platform::windows::ForegroundLease foreground;
     POINT origin{};
     UINT dpi = 96;
     float height = 0, tipX = 0, offset = 0, scale = 1.f;
@@ -156,6 +158,7 @@ struct WallpaperPanel::View {
     }
     void Dismiss() {
         if (!hwnd || closing) return;
+        if (GetForegroundWindow()==hwnd) foreground.Release(); else foreground.Reset();
         closing = true;
         if (!animate) DestroyWindow(hwnd);
         else Move(reveal,0.f,motion::CloseMs);
@@ -225,8 +228,9 @@ struct WallpaperPanel::View {
         RequestFeed();
         Move(reveal,1.f,motion::OpenMs);
         if (!Render() || !hwnd) return false;
+        foreground.RecordForeground(hwnd);
         ShowWindow(hwnd,SW_SHOW);
-        if (hwnd) SetForegroundWindow(hwnd);
+        foreground.Activate();
         return hwnd != nullptr;
     }
     void Release() {
@@ -886,7 +890,7 @@ struct WallpaperPanel::View {
             PAINTSTRUCT paint{};
             BeginPaint(window,&paint);
             EndPaint(window,&paint);
-            if (!self->Render() && self->hwnd) DestroyWindow(window);
+            if (!self->Render() && self->hwnd) { self->foreground.Release(); DestroyWindow(window); }
             return 0;
         }
         case WM_PRINTCLIENT: {
@@ -905,6 +909,7 @@ struct WallpaperPanel::View {
             if (LOWORD(w)==WA_INACTIVE) self->Dismiss();
             return 0;
         case WM_DPICHANGED: case WM_DISPLAYCHANGE: case WM_CLOSE: case WM_CANCELMODE: case WM_SETTINGCHANGE:
+            self->foreground.Release();
             DestroyWindow(window);
             return 0;
         case WM_KEYDOWN:
@@ -984,7 +989,8 @@ void WallpaperPanel::Toggle(HWND bar, RECT anchor, const std::string& language, 
         if (view_->closing) {
             view_->closing = false;
             view_->Move(view_->reveal,1.f,motion::OpenMs);
-            SetForegroundWindow(Handle());
+            view_->foreground.RecordForeground(Handle());
+            view_->foreground.Activate();
         } else view_->Dismiss();
         return;
     }
@@ -993,6 +999,7 @@ void WallpaperPanel::Toggle(HWND bar, RECT anchor, const std::string& language, 
     if (!view_->Open(bar,anchor,language,animations)) Close();
 }
 void WallpaperPanel::Close() {
+    if (view_) view_->foreground.Release();
     if (Handle()) DestroyWindow(Handle());
     view_.reset();
 }

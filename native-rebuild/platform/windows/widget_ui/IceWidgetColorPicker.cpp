@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/widget_ui/ui_font.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
 #include "platform/windows/widget_ui/direct_write_edit.h"
@@ -51,7 +52,16 @@ struct PickerState
 	bool draggingHue = false;
 	bool draggingTone = false;
 	bool draggingAlpha = false;
+	bool restoreOwner = false;
+	lume::platform::windows::ForegroundLease foreground;
 };
+
+void ClosePicker(PickerState* state)
+{
+	if (state->restoreOwner && state->owner && IsWindow(state->owner)) EnableWindow(state->owner, TRUE);
+	state->foreground.Release();
+	if (state->window && IsWindow(state->window)) DestroyWindow(state->window);
+}
 
 int Scale(const PickerState* state, int value)
 {
@@ -548,7 +558,7 @@ void AcceptPicker(PickerState* state)
 {
 	ParseEdits(state);
 	state->accepted = true;
-	DestroyWindow(state->window);
+	ClosePicker(state);
 }
 
 LRESULT CALLBACK PickerWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -595,7 +605,7 @@ LRESULT CALLBACK PickerWindowProc(HWND window, UINT message, WPARAM wParam, LPAR
 		const double y = GET_Y_LPARAM(lParam) / state->scale;
 		if (x >= 278.0 && y <= 48.0)
 		{
-			DestroyWindow(window);
+			ClosePicker(state);
 			return 0;
 		}
 
@@ -644,7 +654,7 @@ LRESULT CALLBACK PickerWindowProc(HWND window, UINT message, WPARAM wParam, LPAR
 
 		if (x >= 148.0 && x <= 220.0 && y >= 568.0 && y <= 610.0)
 		{
-			DestroyWindow(window);
+			ClosePicker(state);
 			return 0;
 		}
 		if (x >= 228.0 && x <= 294.0 && y >= 568.0 && y <= 610.0)
@@ -676,7 +686,7 @@ LRESULT CALLBACK PickerWindowProc(HWND window, UINT message, WPARAM wParam, LPAR
 	case WM_KEYDOWN:
 		if (wParam == VK_ESCAPE)
 		{
-			DestroyWindow(window);
+			ClosePicker(state);
 			return 0;
 		}
 		if (wParam == VK_RETURN)
@@ -687,7 +697,7 @@ LRESULT CALLBACK PickerWindowProc(HWND window, UINT message, WPARAM wParam, LPAR
 		break;
 
 	case WM_CLOSE:
-		DestroyWindow(window);
+		ClosePicker(state);
 		return 0;
 
 	case WM_DESTROY:
@@ -773,15 +783,16 @@ bool IceWidgetColorPicker::Show(HWND owner, IceWidgetColor& color, COLORREF defa
 		owner, nullptr, GetModuleHandle(nullptr), &state);
 	if (!state.window) return false;
     lume::platform::windows::window_layer::Register(state.window,lume::platform::windows::window_layer::Kind::Editor,owner);
-	const bool restoreOwner = owner && IsWindow(owner) && IsWindowEnabled(owner);
-	if (restoreOwner)
+	state.restoreOwner = owner && IsWindow(owner) && IsWindowEnabled(owner);
+	state.foreground.RecordForeground(state.window);
+	if (state.restoreOwner)
 	{
 		EnableWindow(owner, FALSE);
 	}
 
 	lume::platform::windows::ConfigureRoundedWindow(state.window,static_cast<float>(7.0*state.scale));
 	ShowWindow(state.window, SW_SHOWNORMAL);
-	SetForegroundWindow(state.window);
+	state.foreground.Activate();
 
 	MSG message;
 	while (!state.done)
@@ -791,7 +802,7 @@ bool IceWidgetColorPicker::Show(HWND owner, IceWidgetColor& color, COLORREF defa
 		{
 			if (IsWindow(state.window))
 			{
-				DestroyWindow(state.window);
+				ClosePicker(&state);
 			}
 			if (result == 0) PostQuitMessage((int)message.wParam);
 			break;
@@ -799,10 +810,11 @@ bool IceWidgetColorPicker::Show(HWND owner, IceWidgetColor& color, COLORREF defa
 		TranslateMessage(&message);
 		DispatchMessage(&message);
 	}
-	if (restoreOwner && IsWindow(owner))
+	if (state.restoreOwner && IsWindow(owner))
 	{
 		EnableWindow(owner, TRUE);
 	}
+	state.foreground.Release();
 
 	if (state.accepted)
 	{

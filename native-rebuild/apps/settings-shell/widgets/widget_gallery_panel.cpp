@@ -4,6 +4,7 @@
 #include "apps/settings-shell/widgets/widget_popover_glass.h"
 #include "apps/settings-shell/menu_bar/panel_wordmark.h"
 #include "platform/windows/widget_ui/layered_surface.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/widget_ui/windows_theme.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/menu_bar/menu_bar_motion.h"
@@ -76,6 +77,7 @@ struct WidgetGalleryPanel::View {
     std::unique_ptr<Graphics> graphics;
     win::VBlankTicker ticker;
     HWND hwnd=nullptr,bar=nullptr;
+    platform::windows::ForegroundLease foreground;
     POINT origin{};
     UINT dpi=96;
     float height=Height,tipX=Width/2,scale=1,offset=0,mouseX=-1,mouseY=-1;
@@ -182,6 +184,7 @@ struct WidgetGalleryPanel::View {
     }
     void Dismiss() {
         if(!hwnd||closing)return;
+        if(GetForegroundWindow()==hwnd)foreground.Release();else foreground.Reset();
         closing=true;
         if(animate)Move(reveal,0,motion::CloseMs);
         else DestroyWindow(hwnd);
@@ -230,8 +233,9 @@ struct WidgetGalleryPanel::View {
             SUCCEEDED(DwmIsCompositionEnabled(&compositor))&&compositor&&PrepareMasks();
         Move(reveal,1,motion::OpenMs);
         if(!Render()||!hwnd)return false;
+        foreground.RecordForeground(hwnd);
         ShowWindow(hwnd,SW_SHOW);
-        SetForegroundWindow(hwnd);
+        foreground.Activate();
         return true;
     }
     void Release() {
@@ -459,7 +463,7 @@ struct WidgetGalleryPanel::View {
         case WM_ERASEBKGND:return 1;
         case WM_PAINT: {
             PAINTSTRUCT paint{};BeginPaint(window,&paint);EndPaint(window,&paint);
-            if(!self->Render()&&self->hwnd)DestroyWindow(window);
+            if(!self->Render()&&self->hwnd){self->foreground.Release();DestroyWindow(window);}
             return 0;
         }
         case WM_PRINTCLIENT:
@@ -473,6 +477,7 @@ struct WidgetGalleryPanel::View {
         case IceMaterialStatusChangedMessage:self->CheckFrost(false);return 0;
         case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE)self->Dismiss();return 0;
         case WM_DPICHANGED:case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:case WM_CLOSE:case WM_CANCELMODE:
+            self->foreground.Release();
             DestroyWindow(window);return 0;
         case WM_KEYDOWN:if(!self->closing&&(!(l&(1L<<30))||(w>=VK_PRIOR&&w<=VK_DOWN)))self->Key(w);return 0;
         case WM_MOUSEWHEEL:if(!self->closing)self->ScrollTo(self->scroll.Target()-GET_WHEEL_DELTA_WPARAM(w)*96.f/WHEEL_DELTA);return 0;
@@ -510,12 +515,21 @@ void WidgetGalleryPanel::Configure(const SettingsCanvas* host,std::function<bool
 }
 void WidgetGalleryPanel::Toggle(HWND bar,RECT anchor,const std::string& language,bool animations) {
     if(Handle()&&view_->bar==bar) {
-        if(view_->closing){view_->closing=false;view_->Move(view_->reveal,1,motion::OpenMs);SetForegroundWindow(Handle());}
+        if(view_->closing){
+            view_->closing=false;
+            view_->Move(view_->reveal,1,motion::OpenMs);
+            view_->foreground.RecordForeground(Handle());
+            view_->foreground.Activate();
+        }
         else view_->Dismiss();
         return;
     }
     Close();view_=std::make_unique<View>(*this);
     if(!view_->Open(bar,anchor,language,animations))Close();
 }
-void WidgetGalleryPanel::Close(){if(Handle())DestroyWindow(Handle());view_.reset();}
+void WidgetGalleryPanel::Close(){
+    if(view_)view_->foreground.Release();
+    if(Handle())DestroyWindow(Handle());
+    view_.reset();
+}
 }

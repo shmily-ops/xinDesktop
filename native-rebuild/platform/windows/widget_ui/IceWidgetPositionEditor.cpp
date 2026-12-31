@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/widget_ui/ui_font.h"
 #include "platform/windows/widget_ui/direct_write_edit.h"
 #include "IceWidgetPositionEditor.h"
@@ -24,7 +25,9 @@ struct EditorState
 	int y = 0;
 	bool accepted = false;
 	bool done = false;
+	bool restoreOwner = false;
 	double scale = 1.0;
+	lume::platform::windows::ForegroundLease foreground;
 };
 
 void SetInteger(HWND edit, int value)
@@ -208,9 +211,11 @@ bool IceWidgetPositionEditor::Show(HWND owner, int& x, int& y)
 	const DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
 	DwmSetWindowAttribute(state.window, DWMWA_WINDOW_CORNER_PREFERENCE,
 		&corner, sizeof(corner));
-	EnableWindow(owner, FALSE);
+	state.restoreOwner = owner && IsWindow(owner) && IsWindowEnabled(owner);
+	state.foreground.RecordForeground(state.window);
+	if (state.restoreOwner) EnableWindow(owner, FALSE);
 	ShowWindow(state.window, SW_SHOWNORMAL);
-	SetForegroundWindow(state.window);
+	state.foreground.Activate();
 
 	MSG message{};
 	while (!state.done)
@@ -226,8 +231,9 @@ bool IceWidgetPositionEditor::Show(HWND owner, int& x, int& y)
 			DispatchMessage(&message);
 		}
 	}
+	if (state.restoreOwner && IsWindow(owner)) EnableWindow(owner, TRUE);
+	state.foreground.Release();
 	DestroyWindow(state.window);
-	if (IsWindow(owner)) EnableWindow(owner, TRUE);
 	if (!state.accepted) return false;
 	x = state.x;
 	y = state.y;
