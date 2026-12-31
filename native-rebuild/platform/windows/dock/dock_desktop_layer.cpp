@@ -239,6 +239,9 @@ void DockDesktopLayer::Place() {
     if (desktop_level::DesktopForeground() && !window_layer::Suppressed(icons_) && IsIconic(bar_))
         ShowWindow(bar_, SW_SHOWNOACTIVATE);
     if (const bool covered = fullscreenBlocking; covered != covered_) {
+        // Win+D can raise the desktop without a foreground change; sync the
+        // shared policy flags before RestoreDesktop checks Suppressed().
+        if (window_layer::enabled) window_layer::Refresh();
         EndLowering();
         covered_ = covered;
         // Recheck while protected so a missed foreground event cannot leave it hidden.

@@ -37,6 +37,32 @@ inline bool ShellDesktop(HWND window) {
     wchar_t name[64]{}; GetClassNameW(window, name, 64);
     return shell && pid == shell && (!wcscmp(name, L"Progman") || !wcscmp(name, L"WorkerW"));
 }
+// Shell surfaces that can hold the foreground while the desktop is actually
+// in front (no application is covering it). A null foreground is the same
+// state on some Win+D transitions.
+inline bool ShellFocus(HWND window) {
+    if (!window) return true;
+    wchar_t name[64]{};
+    if (!GetClassNameW(window, name, 64)) return false;
+    return !wcscmp(name, L"Shell_TrayWnd") || !wcscmp(name, L"Shell_SecondaryTrayWnd") ||
+           !wcscmp(name, L"ForegroundStaging");
+}
+// Win+D can raise Explorer's desktop host above a fullscreen game without
+// minimizing it or changing the reported foreground/QUNS state. Check the
+// z-order directly, like DeskGlaze's desktop-layer exposure scan.
+inline bool DesktopHostAbove(HWND window) {
+    if (!window) return false;
+    const HWND shell = GetShellWindow();
+    for (HWND above = GetWindow(window, GW_HWNDPREV); above; above = GetWindow(above, GW_HWNDPREV)) {
+        if (!IsWindowVisible(above) || IsIconic(above)) continue;
+        if (GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) continue;
+        DWORD pid = 0; GetWindowThreadProcessId(above, &pid);
+        if (pid == GetCurrentProcessId()) continue;
+        if (!ShellDesktop(above)) continue;
+        if (above == shell || FindWindowExW(above, nullptr, L"SHELLDLL_DefView", nullptr)) return true;
+    }
+    return false;
+}
 using shell_surface::ShellSurfaceImage;
 using shell_surface::ExplorerSurfaceClass;
 using shell_surface::ShellSurface;
@@ -91,8 +117,9 @@ inline Context Capture() {
         (lume::window_ids::IsClass(foreground, L"#32768") ||
          lume::window_ids::IsClass(foreground, lume::window_ids::WidgetMenuClass) ||
          lume::window_ids::IsClass(foreground, lume::window_ids::GlassMenuClass));
+    const bool desktopRaised = foreground && !transientMenu && DesktopHostAbove(foreground);
     const bool application = !transientMenu && foreground && IsWindowVisible(foreground) && !IsIconic(foreground) &&
-        pid && pid != GetCurrentProcessId() && !ShellDesktop(foreground);
+        pid && pid != GetCurrentProcessId() && !ShellDesktop(foreground) && !ShellFocus(foreground) && !desktopRaised;
     result.foreignForeground = application;
     if (application) {
         RECT bounds{};
@@ -115,8 +142,8 @@ inline Context Capture() {
             }, reinterpret_cast<LPARAM>(&scan));
         }
     }
-    bool shellForeground = !transientMenu &&
-        (ShellDesktop(foreground) || ShellDesktop(GetAncestor(foreground, GA_ROOT)));
+    bool shellForeground = !foreground || ShellFocus(foreground) || desktopRaised ||
+        (!transientMenu && (ShellDesktop(foreground) || ShellDesktop(GetAncestor(foreground, GA_ROOT))));
     // Avoid opening the foreground process on ordinary windowed-app refreshes.
     if (!shellForeground && !transientMenu && (!result.fullscreen.empty() || ExclusiveNotificationState(state)))
         shellForeground = ShellSurface(foreground);

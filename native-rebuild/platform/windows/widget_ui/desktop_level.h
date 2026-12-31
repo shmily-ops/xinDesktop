@@ -164,10 +164,37 @@ inline bool IsDesktopInteractionForeground(HWND window,HWND host) {
     return IsDesktopForegroundWindow(window,host)||
         (host&&foregroundDesktop==host&&OwnDesktopInteraction(window));
 }
+// Win+D raises the desktop host above normal applications in the z-order.
+// Foreground/QUNS can still report the minimised or fullscreen game, so also
+// recognise the desktop when its host is the frontmost normal-band surface
+// (the same exposure logic DeskGlaze uses for its Dock and top bar).
+inline bool DesktopIsFront(HWND host) {
+    if (!host || !IsWindow(host) || !IsWindowVisible(host) || IsIconic(host)) return false;
+    for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT)) {
+        if (!IsWindowVisible(window) || IsIconic(window)) continue;
+        if (window == host) return true;
+        if (InDesktopLayer(window)) continue;
+        DWORD pid = 0; GetWindowThreadProcessId(window, &pid);
+        if (pid == GetCurrentProcessId()) return false;  // manager/music/launchpad
+        if (ShellDesktop(window)) {
+            if (window == GetShellWindow() ||
+                FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr)) return true;
+            continue;
+        }
+        wchar_t name[64]{};
+        if (GetClassNameW(window, name, 64) &&
+            (!wcscmp(name, L"Shell_TrayWnd") || !wcscmp(name, L"Shell_SecondaryTrayWnd") ||
+             !wcscmp(name, L"ForegroundStaging"))) continue;
+        DWORD cloaked = 0;
+        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) continue;
+        return false;
+    }
+    return false;
+}
 inline bool DesktopForeground(HWND host = Host()) {
     const HWND foreground = GetForegroundWindow();
     if (!host) return false;
-    return foregroundDesktop == host || IsDesktopForegroundWindow(foreground, host);
+    return foregroundDesktop == host || IsDesktopForegroundWindow(foreground, host) || DesktopIsFront(host);
 }
 // Explorer can temporarily rise above the manager during desktop transitions.
 // The manager remains a ceiling even when it is below the selected host.
@@ -572,7 +599,7 @@ private:
         if (GetAncestor(window, GA_PARENT) != GetDesktopWindow()) return;
         wchar_t name[16]{};
         if (!GetClassNameW(window, name, 16) || (wcscmp(name, L"WorkerW") && wcscmp(name, L"Progman"))) return;
-        if (IsDesktopInteractionForeground(GetForegroundWindow(), Host())) {
+        if (IsDesktopInteractionForeground(GetForegroundWindow(), Host()) || DesktopIsFront(Host())) {
             window_layer::Refresh();
             RequestAll(true);
         }
@@ -587,7 +614,7 @@ public:
         window_layer::Refresh();
         const bool wasDesktop = foregroundDesktop != nullptr;
         const HWND host = Host();
-        foregroundDesktop = IsDesktopInteractionForeground(window, host) ? host : nullptr;
+        foregroundDesktop = (IsDesktopInteractionForeground(window, host) || DesktopIsFront(host)) ? host : nullptr;
         if (foregroundDesktop) {
             if(IsDesktopForegroundWindow(window,host))selectedWidget = nullptr;
             RequestAll(true);
@@ -631,7 +658,7 @@ private:
         }
         if (message == WM_TIMER && w == DesktopTimer) {
             // Stop if the foreground left the desktop without an event reaching us.
-            if (IsDesktopInteractionForeground(GetForegroundWindow(), Host())) RequestAll();
+            if (IsDesktopInteractionForeground(GetForegroundWindow(), Host()) || DesktopIsFront(Host())) RequestAll();
             else { foregroundDesktop = nullptr; KillTimer(window, DesktopTimer); RequestAll(); }
             return 0;
         }
