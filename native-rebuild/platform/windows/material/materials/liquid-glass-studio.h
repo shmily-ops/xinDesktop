@@ -450,7 +450,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       // the outline and fades softly over 14 px into the glass instead.
       float pointerBand = 1.0 - smoothstep(0.0, 14.0, inside);
       pointerBand *= pointerBand;
-      float pointerSpec = (tightLobe * 0.30 + broadLobe * 0.085)
+      float pointerSpec = (tightLobe * 0.22 + broadLobe * 0.085)
           * pointerBand * pointerActivity * glareControl.y;
       colour += float3(1.0, 0.99, 0.975) * pointerSpec * 0.72;
     }
