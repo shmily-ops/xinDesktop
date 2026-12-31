@@ -230,7 +230,7 @@ inline HWND ApplicationCeiling(HWND host) {
         if (s.desktop && window == s.host) return FALSE;
         if (window == s.host || !IsWindowVisible(window) || IsIconic(window) || InDesktopLayer(window) ||
             window_layer::DesktopFamily(window) || window_layer::ShellDesktop(window) || NotificationSink(window) ||
-            (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST)) return TRUE;
+            (GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_TOPMOST | WS_EX_TRANSPARENT))) return TRUE;
         DWORD cloak = 0; RECT bounds{};
         if (!GetWindowRect(window, &bounds) || IsRectEmpty(&bounds) ||
             (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof(cloak))) && cloak)) return TRUE;

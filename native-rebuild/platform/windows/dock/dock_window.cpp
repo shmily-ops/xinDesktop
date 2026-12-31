@@ -597,6 +597,11 @@ struct DockWindow::Impl {
             window_layer::WantHidden(layer);
             if (IsWindowVisible(layer)) ShowWindow(layer, SW_HIDE);
         }
+        // Wake each worker surface after the owners are hidden. It resolves
+        // visibility when the message is handled, so a reversed show never
+        // replays a stale hide, and a real hide does not leave glass alone on
+        // screen until the next material frame.
+        SyncGlassVisibility();
     }
     void SyncGlassVisibility() {
         // The worker must resolve visibility when it processes the message,
@@ -636,24 +641,44 @@ struct DockWindow::Impl {
         const bool wasBypass = desktopLayer.FullscreenBypass();
         const bool wasCovered = desktopLayer.Covered();
         desktopLayer.Place();
+        const bool covered = desktopLayer.Covered();
         const bool leftSummon = wasSummoned && !desktopLayer.Summoned();
         if (leftSummon) {
             if (preview) {
                 HidePreview();
                 window_layer::SetFullscreenBypass(preview, false);
             }
-            if (wasBypass || desktopLayer.Covered()) ResetMaterial();
-            if (!desktopLayer.Covered() && Paint()) desktopLayer.Place();
+            if (wasBypass || covered) ResetMaterial();
+        }
+        if (covered != wasCovered) {
+            if (covered) {
+                // Entering fullscreen/Win+D: close transient Dock UI before the
+                // glass is torn down, and stop the icon clock so a hidden Dock
+                // does no animation work. The next foreground event restores it.
+                hovering = false;
+                hover = None;
+                HidePreview();
+                clock.Pause();
+                material.Detach();
+                lastMaterial = {};
+                return;
+            }
+            // Leaving fullscreen: paint the restored Dock first, show the pair,
+            // then immediately ask the worker to put its already-rendered glass
+            // back under the bar. The content is never presented over a stale
+            // glass position, nor left bare while waiting for another frame.
+            if (Paint()) {
+                desktopLayer.Place();
+                SyncGlassVisibility();
+                Animate();
+            }
             return;
         }
-        if (desktopLayer.Covered() == wasCovered) return;
-        if (desktopLayer.Covered()) {
-            // Fullscreen protection: release the glass too.
-            hovering = false;
-            HidePreview();
-            material.Detach();
-            lastMaterial = {};
-        } else if (Paint()) desktopLayer.Place();  // The new glass surface joins the pair.
+        if (leftSummon && !covered && Paint()) {
+            desktopLayer.Place();
+            SyncGlassVisibility();
+            Animate();
+        }
     }
     bool Show(std::vector<dock::Item> next, const DockAppearance& nextLook) {
         if (!Create()) return false;

@@ -43,7 +43,7 @@ HWND ApplicationCeiling(HWND host) {
         auto& result = *reinterpret_cast<Search*>(data);
         if (result.desktop && window == result.host) return FALSE;
         if (!IsWindowVisible(window) || IsIconic(window) ||
-            (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) ||
+            (GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_TOPMOST | WS_EX_TRANSPARENT)) ||
             OwnOverlay(window) || ShellDesktop(window, result.host, result.shellPid) ||
             desktop_level::NotificationSink(window)) return TRUE;
         RECT bounds{};
@@ -68,6 +68,14 @@ HWND NextVisible(HWND window) {
     for (window=GetWindow(window,GW_HWNDNEXT);window&&!IsWindowVisible(window);window=GetWindow(window,GW_HWNDNEXT)) {}
     return window;
 }
+// GetWindow returns null both at the top of the Z order and on failure. A
+// failure must never be mistaken for "nothing above": Win+D fallback code
+// would then pick HWND_TOP and raise the Dock over applications.
+bool PreviousChecked(HWND window, HWND& previous) {
+    SetLastError(ERROR_SUCCESS);
+    previous = GetWindow(window, GW_HWNDPREV);
+    return previous != nullptr || GetLastError() == ERROR_SUCCESS;
+}
 // A native Shell context menu (class #32768) is modal and must stay above the
 // Dock. Its foreground/reorder events used to restack the Dock pair over it:
 // the lower rows were clipped by the bar and the menu text was refracted by
@@ -85,6 +93,28 @@ HWND OverlappingMenu(RECT area) {
         return FALSE;
     }, reinterpret_cast<LPARAM>(&search));
     return search.menu;
+}
+// System surfaces that temporarily own the foreground above ordinary windows.
+// Restacking over one of them makes the Dock steal the top of the screen from
+// an IME candidate list, the Alt+Tab switcher or Start/Search. Their destroy or
+// reorder event asks us to place again once they are gone.
+bool TemporaryOverlayClass(const wchar_t* name) {
+    return wcscmp(name, L"IME") == 0 || wcscmp(name, L"MSCTFIME UI") == 0 ||
+           wcscmp(name, L"Xaml_WindowedPopupClass") == 0 || wcscmp(name, L"MultitaskingViewFrame") == 0 ||
+           wcscmp(name, L"TaskSwitcherWnd") == 0;
+}
+bool OverlappingTemporaryOverlay(RECT area) {
+    struct Search { RECT area; bool found; } search{area, false};
+    EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto& result = *reinterpret_cast<Search*>(data);
+        wchar_t name[64]{};
+        if (!IsWindowVisible(window) || !GetClassNameW(window, name, 64) || !TemporaryOverlayClass(name)) return TRUE;
+        RECT bounds{}, overlap{};
+        if (!GetWindowRect(window, &bounds) || !IntersectRect(&overlap, &bounds, &result.area)) return TRUE;
+        result.found = true;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&search));
+    return search.found;
 }
 bool OverlayAbove(HWND icons) {
     for (HWND window=GetWindow(icons,GW_HWNDPREV);window;window=GetWindow(window,GW_HWNDPREV))
@@ -264,6 +294,10 @@ void DockDesktopLayer::Place() {
             desktop_level::KeepOwnedGlassBelow(bar_);
             return;
         }
+        if (OverlappingTemporaryOverlay(barArea)) {
+            state_ = desired;
+            return;
+        }
     }
     if (summoning) {
         EndLowering();
@@ -355,14 +389,23 @@ void DockDesktopLayer::Place() {
     // foreground and Windows ignores HWND_TOP from this background process:
     // insert right after the window above the desktop host instead.
     if (!ceiling && host && desktop_level::DesktopForeground(host)) {
-        HWND above = GetWindow(host, GW_HWNDPREV);
-        while (above && (above == icons_ || above == bar_ || desktop_level::InDesktopLayer(above)))
-            above = GetWindow(above, GW_HWNDPREV);
+        HWND above = nullptr;
+        bool queryOk = PreviousChecked(host, above);
+        for (unsigned guard = 0; queryOk && above &&
+             (above == icons_ || above == bar_ || desktop_level::InDesktopLayer(above)); ++guard) {
+            if (guard >= 4096 || !PreviousChecked(above, above)) { queryOk = false; break; }
+        }
         // Inserting after a topmost taskbar/overlay promotes an unowned
         // window into its topmost band. The next idle sweep then demotes
         // icons and bar separately, briefly leaving the glass above icons,
         // before promoting them again. Stay in the normal band instead.
-        if (above && !(GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST)) anchor = above;
+        if (!queryOk) {
+            // A failed Z-order query is not the top of the desktop chain.
+            // Join the shared anchor above the host (or the host itself);
+            // never fall through to HWND_TOP.
+            anchor = desktop_level::desktopPlacementAnchor.AboveHost(host);
+            if (!anchor) anchor = host;
+        } else if (above && !(GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST)) anchor = above;
         // Only topmost windows (the island, the taskbar) above the raised
         // desktop: HWND_TOP would be ignored and the Dock would stay under it.
         // Join the shared placement anchor at the top of the normal band.
