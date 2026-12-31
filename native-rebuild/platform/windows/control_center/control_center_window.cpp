@@ -257,6 +257,8 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     };
     std::shared_ptr<OutsideState> outside;
     inline static thread_local OutsideState* hookState=nullptr;
+    HWND passwordRestore=nullptr;
+    ULONGLONG quietUntil=0;
 
     static bool Contains(HWND window,POINT point){RECT bounds{};return window&&IsWindowVisible(window)&&GetWindowRect(window,&bounds)&&PtInRect(&bounds,point);}
     static LRESULT CALLBACK OutsideMouse(int code,WPARAM message,LPARAM data){
@@ -271,6 +273,42 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         }
         return CallNextHookEx(nullptr,code,message,data);
     }
+    static bool NavigationKey(DWORD key){
+        switch(key){
+        case VK_ESCAPE:case VK_UP:case VK_DOWN:case VK_LEFT:case VK_RIGHT:
+        case VK_HOME:case VK_END:case VK_PRIOR:case VK_NEXT:
+        case VK_TAB:case VK_RETURN:case VK_SPACE:return true;
+        default:return false;
+        }
+    }
+    static LRESULT CALLBACK OutsideKeyboard(int code,WPARAM message,LPARAM data){
+        if(code>=0&&(message==WM_KEYDOWN||message==WM_SYSKEYDOWN)){
+            if(const auto state=hookState;state&&!state->stopped.load()){
+                const auto window=state->window.load();
+                // The password dialog owns real focus and its own edit/navigation keys.
+                if(window&&!state->password.load()){
+                    const auto key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data)->vkCode;
+                    const bool alt=GetAsyncKeyState(VK_MENU)<0,win=GetAsyncKeyState(VK_LWIN)<0||GetAsyncKeyState(VK_RWIN)<0;
+                    // System chords (Alt+Tab, Alt+Enter, Win+D, Win+Insert) dismiss
+                    // the quiet panel and still reach Windows/the game untouched.
+                    if(key==VK_LWIN||key==VK_RWIN||alt||win){
+                        if(NavigationKey(key)||key==VK_LWIN||key==VK_RWIN)
+                            PostMessageW(window,kDismiss,static_cast<WPARAM>(state->generation.load()),0);
+                        return CallNextHookEx(nullptr,code,message,data);
+                    }
+                    if(GetAsyncKeyState(VK_CONTROL)<0)return CallNextHookEx(nullptr,code,message,data);
+                    if(NavigationKey(key)){
+                        // The panel never becomes foreground: feed its own keyboard
+                        // navigation through the same WM_KEYDOWN path and keep the
+                        // key away from the fullscreen game underneath.
+                        PostMessageW(window,WM_KEYDOWN,key,0x00000001);
+                        return 1;
+                    }
+                }
+            }
+        }
+        return CallNextHookEx(nullptr,code,message,data);
+    }
     void WatchOutside(){
         if(outside)return;
         auto watcher=std::make_shared<OutsideState>();watcher->window=window;watcher->password=passwordWindow;watcher->generation=workerGeneration;outside=watcher;
@@ -280,8 +318,11 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         try{std::thread([watcher]{
             MSG message{};PeekMessageW(&message,nullptr,WM_USER,WM_USER,PM_NOREMOVE);watcher->thread=GetCurrentThreadId();
             if(watcher->stopped)return;hookState=watcher.get();
-            const auto hook=SetWindowsHookExW(WH_MOUSE_LL,OutsideMouse,GetModuleHandleW(nullptr),0);
-            if(hook){while(!watcher->stopped&&GetMessageW(&message,nullptr,0,0)>0){TranslateMessage(&message);DispatchMessageW(&message);}UnhookWindowsHookEx(hook);}
+            const auto mouse=SetWindowsHookExW(WH_MOUSE_LL,OutsideMouse,GetModuleHandleW(nullptr),0);
+            const auto keyboard=SetWindowsHookExW(WH_KEYBOARD_LL,OutsideKeyboard,GetModuleHandleW(nullptr),0);
+            if(mouse||keyboard){while(!watcher->stopped&&GetMessageW(&message,nullptr,0,0)>0){TranslateMessage(&message);DispatchMessageW(&message);}}
+            if(keyboard)UnhookWindowsHookEx(keyboard);
+            if(mouse)UnhookWindowsHookEx(mouse);
             hookState=nullptr;
         }).detach();}catch(...){outside.reset();}
     }
@@ -916,7 +957,14 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         const auto old=passwordWindow;passwordWindow=nullptr;passwordEdit=nullptr;passwordSsid.clear();
         if(outside)outside->password=nullptr;
         if(old){SetWindowLongPtrW(old,GWLP_USERDATA,0);SetWindowTextW(GetDlgItem(old,1),L"");DestroyWindow(old);}
-        passwordSurface.reset();if(shown&&IsWindow(window)){EnableWindow(window,TRUE);SetForegroundWindow(window);}
+        passwordSurface.reset();if(shown&&IsWindow(window))EnableWindow(window,TRUE);
+        if(const auto restore=std::exchange(passwordRestore,static_cast<HWND>(nullptr));restore&&IsWindow(restore)){
+            // Returning focus to the app that was active before the password
+            // dialog raises WM_ACTIVATEAPP(false) for this process; that is
+            // not an outside dismissal of the still-open quiet panel.
+            quietUntil=GetTickCount64()+500;
+            SetForegroundWindow(restore);
+        }
     }
     void ConnectPassword(){
         if(!passwordWindow||!passwordEdit)return;
@@ -960,7 +1008,12 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         const auto connect=passwordSurface->Add(passwordWindow,passwordWindow,L"BUTTON",T(L"连接",L"連線",L"Connect").c_str(),2,BS_OWNERDRAW);
         const auto cancel=passwordSurface->Add(passwordWindow,passwordWindow,L"BUTTON",T(L"取消",L"取消",L"Cancel").c_str(),3,BS_OWNERDRAW);
         todo_ui::Move(passwordEdit,{20,78,292,32},dpi);todo_ui::Move(connect,{224,130,88,34},dpi);todo_ui::Move(cancel,{126,130,88,34},dpi);
-        EnableWindow(window,FALSE);passwordSurface->AttachOpaque(passwordWindow,16.f);passwordSurface->Show(passwordEdit);SetForegroundWindow(passwordWindow);SetFocus(passwordEdit);
+        EnableWindow(window,FALSE);passwordSurface->AttachOpaque(passwordWindow,16.f);passwordSurface->Show(passwordEdit);
+        // The quiet panel never owns the foreground. Hand it to the password
+        // dialog only for typing, then give it back to whatever was active.
+        passwordRestore=GetForegroundWindow();
+        if(passwordRestore==window)passwordRestore=nullptr;
+        SetForegroundWindow(passwordWindow);SetFocus(passwordEdit);
     }
     void Activate(const HitTarget& hit){
         if(!hit.enabled||!shown)return;
@@ -995,7 +1048,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         retiring=value;
         const auto style=GetWindowLongPtrW(window,GWL_EXSTYLE);
         constexpr LONG_PTR flags=WS_EX_TRANSPARENT|WS_EX_NOACTIVATE;
-        SetWindowLongPtrW(window,GWL_EXSTYLE,value?style|flags:style&~flags);
+        SetWindowLongPtrW(window,GWL_EXSTYLE,value?(style|flags):((style&~WS_EX_TRANSPARENT)|WS_EX_NOACTIVATE));
     }
     void RequestClose(){
         if(!window||closing||retiring)return;
@@ -1041,7 +1094,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         if(fromMenuBar&&!waitingForGlass)AnimateTo(1.f);
         Place();
         if(!Render()){Close();return false;}
-        const auto target=window;ShowWindow(target,SW_SHOW);if(closing||!IsWindow(target))return false;SetForegroundWindow(target);
+        const auto target=window;ShowWindow(target,SW_SHOWNOACTIVATE);if(closing||!IsWindow(target))return false;
         if(!shown||retiring)return true;WatchOutside();ReadState();Push("view",page);ReadBluetooth();SetTimer(target,kRefreshTimer,2000,nullptr);
         if(UseGlass()){SetTimer(target,kContactTimer,33,nullptr);if(!SetTimer(target,kMaterialStartTimer,1200,nullptr))Fallback();else CheckMaterial();}
         return true;
@@ -1069,6 +1122,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
                          static_cast<LONG>(MulDiv(GET_Y_LPARAM(lp),96,dpi)/scale)};
         };
         switch(message){
+        case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
         case WM_SHOWWINDOW:
             if(!wp&&self->fromMenuBar&&self->shown){self->Close();return 0;}
             return DefWindowProcW(hwnd,message,wp,lp);
@@ -1095,7 +1149,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
                 self->scroll=std::max(0,self->scroll+(wp==VK_NEXT?3:-3));self->focus=-1;self->Render();}
             else if((wp==VK_TAB||(!self->page.empty()&&(wp==VK_UP||wp==VK_DOWN)&&
                 !(self->focus>=0&&static_cast<std::size_t>(self->focus)<self->hits.size()&&self->hits[static_cast<std::size_t>(self->focus)].key.rfind("slider:",0)==0)))&&!self->hits.empty()){
-                const int count=static_cast<int>(self->hits.size());const bool previous=wp==VK_UP||(wp==VK_TAB&&GetKeyState(VK_SHIFT)<0);
+                const int count=static_cast<int>(self->hits.size());const bool previous=wp==VK_UP||(wp==VK_TAB&&GetAsyncKeyState(VK_SHIFT)<0);
                 for(int i=0;i<count;++i){self->focus=self->focus<0?(previous?count-1:0):(self->focus+(previous?count-1:1))%count;
                     if(self->hits[static_cast<std::size_t>(self->focus)].enabled)break;}self->Render();}
             else if((wp==VK_LEFT||wp==VK_RIGHT||wp==VK_UP||wp==VK_DOWN||wp==VK_HOME||wp==VK_END)&&self->focus>=0&&static_cast<std::size_t>(self->focus)<self->hits.size()){
@@ -1108,7 +1162,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             // can send WA_INACTIVE with no destination. That popup handles its
             // own focus loss and remains protected by the outside-click watch.
             if(LOWORD(wp)==WA_INACTIVE&&self->shown){const auto to=reinterpret_cast<HWND>(lp);if(!(self->passwordWindow&&(!to||to==self->passwordWindow)))self->Dismiss();}return 0;
-        case WM_ACTIVATEAPP:if(!wp&&self->shown)self->Dismiss();return 0;
+        case WM_ACTIVATEAPP:if(!wp&&self->shown&&GetTickCount64()>=self->quietUntil)self->Dismiss();return 0;
         case kDismiss:if(self->shown&&static_cast<cc::PanelWorker::Generation>(wp)==self->workerGeneration)self->Dismiss();return 0;
         case kRevealFrame:
             self->revealClock.Consumed();
@@ -1179,7 +1233,7 @@ bool ControlCenterWindow::Create(HINSTANCE instance,HWND owner,RECT anchor,Mater
     WNDCLASSEXW wc{sizeof(wc)};wc.hInstance=instance;wc.lpfnWndProc=Impl::Proc;wc.lpszClassName=kClass;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     state->openSettings=openSettings_;
     if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
-    const auto window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,kClass,state->T(L"Lume 控制中心",L"Lume 控制中心",L"Lume control center").c_str(),WS_POPUP,0,0,1,1,owner,nullptr,instance,state.get());
+    const auto window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_NOACTIVATE,kClass,state->T(L"Lume 控制中心",L"Lume 控制中心",L"Lume control center").c_str(),WS_POPUP,0,0,1,1,owner,nullptr,instance,state.get());
     if(!window)return false;impl_=state;window_layer::Register(window,window_layer::Kind::ExplicitTool,owner);
     ConfigureRoundedWindow(window,kCornerRadius*state->Dpi()/96.f,true);
     return !show||state->Show(PageName(page));
@@ -1201,7 +1255,7 @@ bool ControlCenterWindow::Toggle(HINSTANCE instance,HWND owner,RECT anchor,Mater
     }
     if(IsOpen()){
         if(impl_->page==selected){Close();return true;}
-        impl_->anchor=anchor;impl_->edge=edge;impl_->ChangePage(selected);impl_->Place();impl_->Render();SetForegroundWindow(impl_->window);return true;
+        impl_->anchor=anchor;impl_->edge=edge;impl_->ChangePage(selected);impl_->Place();impl_->Render();return true;
     }
     if(GetTickCount64()-lastDismiss.load()<350)return true;
     if(impl_&&impl_->window&&impl_->owner==owner&&impl_->look==look){impl_->anchor=anchor;impl_->edge=edge;return impl_->Show(selected);}
