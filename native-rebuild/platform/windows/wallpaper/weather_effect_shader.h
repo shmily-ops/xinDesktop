@@ -186,7 +186,8 @@ void SnowLayer(inout float4 acc, float2 p, float t,
     float2 turn = Hash22(idSeed + float2(23.1, 5.5));
 
     // Keep the particle 24% away from cell borders; this covers its radius,
-    // sway and the longest crystal arm without clipping at cell edges.
+)HLSL"
+R"HLSL(    // sway and the longest crystal arm without clipping at cell edges.
     float2 center = 0.5 + (rnd - 0.5) * 0.48;
     float radius = lerp(rMin, rMax, sizeR * sizeR);
 
@@ -322,7 +323,8 @@ void RainStreakLayer(inout float4 acc, float2 p, float t, float2 dir, float2 sid
         float glow = exp(-(dist * dist) / max(glowSigma * glowSigma, 0.01));
 
         float aCore = core * (body * 0.90 + head) * speck;
-        float aGlow = glow * body * 0.12;
+)HLSL"
+R"HLSL(        float aGlow = glow * body * 0.12;
         alpha = saturate(aCore + aGlow) * lerp(0.55, 1.0, br) * peakAlpha;
     }
     float3 rainColor = lerp(float3(0.64, 0.76, 0.92), float3(0.87, 0.93, 1.0), br);
@@ -459,7 +461,8 @@ void GlassDropLayer(inout float4 acc, float2 p, float t)
     float taper = d.y < 0.0 ? lerp(1.0, 0.62, saturate(-d.y / (radius * 1.45))) : 1.0;
     float rr = length(float2(d.x / (radius * taper), d.y / ry));
     float aaN = max(uPixel.x / radius, 0.04) * 0.8;
-    float body = 1.0 - smoothstep(1.0 - aaN, 1.0 + aaN, rr);
+)HLSL"
+R"HLSL(    float body = 1.0 - smoothstep(1.0 - aaN, 1.0 + aaN, rr);
     if (body > 0.0)
     {
         float2 dn = float2(d.x / (radius * taper), d.y / ry);
