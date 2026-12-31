@@ -328,9 +328,27 @@ public:
 
   template<class BindPipeline>
   bool Render(HWND owner, HWND surface, const RECT& lens, ID3D11Device* device, ID3D11DeviceContext* context,
-      std::unique_lock<lume::material::ContextMutex>& contextLock,BindPipeline&& bindPipeline) {
+      std::unique_lock<lume::material::ContextMutex>& contextLock,BindPipeline&& bindPipeline,
+      bool holdCapture = false) {
     SourcesBelow(owner, surface, lens, visibleSources);
     const auto& visible = visibleSources;
+    bool fullscreenBackdrop = false;
+    if (holdCapture) {
+      const HMONITOR monitor = MonitorFromRect(&lens, MONITOR_DEFAULTTONEAREST);
+      MONITORINFO info{sizeof(MONITORINFO)};
+      if (monitor && GetMonitorInfoW(monitor, &info)) {
+        for (const auto& source : visible) {
+          if (source.nativeSurface || source.desktopHost || source.desktopIconView) continue;
+          RECT covered{};
+          if (IntersectRect(&covered, &source.bounds, &info.rcMonitor) &&
+              EqualRect(&covered, &info.rcMonitor)) {
+            fullscreenBackdrop = true;
+            break;
+          }
+        }
+      }
+    }
+    const bool holdLiveCapture = holdCapture && fullscreenBackdrop && !pendingScene && texture && readyCount > 0;
     const unsigned beforeFrames = captureFrames;
     bool changed = pendingScene || !texture || !EqualRect(&lens, &previousLens) || visible.size() != previousSources.size();
     if (!changed) {
@@ -358,6 +376,7 @@ public:
     try {
       for(const auto& source:visible) {
         if(source.nativeSurface)continue;
+        if(holdLiveCapture)continue;
         if(auto* layer=OpenLayer(source.window)) {
           layer->lastUsed=GetTickCount64();
           g_glassCaptureRegistry.Update(layer->capture,graphics);

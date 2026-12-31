@@ -1039,6 +1039,12 @@ bool InitializeAndRun(GlassInstance* glass) {
   auto interactionTime = std::chrono::steady_clock::now();
   int interactionX = glass->lensX, interactionY = glass->lensY;
   bool interactionDirty = false;
+  // Fullscreen apps update their capture frame continuously. Freeze that live
+  // stream briefly while the pointer is moving across the glass, so hovering
+  // does not compete with a full-screen game's capture every refresh.
+  float lastInteractionX = 0, lastInteractionY = 0;
+  bool haveInteraction = false;
+  ULONGLONG holdCaptureUntil = 0;
   // LUME_GLASS_TIMING (with LUME_GLASS_LOG): one line per presented frame, for
   // frame-interval probes (launchpad_open_probe, island_expand_probe).
   const bool frameTiming = GetEnvironmentVariableA("LUME_GLASS_TIMING", nullptr, 0) > 0;
@@ -1271,6 +1277,13 @@ bool InitializeAndRun(GlassInstance* glass) {
     }
     const bool animateWallpaper = !input.reducedMotion && IsLaunchpadBackdrop(glass) && ownerVisible;
     if (glass->frosted) input = {};
+    if (!haveInteraction) {
+      lastInteractionX = input.x; lastInteractionY = input.y; haveInteraction = true;
+    } else if (input.x != lastInteractionX || input.y != lastInteractionY) {
+      lastInteractionX = input.x; lastInteractionY = input.y;
+      holdCaptureUntil = GetTickCount64() + 150;
+    }
+    const bool holdFullscreenCapture = holdCaptureUntil > GetTickCount64();
     const int nextInteractionX = glass->lensX, nextInteractionY = glass->lensY;
     interactionDirty |= glass->interaction.Step(input, std::chrono::duration<float>(interactionNow - interactionTime).count(),
         static_cast<float>(nextInteractionX - interactionX), static_cast<float>(nextInteractionY - interactionY),
@@ -1454,7 +1467,8 @@ bool InitializeAndRun(GlassInstance* glass) {
       } else {
         try {
           sceneChanged = scene.Render(anchor&&IsWindow(anchor)?anchor:glass->owner,
-              glass->surface, monitorRegion, device.Get(), context.Get(),contextLock,bindPipeline);
+              glass->surface, monitorRegion, device.Get(), context.Get(),contextLock,bindPipeline,
+              holdFullscreenCapture);
         } catch (const lume_glass::CaptureCompatibilityFailure& error) {
           context->ClearState();
           contextLock.unlock();
