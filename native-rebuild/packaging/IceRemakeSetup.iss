@@ -269,10 +269,10 @@ function DefaultLumeDir(Param: String): String;
 begin
   if GetDriveTypeW('D:\') = 3 then
   begin
-    Result := 'D:\Lume';
+    Result := 'D:\Ice';
     Exit;
   end;
-  Result := ExpandConstant('{localappdata}\Programs\Lume');
+  Result := ExpandConstant('{localappdata}\Programs\Ice');
 end;
 
 function IsOwnShortcut(const FileName: String): Boolean;
@@ -351,9 +351,9 @@ begin
      not SafeStoragePath(AddBackslash(Target) + 'Wallpapers', Missing) then
     Result := '无法安全访问安装目录下的 Data 或 Wallpapers。请检查目录权限，并确保路径不是链接。'
   else if not CanUseInstallDir(Target) then
-    Result := '请选择空文件夹、已有 Lume 的安装目录，或仅保留 Data、Wallpapers 数据目录的原安装位置。'
+    Result := '请选择空文件夹、已有 Ice 或旧版 Lume 的安装目录，或仅保留 Data、Wallpapers 数据目录的原安装位置。'
   else if (ExpandConstant('{param:LUMEUPDATE|0}') = '1') and not Upgrading then
-    Result := '未找到要更新的 Lume 安装，请重新打开 Lume 后重试。'
+    Result := '未找到要更新的 Ice 安装，请重新打开 Ice 后重试。'
   else
   begin
     Result := PrepareLumeInstallation;
@@ -368,7 +368,7 @@ begin
         '--directory "' + AddBackslash(Previous) + '."',
         ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode)) or
         ((ExitCode <> 0) and (ExitCode <> 10)) then
-        Result := '请退出正在运行的 Lume 后重试，原有配置和登录数据将保留。';
+        Result := '请退出正在运行的 Ice 后重试，原有配置和登录数据将保留。';
     end;
   end;
 end;
@@ -421,7 +421,7 @@ begin
     '--directory "' + ExpandConstant('{app}\.') + '"',
     ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
     ((ResultCode <> 0) and (ResultCode <> 10)) then
-    RaiseException('无法关闭 Lume，请退出后重新卸载。');
+    RaiseException('无法关闭 Ice，请退出后重新卸载。');
   RemoveInstalledNotificationIdentity;
   Executable := ExpandConstant('{app}\IceShell.exe');
   RemoveOwnedStartup('Lume', Executable);
