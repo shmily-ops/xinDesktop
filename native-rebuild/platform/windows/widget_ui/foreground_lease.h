@@ -21,6 +21,20 @@ struct ForegroundLease final {
         }
     }
 
+    // For modal popups and dialogs that should also hand focus back to a
+    // window owned by this process (normally the settings window). The
+    // optional exclude skips a passive overlay that cannot own focus.
+    void RecordForeground(HWND window, HWND exclude = nullptr) {
+        if (!window || !IsWindow(window)) return;
+        const HWND front = RestorableForeground(GetForegroundWindow(), window, exclude);
+        if (owner != window) {
+            owner = window;
+            previous = front;
+        } else if (front) {
+            previous = front;
+        }
+    }
+
     void Activate() {
         if (owner && IsWindow(owner)) Take(owner);
     }
@@ -44,10 +58,14 @@ struct ForegroundLease final {
     void Reset() { owner = nullptr; previous = nullptr; }
 
 private:
+    static HWND RestorableForeground(HWND window, HWND self, HWND exclude) {
+        return window && window != self && window != exclude && window != GetDesktopWindow() &&
+               IsWindowVisible(window) && !IsIconic(window) ? window : nullptr;
+    }
     static HWND ForeignForeground(HWND window) {
+        if (!RestorableForeground(window, nullptr, nullptr)) return nullptr;
         DWORD pid = 0;
-        return window && window != GetDesktopWindow() && IsWindowVisible(window) && !IsIconic(window) &&
-               GetWindowThreadProcessId(window, &pid) && pid && pid != GetCurrentProcessId()
+        return GetWindowThreadProcessId(window, &pid) && pid && pid != GetCurrentProcessId()
                ? window : nullptr;
     }
     static void Take(HWND window) {

@@ -5,6 +5,7 @@
 #include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <cmath>
@@ -113,8 +114,9 @@ public:
         open_.Snap(animated_ ? 0.f : 1.f);
         open_.Retarget(1.f, Clock::now(), MotionValue::Duration(185));
         if (!Render()) { DestroyWindow(hwnd_); active_ = nullptr; return; }
+        foreground_.RecordForeground(hwnd_);
         ShowWindow(hwnd_, SW_SHOWNORMAL);
-        SetForegroundWindow(hwnd_);
+        foreground_.Activate();
         SetCapture(hwnd_);
         if (GetCapture() != hwnd_ || !IsWindowVisible(hwnd_)) done_ = true;
         MSG message{};
@@ -135,6 +137,7 @@ public:
         done_ = true;
         page_.Cancel(hwnd_);
         if (GetCapture() == hwnd_) ReleaseCapture();
+        foreground_.Release();
         if (IsWindow(hwnd_)) DestroyWindow(hwnd_);
         active_ = nullptr;
     }
@@ -332,6 +335,7 @@ private:
     float scale_ = 1.f, widthDips_ = 0.f, heightDips_ = 0.f, tip_ = 0.f, scroll_ = 0.f;
     MotionValue open_;
     bool pointsLeft_ = false, animated_ = true, closing_ = false, done_ = false, rowInput_ = false;
+    platform::windows::ForegroundLease foreground_;
     static inline thread_local HWND active_ = nullptr;
 };
 }

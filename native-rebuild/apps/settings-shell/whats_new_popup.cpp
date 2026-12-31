@@ -4,6 +4,7 @@
 #include "apps/settings-shell/whats_new_content.h"
 #include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <cmath>
@@ -56,9 +57,11 @@ public:
             return false;
         }
         const bool ownerEnabled = IsWindowEnabled(owner_) != FALSE;
+        platform::windows::ForegroundLease foreground;
+        foreground.RecordForeground(hwnd_);
         if (ownerEnabled) EnableWindow(owner_, FALSE);
         ShowWindow(hwnd_, SW_SHOWNORMAL);
-        SetForegroundWindow(hwnd_);
+        foreground.Activate();
         SetFocus(hwnd_);
         MSG message{};
         while (!done_ && IsWindow(hwnd_) && IsWindow(owner_)) {
@@ -73,8 +76,9 @@ public:
         }
         ticker_.Stop();
         if (ownerEnabled && IsWindow(owner_)) EnableWindow(owner_, TRUE);
+        foreground.Release();
         if (IsWindow(hwnd_)) DestroyWindow(hwnd_);
-        if (IsWindow(owner_)) {
+        if (IsWindow(owner_) && GetForegroundWindow() == owner_) {
             SetActiveWindow(owner_);
             SetFocus(owner_);
         }

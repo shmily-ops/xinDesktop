@@ -12,6 +12,7 @@
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/calendar/calendar_todo_ui.h"
 #include "platform/windows/rounded_window_surface.h"
 #include "platform/windows/text_util.h"
@@ -257,7 +258,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     };
     std::shared_ptr<OutsideState> outside;
     inline static thread_local OutsideState* hookState=nullptr;
-    HWND passwordRestore=nullptr;
+    ForegroundLease passwordLease;
     ULONGLONG quietUntil=0;
 
     static bool Contains(HWND window,POINT point){RECT bounds{};return window&&IsWindowVisible(window)&&GetWindowRect(window,&bounds)&&PtInRect(&bounds,point);}
@@ -959,13 +960,11 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         if(old)SetWindowLongPtrW(old,GWLP_USERDATA,0);
         // Returning focus to the app that was active before the password
         // dialog raises WM_ACTIVATEAPP(false) for this process; that is not
-        // an outside dismissal of the still-open quiet panel. Return only
+        // an outside dismissal of the still-open quiet panel. Release only
         // while this dialog still owns the foreground.
-        const auto restore=std::exchange(passwordRestore,static_cast<HWND>(nullptr));
-        if(old&&GetForegroundWindow()==old&&restore&&IsWindow(restore)){
+        if(passwordLease.owner&&GetForegroundWindow()==passwordLease.owner)
             quietUntil=GetTickCount64()+500;
-            SetForegroundWindow(restore);
-        }
+        passwordLease.Release();
         if(old){SetWindowTextW(GetDlgItem(old,1),L"");DestroyWindow(old);}
         passwordSurface.reset();if(shown&&IsWindow(window))EnableWindow(window,TRUE);
     }
@@ -1014,10 +1013,10 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         EnableWindow(window,FALSE);passwordSurface->AttachOpaque(passwordWindow,16.f);
         // The quiet panel never owns the foreground. Hand it to the password
         // dialog only for typing, then give it back to whatever was active.
-        const auto previous=GetForegroundWindow();
-        passwordRestore=(previous&&previous!=window&&previous!=passwordWindow)?previous:nullptr;
+        passwordLease.RecordForeground(passwordWindow,window);
         passwordSurface->Show(passwordEdit);
-        SetForegroundWindow(passwordWindow);SetFocus(passwordEdit);
+        passwordLease.Activate();
+        SetFocus(passwordEdit);
     }
     void Activate(const HitTarget& hit){
         if(!hit.enabled||!shown)return;

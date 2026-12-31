@@ -6,6 +6,7 @@
 #include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/widget_ui/windows_theme.h"
 #include <commctrl.h>
 #include <dwmapi.h>
@@ -121,12 +122,14 @@ public:
         cls.lpszClassName = MenuClass;
         if (!RegisterClassExW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return {};
         if (!OpenLevel(entries_, 0, -1)) {
+            foreground_.Release();
             DestroyLevels(0);
             if (cancelled_) return 0u;
             return {};
         }
         const UINT_PTR subclassId = reinterpret_cast<UINT_PTR>(this);
         if (!SetWindowSubclass(owner_, OwnerProc, subclassId, reinterpret_cast<DWORD_PTR>(this))) {
+            foreground_.Release();
             DestroyLevels(0);
             return {};
         }
@@ -162,6 +165,7 @@ public:
         if (IsWindow(owner_)) RemoveWindowSubclass(owner_, OwnerProc, subclassId);
         if (!levels_.empty() && GetCapture() == levels_.front()->hwnd) ReleaseCapture();
         ticker_.Stop();
+        foreground_.Release();
         DestroyLevels(0);
         if (quit) PostQuitMessage(quitCode);
         return IsWindow(owner_) ? result_ : 0;
@@ -396,9 +400,10 @@ private:
                 MotionValue::Duration(menu_motion::OpenMs));
             else level.reveal.Snap(1.f);
         }
+        if (activate) foreground_.RecordForeground(level.hwnd);
         ShowWindow(level.hwnd, activate ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
-        if (!IsWindowVisible(level.hwnd) || done_) { Cancel(); return false; }
-        if (activate) SetForegroundWindow(level.hwnd);
+        if (!IsWindowVisible(level.hwnd) || done_) { if (activate) foreground_.Release(); Cancel(); return false; }
+        if (activate) foreground_.Activate();
         SetWindowPos(level.hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         UpdateTimer();
         return true;
@@ -944,6 +949,7 @@ private:
     bool applicationScope_ = false, translate_ = true, animated_ = true;
     bool cancelled_ = false, topBar_ = false;
     bool highContrast_ = false, ownerVisible_ = false, closing_ = false, done_ = false, pending_ = false;
+    platform::windows::ForegroundLease foreground_;
 };
 }
 

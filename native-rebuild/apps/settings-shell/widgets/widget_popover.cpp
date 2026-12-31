@@ -8,6 +8,7 @@
 #include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <array>
@@ -72,6 +73,7 @@ public:
         active = hwnd_;
         const auto result = Present();
         if (GetCapture() == hwnd_) ReleaseCapture();
+        foreground_.Release();
         if (IsWindow(hwnd_)) DestroyWindow(hwnd_);
         active = nullptr;
         return IsWindow(owner_) ? result : std::optional<UINT>{0};
@@ -139,9 +141,10 @@ private:
         open_.Snap(animated_ ? 0.f : 1.f);
         open_.Retarget(1, Clock::now(), MotionValue::Duration(185));
         if (!Render()) return {};
+        foreground_.RecordForeground(hwnd_);
         ShowWindow(hwnd_, SW_SHOWNORMAL);
         if (!IsWindowVisible(hwnd_) || done_) return 0u;
-        SetForegroundWindow(hwnd_);
+        foreground_.Activate();
         SetCapture(hwnd_);
         if (GetCapture() != hwnd_) return 0u;
         MSG msg{};
@@ -590,6 +593,7 @@ private:
     bool pointsToStart_ = true, horizontalEdge_ = false;
     bool animated_ = false, closing_ = false, done_ = false, hint_ = false;
     bool choiceOpen_ = false;
+    platform::windows::ForegroundLease foreground_;
 };
 }
 
