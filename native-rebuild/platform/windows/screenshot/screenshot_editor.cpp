@@ -1,5 +1,6 @@
 #include "platform/windows/screenshot/screenshot_editor.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/screenshot/screenshot_render.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
 #include "platform/windows/widget_ui/direct_write_edit.h"
@@ -144,7 +145,7 @@ struct ScreenshotEditor::Impl {
             for(int i=0;i<CommandCount;++i){TOOLINFOW ti{};ti.cbSize=TTTOOLINFOW_V2_SIZE;ti.uFlags=TTF_SUBCLASS;ti.hwnd=window;ti.uId=static_cast<UINT_PTR>(i+1);ti.lpszText=const_cast<wchar_t*>(CommandName(static_cast<Command>(i)));SendMessageW(tooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&ti));}
             for(int i=0;i<64;++i){TOOLINFOW ti{};ti.cbSize=TTTOOLINFOW_V2_SIZE;ti.uFlags=TTF_SUBCLASS;ti.hwnd=window;ti.uId=static_cast<UINT_PTR>(100+i);ti.lpszText=const_cast<wchar_t*>(L"");SendMessageW(tooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&ti));}
         }
-        active=true;ShowWindow(window,SW_SHOW);SetForegroundWindow(window);SetFocus(window);Repaint();return true;
+        active=true;ShowWindow(window,SW_SHOW);ForegroundLease::TakeForeground(window);SetFocus(window);Repaint();return true;
     }
     void Stop(){
         if(closing)return;closing=true;active=false;drawing=selecting=false;drag=0;busy=false;
@@ -427,7 +428,7 @@ struct ScreenshotEditor::Impl {
         HWND hwnd=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW,PinClass,L"Lume \u8d34\u56fe",WS_POPUP|WS_BORDER,origin.x+selection.left,origin.y+selection.top,pin->image.width,pin->image.height,nullptr,nullptr,instance,pin.get());
         if(!hwnd){error=L"\u8d34\u56fe\u521b\u5efa\u5931\u8d25";Repaint();return;}
         window_layer::Register(hwnd,window_layer::Kind::Editor);
-        pins.push_back(std::move(pin));Stop();ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);
+        pins.push_back(std::move(pin));Stop();ShowWindow(hwnd,SW_SHOW);ForegroundLease::TakeForeground(hwnd);
     }
     void Action(Command command){
         if(busy)return;

@@ -1,4 +1,5 @@
 #include "platform/windows/control_center/input_profiles.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <imm.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -150,7 +151,7 @@ RequestResult SetChineseMode(const Target& target,bool native,const ModePort& po
 }
 RequestResult SetChineseMode(const Target& target,bool native) {
     ModePort port{Identify,[]{return GetForegroundWindow();},[]{return GetCurrentThreadId();},
-        [](HWND window){return SetForegroundWindow(window)!=FALSE;},ReadMode,[](HWND root,ModeState mode){
+        [](HWND window){return ForegroundLease::TakeForeground(window);},ReadMode,[](HWND root,ModeState mode){
             const auto ime=ImmGetDefaultIMEWnd(InputEditor(root));
             if(!ime)return false;
             constexpr UINT flags=SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT;
@@ -300,7 +301,7 @@ RequestResult RequestActivation(const Profile& profile, const Target& target) {
     port.identify = Identify;
     port.foreground = [] { return GetForegroundWindow(); };
     port.callingThread = [] { return GetCurrentThreadId(); };
-    port.focus = [](HWND window) { return SetForegroundWindow(window) != FALSE; };
+    port.focus = [](HWND window) { return ForegroundLease::TakeForeground(window); };
     port.loadedLayouts = LoadedLayouts;
     const auto acquire = [&] {
         return manager || SUCCEEDED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER,

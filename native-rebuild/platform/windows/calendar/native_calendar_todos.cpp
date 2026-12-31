@@ -1,5 +1,6 @@
 #include "platform/windows/calendar/native_calendar_window.h"
 #include "platform/windows/calendar/calendar_todo_ui.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "core/todo/todo_time.h"
 #include <algorithm>
 #include <utility>
@@ -12,7 +13,7 @@ void NativeCalendarWindow::CancelTodoEditor(){todoEditor_.Close(false);}
 bool NativeCalendarWindow::OpenTodoById(const std::string& id){
     if(!window_||todoBusy_)return false;
     // Do not discard an unsaved draft just because another reminder was opened.
-    if(todoEditor_.IsOpen()){SetForegroundWindow(todoEditor_.Handle());return false;}
+    if(todoEditor_.IsOpen()){ForegroundLease::TakeForeground(todoEditor_.Handle());return false;}
     pendingTodoId_=id;
     return PostMessageW(window_,kOpenTodo,0,0)!=FALSE;
 }
@@ -29,7 +30,7 @@ void NativeCalendarWindow::OpenRequestedTodo(){
     const auto storedIndex=static_cast<std::size_t>(it-tasks.begin());
     if(it->day){model_.SetMonth(it->day->year,it->day->month);model_.SelectDate(*it->day);}
     view_.agendaOpen=AgendaPane();view_.agendaScroll=0;view_.agendaFocus=-1;
-    Paint();ArmAgendaTimer();SetForegroundWindow(window_);
+    Paint();ArmAgendaTimer();ForegroundLease::TakeForeground(window_);
     OpenTodo(storedIndex);
 }
 bool NativeCalendarWindow::RefreshTodoClock(){

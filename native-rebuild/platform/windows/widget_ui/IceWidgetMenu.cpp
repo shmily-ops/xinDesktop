@@ -790,7 +790,7 @@ void OpenSubmenu(MenuState* state, int index)
 		state->done = true;
 	}
 	SetCapture(state->window);
-	SetForegroundWindow(state->window);
+	ForegroundLease::TakeForeground(state->window);
 }
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -1161,7 +1161,7 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 	if (!state.keepOwnerFocus) {
 		foreground.Release();
 		if (GetForegroundWindow() == state.window && IsWindow(state.owner))
-			SetForegroundWindow(state.owner);
+			ForegroundLease::TakeForeground(state.owner);
 	}
 	DestroyWindow(state.window);
     if(quit)PostQuitMessage(static_cast<int>(message.wParam));

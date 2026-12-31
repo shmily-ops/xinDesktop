@@ -5,6 +5,7 @@
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/today_todo/today_todo_view.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/calendar/todo_sheet_window.h"
 #include "platform/windows/calendar/calendar_todo_ui.h"
 #include <windowsx.h>
@@ -378,7 +379,7 @@ struct TodayTodoSession::Impl {
     }
     void OpenEditor(std::optional<todo::TaskView> task,std::optional<RECT> trigger){
         if(openTodoEditor){openTodoEditor(task?task->id:std::string{},view.Date(),window.Handle(),trigger);return;}
-        if(editor.IsOpen()){SetForegroundWindow(editor.Handle());return;}
+        if(editor.IsOpen()){platform::windows::ForegroundLease::TakeForeground(editor.Handle());return;}
         if(!todos.time||!todos.now||!todos.read)return;
         const auto snapshot=todos.read();
         const auto found=std::find_if(snapshot.tasks.begin(),snapshot.tasks.end(),[&](const auto& t){return task&&t.id==task->id&&!t.deletedAt;});

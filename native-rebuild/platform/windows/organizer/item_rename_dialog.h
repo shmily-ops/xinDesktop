@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/windows/organizer/item_rename.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <algorithm>
 #include <functional>
 #include <utility>
@@ -71,7 +72,7 @@ public:
         const bool disableOwner = IsWindowEnabled(owner) != FALSE;
         if (disableOwner) EnableWindow(owner, FALSE);
         ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
+        ForegroundLease::TakeForeground(window);
         SetFocus(dialog.edit);
         const auto dot = name.find_last_of(L'.');
         SendMessageW(dialog.edit, EM_SETSEL, 0, !shortcut && !(attributes & FILE_ATTRIBUTE_DIRECTORY) &&
@@ -97,7 +98,7 @@ public:
         }
         if (IsWindow(window)) DestroyWindow(window);
         if (disableOwner && IsWindow(owner)) EnableWindow(owner, TRUE);
-        if (IsWindow(owner) && IsWindowVisible(owner)) SetForegroundWindow(owner);
+        if (IsWindow(owner) && IsWindowVisible(owner)) ForegroundLease::TakeForeground(owner);
         if (textFont) DeleteObject(textFont);
         if (quit) PostQuitMessage(static_cast<int>(message.wParam));
     }

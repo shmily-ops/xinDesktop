@@ -8,6 +8,7 @@
 #include "platform/windows/rounded_window_surface.h"
 #include "platform/windows/ui/vblank_ticker.h"
 #include "platform/windows/widget_ui/ui_font.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
@@ -930,7 +931,7 @@ void TodoSheetWindow::SetEnglish(bool value){SetLanguage(value?"en":"zh-CN");}
 bool TodoSheetWindow::Open(HINSTANCE instance,HWND owner,RECT host,unsigned dpi,const calendar::Preferences&,
     const todo::ILocalTimePort& time,todo::Command seed,todo::Millis now,std::optional<todo::TaskView> existing,Save save,Closed closed,Now nowProvider,Mode mode,
     std::optional<CountdownAppearance> countdownAppearance,bool timedSeed,std::optional<RECT> trigger) {
-    if(IsOpen()){SetForegroundWindow(Handle());return true;}
+    if(IsOpen()){ForegroundLease::TakeForeground(Handle());return true;}
     if(!IsWindow(owner)||!dpi||!save||host.right<=host.left||host.bottom<=host.top||
         (seed.type==todo::CommandType::Update&&!existing)||(seed.type==todo::CommandType::Add&&!seed.patch.schedule))return false;
     if(mode==Mode::Countdown&&!existing)return false;
@@ -986,7 +987,7 @@ bool TodoSheetWindow::Open(HINSTANCE instance,HWND owner,RECT host,unsigned dpi,
     if(state->ownerWasEnabled)EnableWindow(owner,FALSE);
     const auto window=state->window;state->surface->AttachOpaque(window,kRadius,origin);state->surface->Show(state->Get(Title));
     if(state->closing||!IsWindow(window))return false;
-    SetForegroundWindow(window);SetFocus(state->Get(Title));
+    ForegroundLease::TakeForeground(window);SetFocus(state->Get(Title));
     return true;
 }
 void TodoSheetWindow::Close(bool restore){auto state=std::move(impl_);if(state)state->Close(restore);}

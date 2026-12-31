@@ -52,6 +52,7 @@
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/shell_activation.h"
 #include "platform/windows/widget_ui/desktop_level.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "apps/settings-shell/settings_text.h"
 #include "apps/shell/application_settings_session.h"
 #include "core/application_settings/json_codec.h"
@@ -315,7 +316,7 @@ private:
     void OpenSettings() {
         if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
         else if (!IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_SHOW);
-        SetForegroundWindow(GetLastActivePopup(hwnd_));
+        lume::platform::windows::ForegroundLease::TakeForeground(GetLastActivePopup(hwnd_));
     }
 
     void QueueMaximizedFit() {

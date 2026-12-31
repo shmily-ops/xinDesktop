@@ -3,6 +3,7 @@
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/dynamic_island/qq_notification_signal.h"
 #include "platform/windows/dynamic_island/qq_tray_activation.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <windows.h>
 #include <appmodel.h>
 #include <dwmapi.h>
@@ -160,7 +161,7 @@ struct AppWindowSearch {
             (GetWindowLongPtrW(target, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)))
             target = best;
         if (!IsWindowEnabled(target) || !IsWindowVisible(target) || !RestoreMinimized(target)) return false;
-        if (GetForegroundWindow() == target || SetForegroundWindow(target)) return true;
+        if (GetForegroundWindow() == target || ForegroundLease::TakeForeground(target)) return true;
         return SetWindowPos(target, HWND_TOP, 0, 0, 0, 0,
             SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOSIZE) != FALSE;
     }

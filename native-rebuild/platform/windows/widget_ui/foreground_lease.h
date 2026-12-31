@@ -36,12 +36,42 @@ struct ForegroundLease final {
     }
 
     void Activate() {
-        if (owner && IsWindow(owner)) Take(owner);
+        if (owner && IsWindow(owner)) TakeForeground(owner);
     }
 
     void Acquire(HWND window) {
         Record(window);
         Activate();
+    }
+
+    // Single activation primitive for handing foreground to an overlay or
+    // restoring an application window. Returns whether ownership was obtained.
+    static bool TakeForeground(HWND window) {
+        if (!window || !IsWindow(window)) return false;
+        if (GetForegroundWindow() == window) {
+            SetFocus(window);
+            return true;
+        }
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() == window) {
+            SetFocus(window);
+            return true;
+        }
+        const HWND front = GetForegroundWindow();
+        const DWORD self = GetCurrentThreadId();
+        const DWORD foreground = front ? GetWindowThreadProcessId(front, nullptr) : 0;
+        const bool attached = foreground && foreground != self && !IsHungAppWindow(front) &&
+                              AttachThreadInput(self, foreground, TRUE);
+        if (attached) {
+            SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            SetForegroundWindow(window);
+            AttachThreadInput(self, foreground, FALSE);
+        }
+        if (GetForegroundWindow() == window) {
+            SetFocus(window);
+            return true;
+        }
+        return false;
     }
 
     void Release() {
@@ -67,28 +97,6 @@ private:
         DWORD pid = 0;
         return GetWindowThreadProcessId(window, &pid) && pid && pid != GetCurrentProcessId()
                ? window : nullptr;
-    }
-    static void Take(HWND window) {
-        if (GetForegroundWindow() == window) {
-            SetFocus(window);
-            return;
-        }
-        SetForegroundWindow(window);
-        if (GetForegroundWindow() == window) {
-            SetFocus(window);
-            return;
-        }
-        const HWND front = GetForegroundWindow();
-        const DWORD self = GetCurrentThreadId();
-        const DWORD foreground = front ? GetWindowThreadProcessId(front, nullptr) : 0;
-        const bool attached = foreground && foreground != self && !IsHungAppWindow(front) &&
-                              AttachThreadInput(self, foreground, TRUE);
-        if (attached) {
-            SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-            SetForegroundWindow(window);
-            AttachThreadInput(self, foreground, FALSE);
-        }
-        if (GetForegroundWindow() == window) SetFocus(window);
     }
 };
 }  // namespace lume::platform::windows

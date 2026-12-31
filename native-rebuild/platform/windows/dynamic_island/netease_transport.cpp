@@ -1,5 +1,6 @@
 #include "platform/windows/dynamic_island/netease_transport.h"
 #include "platform/windows/lume_window_ids.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <tlhelp32.h>
 #include <wincrypt.h>
 #include <algorithm>
@@ -155,7 +156,7 @@ struct SeekPlacement {
                 corrected = true;
                 limit = (std::min)(limit, GetTickCount() - started + 350);
             }
-            if (front == window && IsWindow(previous)) SetForegroundWindow(previous);
+            if (front == window && IsWindow(previous)) ForegroundLease::TakeForeground(previous);
             if (!visible && IsWindowVisible(window)) {
                 ShowWindowAsync(window, SW_HIDE);
             } else if (visible && minimized && !IsIconic(window)) {

@@ -11,6 +11,7 @@
 #include "platform/windows/control_center/status_strip.h"
 #include "platform/windows/control_center/system_controls.h"
 #include "platform/windows/widget_ui/layered_surface.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/widget_ui/ui_font.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include "platform/windows/widget_ui/window_composition.h"
@@ -807,7 +808,7 @@ struct MenuBarRuntime::Impl {
         const auto anchor = bar.Anchor(hit);
         const POINT point{anchor.left, anchor.bottom + bar.Px(3)};
         const auto owner = bar.window;
-        SetForegroundWindow(owner);
+        ForegroundLease::TakeForeground(owner);
         using MenuKind = control_center::StatusStrip::MenuKind;
         const auto presented = control_center::StatusStrip::PresentMenu(owner, point, entries,
             application ? MenuKind::Standard : MenuKind::Start);
@@ -824,7 +825,7 @@ struct MenuBarRuntime::Impl {
             }
         }
         if (!IsWindow(owner)) return 0;
-        if (target && IsWindow(target) && GetForegroundWindow() == owner) SetForegroundWindow(target);
+        if (target && IsWindow(target) && GetForegroundWindow() == owner) ForegroundLease::TakeForeground(target);
         PostMessageW(owner, WM_NULL, 0, 0);
         for (const auto& item : entries)
             if (item.command == choice && item.enabled && item.role != Role::Separator) return choice;
@@ -906,7 +907,7 @@ struct MenuBarRuntime::Impl {
                 if (current == process) {
                     const UINT command = id == 10 ? SC_RESTORE : id == 11 ? SC_MINIMIZE :
                         id == 12 ? (IsZoomed(previous) ? SC_RESTORE : SC_MAXIMIZE) : SC_CLOSE;
-                    if (id == 10 || id == 12) SetForegroundWindow(previous);
+                    if (id == 10 || id == 12) ForegroundLease::TakeForeground(previous);
                     PostMessageW(previous, WM_SYSCOMMAND, command, 0);
                 }
             }

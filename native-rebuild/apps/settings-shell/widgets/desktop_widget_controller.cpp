@@ -17,6 +17,7 @@
 #include "apps/shell/widget_style_access.h"
 #include "core/todo/todo_time.h"
 #include "platform/windows/calendar/todo_sheet_window.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/dynamic_island/system_media_session.h"
 #include "platform/windows/reminder/local_reminder_runtime.h"
 #include "platform/windows/text_util.h"
@@ -424,7 +425,7 @@ struct DesktopWidgetController::Impl {
 
     void EditCountdown(HWND owner, const countdown::Event& event, std::function<bool(std::string,int)> save) {
         if (closing) return;
-        if (editor.IsOpen()) { SetForegroundWindow(editor.Handle()); return; }
+        if (editor.IsOpen()) { platform::windows::ForegroundLease::TakeForeground(editor.Handle()); return; }
         RECT anchor{};
         if (!owner || !GetWindowRect(owner, &anchor)) return;
         EnsureTodos();
@@ -617,7 +618,7 @@ bool DesktopWidgetController::OpenTask(calendar::Date day, const std::string& id
                                        std::optional<int> startMinute, std::optional<RECT> trigger) {
     if (!impl_ || impl_->closing) return false;
     if (impl_->editor.IsOpen()) {
-        SetForegroundWindow(impl_->editor.Handle());
+        platform::windows::ForegroundLease::TakeForeground(impl_->editor.Handle());
         return false;
     }
     const auto owner = impl_->options.owner;

@@ -153,7 +153,8 @@ bool Track(HWND menuOwner, HWND target, unsigned position, POINT anchor, bool di
     Send(target, WM_EXITMENULOOP, TRUE, 0);
     active = nullptr;
     foreground.Release();
-    if (valid && (GetForegroundWindow() == menuOwner || !GetForegroundWindow())) SetForegroundWindow(target);
+    if (valid && (GetForegroundWindow() == menuOwner || !GetForegroundWindow()))
+        ForegroundLease::TakeForeground(target);
     PostMessageW(menuOwner, WM_NULL, 0, 0);
     if (!dispatch || !valid || chosen == session.commands.end()) return true;
     const auto value = chosen->second;

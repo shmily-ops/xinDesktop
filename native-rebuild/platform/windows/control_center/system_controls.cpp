@@ -5,6 +5,7 @@
 #include "platform/windows/control_center/tray_chevron.h"
 #include "platform/windows/control_center/tray_geometry.h"
 #include "platform/windows/silent_privacy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include <dwmapi.h>
 #include <wlanapi.h>
@@ -720,7 +721,7 @@ bool OpenTrayOverflow(POINT anchor, TrayPlacement placement, const std::function
     // the user switched to while Explorer was loading.
     const auto foreground = GetForegroundWindow();
     if (invoked && foreground != panel && (foreground == previous || foreground == tray.bar))
-        SetForegroundWindow(panel);
+        ForegroundLease::TakeForeground(panel);
     return finish(true, "overflow-visible");
 }
 }  // namespace lume::platform::windows::control_center

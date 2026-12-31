@@ -386,7 +386,7 @@ void OpenSubmenu(MenuState* state, int index) {
         state->done = true;
     } else if (IsWindow(state->hwnd)) {
         SetCapture(state->hwnd);
-        SetForegroundWindow(state->hwnd);
+        ForegroundLease::TakeForeground(state->hwnd);
     }
 }
 
@@ -656,7 +656,7 @@ Result ShowInternal(HWND owner, POINT point, const Options& options, std::vector
     }
     if (GetCapture() == state.hwnd) ReleaseCapture();
     foreground.Release();
-    if (GetForegroundWindow() == state.hwnd && IsWindow(owner)) SetForegroundWindow(owner);
+    if (GetForegroundWindow() == state.hwnd && IsWindow(owner)) ForegroundLease::TakeForeground(owner);
     if (state.options.acrylic && state.hwnd) ForgetAcrylicWindow(state.hwnd);
     if (IsWindow(state.hwnd)) DestroyWindow(state.hwnd);
     state.material.Detach();

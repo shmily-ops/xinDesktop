@@ -5,6 +5,7 @@
 #include "platform/windows/organizer/organizer_drop_target.h"
 #include "platform/windows/organizer/organizer_text.h"
 #include "platform/windows/shell_location.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/windows_settings.h"
 #include <shellapi.h>
 #include <shlobj.h>
@@ -508,23 +509,11 @@ bool BringForward(HWND window, bool animateActivation) {
         return true;
     };
     if (GetForegroundWindow() == target) return confirmed();
-    if (SetForegroundWindow(target) && !InFront(window, target)) {
+    if (ForegroundLease::TakeForeground(target) && !InFront(window, target)) {
         // Cross-thread activation can complete asynchronously. Let the
-        // target process its activation before deciding to retry.
+        // target process its activation before deciding whether it failed.
         SendMessageTimeoutW(target, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 75, nullptr);
     }
-    if (confirmed()) return true;
-    // The foreground lock can refuse a request that came from the Dock click;
-    // join the input queue of the current foreground thread and retry once.
-    const DWORD self = GetCurrentThreadId();
-    const auto front = GetForegroundWindow();
-    const DWORD foreground = GetWindowThreadProcessId(front, nullptr);
-    const bool attached = foreground && foreground != self && !IsHungAppWindow(front) &&
-                          foreground != GetWindowThreadProcessId(target, nullptr) &&
-                          AttachThreadInput(self, foreground, TRUE);
-    SetWindowPos(target, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-    SetForegroundWindow(target);
-    if (attached) AttachThreadInput(self, foreground, FALSE);
     return confirmed();
 }
 }  // namespace
