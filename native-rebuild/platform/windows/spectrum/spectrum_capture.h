@@ -17,11 +17,20 @@ public:
     bool Start();
     // Pauses loopback/FFT while hidden; resume starts with fresh samples.
     void SetActive(bool active);
+    // Number of bars currently drawn. Selects the analysis tier: <=8 bars
+    // use a lightweight 5-band biquad meter, <=64 a 4096-point FFT and larger
+    // row counts a 8192-point FFT.
+    void SetDemand(std::size_t bars);
     void Stop();
     bool Running()const;
-    struct Frame { std::vector<float> left,right; unsigned sampleRate=0; };
-    // Latest FFT magnitudes of the left and right channel; empty while
-    // nothing has been heard yet.
+    struct Frame {
+        // FFT magnitudes per channel (fine/medium tiers).
+        std::vector<float> left,right;
+        // Final stereo bar heights for the coarse 5-band tier.
+        std::vector<float> levels;
+        unsigned sampleRate=0;
+    };
+    // Latest analysis frame; empty while nothing has been heard yet.
     Frame Latest()const;
 private:
     struct State;

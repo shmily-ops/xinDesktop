@@ -132,16 +132,16 @@ std::size_t BarCount(float width,int barWidth,int barGap){
 }
 
 namespace {
+template<std::size_t N>
 struct FftPlan {
-    std::array<float,FrameSize> window{};
-    std::array<std::size_t,FrameSize> reversed{};
-    std::array<std::complex<float>,FrameSize> twiddles{};
+    std::array<float,N> window{};
+    std::array<std::size_t,N> reversed{};
+    std::array<std::complex<float>,N> twiddles{};
     FftPlan(){
-        constexpr auto n=FrameSize;
         constexpr float pi=3.14159265358979f;
-        for(std::size_t i=0;i<n;++i)window[i]=.5f-.5f*std::cos(2*pi*static_cast<float>(i)/static_cast<float>(n-1));
-        for(std::size_t i=1,j=0;i<n;++i){std::size_t bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;reversed[i]=j;}
-        for(std::size_t length=2;length<=n;length<<=1){
+        for(std::size_t i=0;i<N;++i)window[i]=.5f-.5f*std::cos(2*pi*static_cast<float>(i)/static_cast<float>(N-1));
+        for(std::size_t i=1,j=0;i<N;++i){std::size_t bit=N>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;reversed[i]=j;}
+        for(std::size_t length=2;length<=N;length<<=1){
             const float angle=-2*pi/static_cast<float>(length);
             const std::complex<float> step(std::cos(angle),std::sin(angle));
             std::complex<float> w(1,0);
@@ -149,27 +149,40 @@ struct FftPlan {
         }
     }
 };
-}
-void Magnitudes(const std::vector<float>& frame,std::vector<float>& out){
-    constexpr auto n=FrameSize;
-    static const FftPlan plan;
-    thread_local std::array<std::complex<float>,FrameSize> data;
-    const auto count=std::min(n,frame.size());
-    for(std::size_t i=0;i<count;++i)data[i]={frame[i]*plan.window[i],0};
-    std::fill(data.begin()+count,data.end(),std::complex<float>{});
+template<std::size_t N>
+void ComputeMagnitudes(const float* frame,std::size_t count,std::vector<float>& out){
+    static const FftPlan<N> plan;
+    thread_local std::array<std::complex<float>,N> data;
+    const auto used=std::min(N,count);
+    for(std::size_t i=0;i<used;++i)data[i]={frame[i]*plan.window[i],0};
+    std::fill(data.begin()+used,data.end(),std::complex<float>{});
     // Iterative radix-2 FFT.
-    for(std::size_t i=1;i<n;++i)if(i<plan.reversed[i])std::swap(data[i],data[plan.reversed[i]]);
-    for(std::size_t length=2;length<=n;length<<=1){
-        for(std::size_t i=0;i<n;i+=length){
+    for(std::size_t i=1;i<N;++i)if(i<plan.reversed[i])std::swap(data[i],data[plan.reversed[i]]);
+    for(std::size_t length=2;length<=N;length<<=1){
+        for(std::size_t i=0;i<N;i+=length){
             for(std::size_t k=0;k<length/2;++k){
                 const auto u=data[i+k],v=data[i+k+length/2]*plan.twiddles[length/2+k];
                 data[i+k]=u+v;data[i+k+length/2]=u-v;
             }
         }
     }
-    out.resize(n/2);
+    out.resize(N/2);
     // Normalise so a full-scale sine reads about 1.
-    for(std::size_t i=0;i<out.size();++i)out[i]=std::abs(data[i])*4/static_cast<float>(n);
+    for(std::size_t i=0;i<out.size();++i)out[i]=std::abs(data[i])*4/static_cast<float>(N);
+}
+}
+void Magnitudes(const float* frame,std::size_t count,std::vector<float>& out){
+    if(count==FineFrameSize)ComputeMagnitudes<FineFrameSize>(frame,count,out);
+    else if(count==MediumFrameSize)ComputeMagnitudes<MediumFrameSize>(frame,count,out);
+    else {
+        // Other lengths preserve the original fixed-window behaviour.
+        std::array<float,FineFrameSize> padded{};
+        if(frame)std::copy_n(frame,std::min(count,FineFrameSize),padded.begin());
+        ComputeMagnitudes<FineFrameSize>(padded.data(),std::min(count,FineFrameSize),out);
+    }
+}
+void Magnitudes(const std::vector<float>& frame,std::vector<float>& out){
+    Magnitudes(frame.data(),frame.size(),out);
 }
 std::vector<float> Magnitudes(const std::vector<float>& frame){std::vector<float> out;Magnitudes(frame,out);return out;}
 
@@ -182,15 +195,18 @@ constexpr float BassTilt=.6f;
 // First bin of each band plus one past the last band (count+1 entries).
 struct BandPlan {std::size_t count=0,bins=0;unsigned sampleRate=0;std::vector<std::size_t> edges;std::vector<float> weights;};
 const BandPlan& PlanBands(std::size_t count,unsigned sampleRate,std::size_t bins){
-    // Two bounded entries cover both halves of an odd stereo bar count.
-    thread_local std::array<BandPlan,2> cache;
+    // Two bounded entries cover both halves of an odd stereo bar count; two
+    // more retain the alternate resolution after a demand-tier switch.
+    thread_local std::array<BandPlan,4> cache;
     thread_local unsigned slot=0;
     for(const auto& plan:cache)if(!plan.edges.empty()&&plan.count==count&&plan.sampleRate==sampleRate&&plan.bins==bins)return plan;
     auto& plan=cache[slot++%cache.size()];plan.count=count;plan.sampleRate=sampleRate;plan.bins=bins;
     auto& edges=plan.edges;edges.assign(count+1,0);plan.weights.assign(count,0);
     if(!count||!bins||!sampleRate)return plan;
     const float high=std::min(HighCut,static_cast<float>(sampleRate)*.5f);
-    const float binHz=static_cast<float>(sampleRate)/static_cast<float>(FrameSize);
+    // The FFT length is twice the number of real magnitude bins; infer it
+    // from the supplied magnitude array so medium frames keep exact Hz/bin.
+    const float binHz=static_cast<float>(sampleRate)/static_cast<float>(bins*2);
     for(std::size_t n=0;n<=count;++n){
         const float hz=LowCut*std::pow(high/LowCut,static_cast<float>(n)/static_cast<float>(count));
         auto bin=static_cast<std::size_t>(hz/binHz);

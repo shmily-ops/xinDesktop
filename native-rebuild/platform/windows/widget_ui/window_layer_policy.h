@@ -14,16 +14,27 @@
 
 namespace lume::platform::windows::window_layer {
 enum class Kind { Desktop, Popup, Editor, ExplicitTool, Island };
+struct Display {
+    RECT bounds{};
+    bool fullscreen = false;
+};
 struct Context {
     HWND foreground = nullptr;
     bool foreignForeground = false;
     bool allDisplays = false;
     bool exclusive = false;
     std::vector<RECT> fullscreen;
+    // Every attached monitor with its own fullscreen state. Hiding and
+    // restoration are decided per monitor, not as one global desktop mode.
+    std::vector<Display> displays;
+    bool displaysOff = false;
     // Cached with the foreground policy, independently of fullscreen hiding.
     // Used only to suspend invisible desktop content, never to hide overlays.
     RECT foregroundBounds{};
 };
+// Interactive session display power: off suspends all desktop rendering and
+// capture until the session display turns back on. Set on the UI thread.
+inline thread_local bool displaysSuspended=false;
 inline bool Covers(const RECT& window, const RECT& monitor) {
     return window.left <= monitor.left && window.top <= monitor.top &&
            window.right >= monitor.right && window.bottom >= monitor.bottom;
@@ -212,6 +223,19 @@ inline Context Capture() {
         }
     }
     ApplyForegroundProtection(result, shellForeground, state);
+    result.displaysOff = displaysSuspended;
+    struct DisplayScan { Context* result; } scan{&result};
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        auto& value = *reinterpret_cast<DisplayScan*>(data);
+        MONITORINFO info{sizeof(info)};
+        if (!GetMonitorInfoW(monitor, &info)) return TRUE;
+        Display display;
+        display.bounds = info.rcMonitor;
+        for (const auto& covered : value.result->fullscreen)
+            if (Covers(covered, info.rcMonitor)) { display.fullscreen = true; break; }
+        value.result->displays.push_back(display);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&scan));
     return result;
 }
 // Global budget for desktop surfaces, set on the watcher's UI thread.
@@ -219,15 +243,30 @@ inline thread_local bool balancedIdle=false;
 inline thread_local bool balancedPolicyIdle=false;
 inline thread_local std::function<bool(const Context&)> balancedPolicy;
 inline thread_local bool fullscreenProtection=true;
+// Interactive session display power: off suspends all desktop rendering and
+// capture until the session display turns back on.
+inline bool SetDisplaysSuspended(bool off) {
+    const bool changed = displaysSuspended != off;
+    displaysSuspended = off;
+    return changed;
+}
+inline bool DisplaysSuspended() { return displaysSuspended; }
 // Do not reload the system cursor scheme when a game takes foreground:
 // SPI_SETCURSORS replaces the system cursor handles, and a fullscreen game
 // has usually cached the previous handle for its hardware cursor. That
 // invalidates the handle and leaves the in-game pointer invisible. Cursor
 // overrides are cleaned up once at startup while no fullscreen app is active.
 inline bool ProtectedOnDisplays(const RECT& bounds, const Context& state, bool hideFullscreen = true) {
-    return state.allDisplays || ((hideFullscreen || state.exclusive) &&
-        std::any_of(state.fullscreen.begin(), state.fullscreen.end(),
-            [&](const RECT& display) { return Intersects(bounds, display); }));
+    if (state.allDisplays || state.displaysOff) return true;
+    if (!(hideFullscreen || state.exclusive)) return false;
+    if (!state.displays.empty()) {
+        for (const auto& display : state.displays)
+            if (display.fullscreen && Intersects(bounds, display.bounds)) return true;
+        return false;
+    }
+    // Synthetic contexts in tests only carry the covered monitor rectangles.
+    return std::any_of(state.fullscreen.begin(), state.fullscreen.end(),
+        [&](const RECT& display) { return Intersects(bounds, display); });
 }
 inline bool Protected(const RECT& bounds, const Context& state, bool hideFullscreen = true) {
     return fullscreenProtection && ProtectedOnDisplays(bounds,state,hideFullscreen);
@@ -303,7 +342,9 @@ inline bool DesktopFamily(HWND window) {
         role==static_cast<ULONG_PTR>(Kind::Island)+1;
 }
 inline bool Blocked(HWND window, const Entry& entry, const Context& state, const RECT* proposed = nullptr) {
-    if (!enabled || entry.kind == Kind::ExplicitTool || entry.fullscreenBypass) return false;
+    if (!enabled || entry.kind == Kind::ExplicitTool) return false;
+    if (state.displaysOff) return true;
+    if (entry.fullscreenBypass) return false;
     if (entry.owner && (!IsWindow(entry.owner) || Suppressed(entry.owner))) return true;
     if (entry.owner && entry.kind == Kind::Popup && !IsWindowVisible(entry.owner)) return true;
     RECT bounds{}; if(proposed)bounds=*proposed;else GetWindowRect(window, &bounds);
@@ -415,12 +456,14 @@ inline void WantVisible(HWND window) {
 }
 inline void Start(bool protectFullscreen = true) {
     fullscreenProtection = protectFullscreen;
+    displaysSuspended = false;
     enabled = true;
     Refresh();
 }
 inline void Stop() {
     enabled = false;
     fullscreenProtection = true;
+    displaysSuspended = false;
     balancedPolicy={}; balancedIdle=false; balancedPolicyIdle=false;
     Update({}); observer = {}; desktopForeground = {};
 }

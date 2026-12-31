@@ -64,6 +64,12 @@ inline constexpr std::size_t FrameSize=8192;
 std::vector<float> Magnitudes(const std::vector<float>& frame);
 // Reuses output capacity on the audio worker's repeated frames.
 void Magnitudes(const std::vector<float>& frame,std::vector<float>& out);
+// Variable analysis window (4096 or 8192): same Hann window and magnitude
+// normalisation, used by the capture worker's resolution tiers.
+void Magnitudes(const float* frame,std::size_t count,std::vector<float>& out);
+// Frame size of the window the FFT bin ranges were planned against.
+inline constexpr std::size_t FineFrameSize=8192;
+inline constexpr std::size_t MediumFrameSize=4096;
 // The analysis follows cava's core, the engine of the reference look.
 // FFT bins [first,last] read by band `index`: log-spaced from 50 Hz to
 // 10 kHz, except that every band takes at least one bin of its own, so low

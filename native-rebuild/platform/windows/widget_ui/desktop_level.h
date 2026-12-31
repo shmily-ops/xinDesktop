@@ -2,9 +2,25 @@
 #include <windows.h>
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include <cstring>
 #include <cwchar>
+#include <optional>
 
 namespace lume::platform::windows::desktop_level {
+// GUID_SESSION_DISPLAY_STATUS: 0 off, 1 on, 2 dimmed (still visible).
+inline constexpr GUID SessionDisplayStatusGuid{
+    0x6fe69556,0x704a,0x47a0,{0x8f,0x24,0xc2,0x8d,0x93,0x6f,0xda,0x47}};
+inline std::optional<bool> ParseDisplayPowerOff(LPARAM l) {
+    if (!l) return std::nullopt;
+    const auto* setting = reinterpret_cast<const POWERBROADCAST_SETTING*>(l);
+    if (!setting || setting->DataLength != sizeof(DWORD) ||
+        !IsEqualGUID(setting->PowerSetting, SessionDisplayStatusGuid)) return std::nullopt;
+    DWORD value = 0;
+    std::memcpy(&value, setting->Data, sizeof(value));
+    if (value == 0) return true;
+    if (value == 1 || value == 2) return false;
+    return std::nullopt;
+}
 // Desktop widgets sit directly above Explorer's desktop host. That host can
 // change after a widget was shown: a late desktop during boot, a wallpaper's
 // 0x052C WorkerW split on Win10/early Win11, or an Explorer restart. Widgets
@@ -574,6 +590,8 @@ public:
                                   0, 0, 0, 0, nullptr, nullptr, instance, this);
         if (!window_) return false;
         current_ = this;
+        displayPower_ = RegisterPowerSettingNotification(reinterpret_cast<HANDLE>(window_),
+            &SessionDisplayStatusGuid, DEVICE_NOTIFY_WINDOW_HANDLE);
         window_layer::applicationCeiling=[] { return ApplicationCeiling(Host()); };
         window_layer::desktopForeground=[] { return DesktopForeground(Host()); };
         window_layer::Start(protectFullscreen);
@@ -593,6 +611,10 @@ public:
         if (current_ == this) {
             window_layer::Stop();
             desktopPlacementAnchor.Reset();
+        }
+        if (displayPower_) {
+            UnregisterPowerSettingNotification(displayPower_);
+            displayPower_ = nullptr;
         }
         foregroundDesktop = nullptr;
         if (hook_) { UnhookWinEvent(hook_); hook_ = nullptr; }
@@ -711,6 +733,14 @@ private:
         if (message == self->taskbarCreated_ && self->taskbarCreated_) {
             self->Hook(); self->Sweep(); return 0;
         }
+        if (message == WM_POWERBROADCAST && w == PBT_POWERSETTINGCHANGE) {
+            if (const auto off = ParseDisplayPowerOff(l)) self->DisplayPower(*off);
+            return TRUE;
+        }
+        if (message == WM_DISPLAYCHANGE) {
+            self->DisplayTopologyChanged();
+            return 0;
+        }
         if (message == WM_TIMER && w == DesktopTimer) {
             // Stop if the foreground left the desktop without an event reaching us.
             if (IsDesktopInteractionForeground(GetForegroundWindow(), Host()) || DesktopIsFront(Host())) RequestAll();
@@ -728,8 +758,28 @@ private:
         }
         return DefWindowProcW(window, message, w, l);
     }
+    void DisplayPower(bool off) {
+        if (!window_layer::SetDisplaysSuspended(off)) return;
+        window_layer::Refresh();
+        if (!window_) return;
+        if (off) {
+            KillTimer(window_, DesktopTimer);
+            return;
+        }
+        // Coalesce restored repaints/restacks after the panel wakes; never
+        // replay animation ticks accumulated while the display was off.
+        RequestAll(true);
+        SetTimer(window_, SettleTimer, SettleMs, nullptr);
+    }
+    void DisplayTopologyChanged() {
+        window_layer::Refresh();
+        if (!window_) return;
+        RequestAll(true);
+        SetTimer(window_, SettleTimer, SettleMs, nullptr);
+    }
     static inline Watcher* current_ = nullptr;
     HWND window_ = nullptr;
+    HPOWERNOTIFY displayPower_ = nullptr;
     HWINEVENTHOOK hook_ = nullptr, foregroundHook_ = nullptr, locationHook_ = nullptr;
     DWORD hookProcess_ = 0;
     UINT taskbarCreated_ = 0;

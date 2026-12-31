@@ -97,6 +97,7 @@ struct SpectrumSession::Impl{
     void Draw(WidgetCanvas& canvas,float w,float h){
         const auto& bar=prefs.Current();
         const auto count=spectrum::BarCount(w,bar.barWidth,bar.barGap);
+        if(count!=demand){demand=count;capture.SetDemand(count);}
         if(shown.size()!=count)shown.assign(count,0.f);
         if(prefs.style==spectrum::Style::Pulse)DrawSpectrumPulse(canvas,w,h,shown,bar);
         else if(prefs.style==spectrum::Style::Waves)DrawSpectrumWaves(canvas,w,h,shown,bar);
@@ -247,8 +248,12 @@ struct SpectrumSession::Impl{
         const float seconds=last.time_since_epoch().count()?std::chrono::duration<float>(now-last).count():0.f;last=now;
         const auto frame=capture.Latest();
         const auto count=shown.size();
-        const auto levels=frame.left.empty()?std::vector<float>(count,0.f):
-            spectrum::StereoBands(frame.left,frame.right,frame.sampleRate,count);
+        std::vector<float> levels;
+        if(!frame.levels.empty())levels=frame.levels;
+        else if(!frame.left.empty())
+            levels=spectrum::StereoBands(frame.left,frame.right,frame.sampleRate,count);
+        else levels.assign(count,0.f);
+        if(levels.size()!=count)levels.resize(count,0.f);
         motion.Step(shown,levels,std::min(seconds,.1f));
         window.Paint();
     }
@@ -257,6 +262,7 @@ struct SpectrumSession::Impl{
     std::function<void()> create;
     LocalSettingsFileStore localFiles;spectrum::PreferencesStore store;spectrum::LoadedPreferences loaded;spectrum::Preferences prefs;
     std::vector<float> shown;spectrum::Motion motion;std::chrono::steady_clock::time_point last{};
+    std::size_t demand=0;
     bool stopped=false,applying=false;std::wstring error;
     std::atomic<HWND> target{nullptr};std::atomic<bool> pending{false};
     NativeWidgetWindow window;SpectrumCapture capture;

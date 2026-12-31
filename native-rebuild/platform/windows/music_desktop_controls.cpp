@@ -590,7 +590,24 @@ struct MusicDesktopControls::Impl {
     }
     bool external = false;
     MusicDesktopCapabilities capabilities;
-    static constexpr UINT_PTR VinylTimer=0x74b1;
+    static constexpr UINT_PTR VinylTimer=0x74b1, TrackGraceTimer=0x74b2;
+    static constexpr ULONGLONG TrackGraceMs=800;
+    struct TrackGrace {
+        bool active=false;
+        ULONGLONG until=0;
+        music::MusicSnapshot snapshot;
+        std::wstring lyric;
+    } grace;
+    bool graceTimer=false;
+    void ClearGrace() {
+        grace= {};
+        if(graceTimer&&window&&window->Handle())KillTimer(window->Handle(),TrackGraceTimer);
+        graceTimer=false;
+    }
+    void ArmGraceTimer() {
+        if(!window||!window->Handle()||graceTimer)return;
+        graceTimer=SetTimer(window->Handle(),TrackGraceTimer,100,nullptr)!=0;
+    }
     void AdvanceVinyl() {
         const auto now=GetTickCount64();
         if(vinylTick)vinylDegrees=std::fmod(vinylDegrees+static_cast<float>(now-vinylTick)*.012f,360.f);
@@ -616,8 +633,7 @@ struct MusicDesktopControls::Impl {
         BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);motion=enabled!=FALSE;
         UpdateVinylTimer();UpdateTooltips();return true;
     }
-    void Update(const music::MusicSnapshot& snapshot, std::wstring lyric) {
-        if (stopped) return;
+    MusicDesktopState Project(const music::MusicSnapshot& snapshot) const {
         auto next = ProjectMusicDesktopState(snapshot);
         if (external) {
             next.percentage = capabilities.percentage;
@@ -629,7 +645,48 @@ struct MusicDesktopControls::Impl {
             next.canPrevious = next.hasTrack && capabilities.canPrevious;
             next.canNext = next.hasTrack && capabilities.canNext;
         }
-        next.lyric = std::move(lyric);
+        return next;
+    }
+    // A player can briefly publish an empty/stopped session or a new track
+    // without metadata while it switches songs. Hold the previous complete
+    // frame for a short grace window; a complete snapshot or user pause
+    // (same track, Paused) passes through immediately.
+    bool Transient(const music::MusicSnapshot& snapshot, const MusicDesktopState& next) const {
+        if(!state.hasTrack)return false;
+        if(!next.hasTrack)return true;
+        const bool newTarget=next.session!=state.session||next.trackId!=state.trackId;
+        if(newTarget)return next.title.empty()||next.title==L"\u672a\u77e5\u6b4c\u66f2";
+        return snapshot.current&&snapshot.current->title.empty()&&
+            !state.title.empty()&&state.title!=L"\u672a\u77e5\u6b4c\u66f2";
+    }
+    void Update(const music::MusicSnapshot& snapshot, std::wstring lyric) {
+        if (stopped) return;
+        auto next = Project(snapshot);
+        next.lyric = lyric;
+        if (Transient(snapshot, next)) {
+            if(!grace.active) {
+                grace.active=true;
+                grace.until=GetTickCount64()+TrackGraceMs;
+                ArmGraceTimer();
+            }
+            // Refresh the candidate without extending the first deadline.
+            grace.snapshot=snapshot;
+            grace.lyric=std::move(lyric);
+            return;
+        }
+        if(grace.active)ClearGrace();
+        ApplySnapshot(snapshot, std::move(next));
+    }
+    void ExpireGrace() {
+        if(stopped||!grace.active||GetTickCount64()<grace.until)return;
+        auto snapshot=std::move(grace.snapshot);
+        auto lyric=std::move(grace.lyric);
+        ClearGrace();
+        auto next=Project(snapshot);
+        next.lyric=std::move(lyric);
+        ApplySnapshot(snapshot, std::move(next));
+    }
+    void ApplySnapshot(const music::MusicSnapshot& snapshot, MusicDesktopState next) {
         const bool transportChanged = next.canToggle != state.canToggle || next.canSeek != state.canSeek ||
             next.canPrevious != state.canPrevious || next.canNext != state.canNext;
         const bool newTarget = next.session != state.session || next.trackId != state.trackId;
@@ -642,6 +699,8 @@ struct MusicDesktopControls::Impl {
         const bool changedTooltip=next.title!=state.title||next.artist!=state.artist||next.album!=state.album||
             next.playing!=state.playing||transportChanged;
         bool changedCover=false;
+        const bool preserveArtwork=!newTarget&&state.hasTrack&&next.hasTrack&&currentTrack&&
+            !currentTrack->artwork.empty()&&snapshot.current&&snapshot.current->artwork.empty();
         // UIA clocks may round to seconds while SMTC supplies fractions. Keep
         // an active scrub through that change or an unrelated button update.
         const bool timelineChanged = unitsChanged || (seeking && std::abs(next.duration - seekDuration) > 1.);
@@ -655,46 +714,48 @@ struct MusicDesktopControls::Impl {
         }
         if(newTarget){vinylDegrees=0;if(vinylTick)vinylTick=GetTickCount64();}
         const bool changedTrack = newTarget ||
-            (snapshot.current && currentTrack &&
+            (!preserveArtwork && snapshot.current && currentTrack &&
                 (snapshot.current->artwork != currentTrack->artwork ||
                  snapshot.current->source != currentTrack->source));
         state = std::move(next);
+        if (seeking) preview = std::clamp(preview, 0.0, state.duration);
         UpdateVinylTimer();
         if (!Enabled(focus)) focus = -1;
-        currentTrack = snapshot.current;
-        if (changedTrack) {
-            changedCover=true;
-            coverBytes.clear();
-            cover.reset();
-            coverAttempted = false;
-            metadataDirty = true;
-        }
-        if (seeking) preview = std::clamp(preview, 0.0, state.duration);
-        const std::string* artwork = snapshot.current && state.hasTrack ? &snapshot.current->artwork : nullptr;
-        const bool accepted = artwork && artwork->size() <= kArtworkLimit &&
-            (artwork->compare(0, 22, "data:image/png;base64,") == 0 ||
-             artwork->compare(0, 23, "data:image/jpeg;base64,") == 0);
-        const std::string_view nextArtwork = accepted ? std::string_view(*artwork) : std::string_view{};
-        if (nextArtwork != artworkData) {
-            changedCover=true;
-            artworkData = nextArtwork;
-            cover.reset(); coverAttempted = false; metadataDirty = true;
-        }
-#ifndef LUME_SYSTEM_MEDIA_ONLY
-        if (snapshot.current && state.hasTrack && !accepted && window->Handle()) {
-            coverWorker.Request(*snapshot.current);
-            if (auto bytes = coverWorker.Take(*snapshot.current)) {
+        if(!preserveArtwork) {
+            currentTrack = snapshot.current;
+            if (changedTrack) {
                 changedCover=true;
-                coverBytes = std::move(*bytes);
-                cover = DecodeCover(coverBytes);
-                coverAttempted = true;
+                coverBytes.clear();
+                cover.reset();
+                coverAttempted = false;
                 metadataDirty = true;
             }
-        } else if (!snapshot.current || !state.hasTrack || accepted) {
-            coverWorker.Cancel();
-            coverBytes.clear();
-        }
+            const std::string* artwork = snapshot.current && state.hasTrack ? &snapshot.current->artwork : nullptr;
+            const bool accepted = artwork && artwork->size() <= kArtworkLimit &&
+                (artwork->compare(0, 22, "data:image/png;base64,") == 0 ||
+                 artwork->compare(0, 23, "data:image/jpeg;base64,") == 0);
+            const std::string_view nextArtwork = accepted ? std::string_view(*artwork) : std::string_view{};
+            if (nextArtwork != artworkData) {
+                changedCover=true;
+                artworkData = nextArtwork;
+                cover.reset(); coverAttempted = false; metadataDirty = true;
+            }
+#ifndef LUME_SYSTEM_MEDIA_ONLY
+            if (snapshot.current && state.hasTrack && !accepted && window->Handle()) {
+                coverWorker.Request(*snapshot.current);
+                if (auto bytes = coverWorker.Take(*snapshot.current)) {
+                    changedCover=true;
+                    coverBytes = std::move(*bytes);
+                    cover = DecodeCover(coverBytes);
+                    coverAttempted = true;
+                    metadataDirty = true;
+                }
+            } else if (!snapshot.current || !state.hasTrack || accepted) {
+                coverWorker.Cancel();
+                coverBytes.clear();
+            }
 #endif
+        }
         if (state.title != published.title || state.artist != published.artist ||
             state.album != published.album || state.trackId != published.trackId) metadataDirty = true;
         if (controls&&(changedState||metadataDirty)) Publish();
@@ -764,6 +825,7 @@ struct MusicDesktopControls::Impl {
         if (held && window && window->Handle() && GetCapture() == window->Handle()) ReleaseCapture();
     }
     void Hide() {
+        ClearGrace();
         if(vinylTimer) {
             AdvanceVinyl();vinylTick=0;
             if(window->Handle())KillTimer(window->Handle(),VinylTimer);
@@ -982,6 +1044,10 @@ struct MusicDesktopControls::Impl {
             control == 1 ? Action::Toggle : Action::Next);
     }
     std::optional<LRESULT> Input(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
+        if(msg==WM_TIMER&&w==TrackGraceTimer) {
+            ExpireGrace();
+            return 0;
+        }
         if(msg==WM_TIMER&&w==VinylTimer) {
             UpdateVinylTimer();
             if(vinylTimer){AdvanceVinyl();window->Paint();}
@@ -1237,6 +1303,7 @@ void MusicDesktopControls::SetExternal(bool external, MusicDesktopCapabilities c
     impl_->capabilities = capabilities;
     if (impl_->external == external) return;
     impl_->CancelGesture();
+    impl_->ClearGrace();
     impl_->external = external; impl_->metadataDirty = true;
 }
 bool MusicDesktopControls::Configure(const widget::Preferences& prefs) {
