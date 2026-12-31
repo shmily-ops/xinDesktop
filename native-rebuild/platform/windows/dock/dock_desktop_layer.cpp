@@ -130,7 +130,7 @@ void DockDesktopLayer::Stop() {
     watchers.erase(std::remove(watchers.begin(), watchers.end(), this), watchers.end());
     icons_ = bar_ = nullptr;
     lowerDeadline_ = 0;
-    pending_ = covered_ = fallback_ = summoned_ = false;
+    pending_ = covered_ = fallback_ = summoned_ = summonFullscreenBypass_ = summonStartedOnDesktop_ = false;
 }
 void DockDesktopLayer::Consumed() {
     pending_ = false;
@@ -216,6 +216,17 @@ void DockDesktopLayer::Place() {
         EndLowering();
         covered_ = false;
         KillTimer(icons_, FallbackTimer);
+        // Win+D repeatedly asks the desktop layer to restack. Once the
+        // summoned pair is already topmost, visible and ordered, touching it
+        // again makes bar jump over icons on every tick and visibly flashes.
+        const auto topmost = [](HWND window) {
+            return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        };
+        if (IsWindowVisible(icons_) && IsWindowVisible(bar_) && !IsIconic(icons_) && !IsIconic(bar_) &&
+            topmost(icons_) && topmost(bar_) && desktop_level::Above(icons_, bar_)) {
+            desktop_level::KeepOwnedGlassBelow(bar_);
+            return;
+        }
         for (const HWND window : {bar_, icons_}) {
             desktop_level::PlacementScope placement(window);
             SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
@@ -352,8 +363,13 @@ void DockDesktopLayer::Place() {
     }
     desktop_level::KeepOwnedGlassBelow(bar_);
 }
+bool DockDesktopLayer::DismissForExposedDesktop() const {
+    if (!summoned_ || summonStartedOnDesktop_) return false;
+    return desktop_level::SyncDesktopState(false);
+}
 bool DockDesktopLayer::Summon(bool allowFullscreen) {
     if (!icons_ || !bar_) return false;
+    summonStartedOnDesktop_ = desktop_level::DesktopShownNow();
     if (allowFullscreen) {
         if (!window_layer::SetFullscreenBypass(icons_, true)) return false;
         if (!window_layer::SetFullscreenBypass(bar_, true)) {
@@ -379,6 +395,7 @@ bool DockDesktopLayer::Summon(bool allowFullscreen) {
 }
 void DockDesktopLayer::Restore(bool place) {
     summoned_ = false;
+    summonStartedOnDesktop_ = false;
     if (summonFullscreenBypass_) {
         if (bar_) window_layer::SetFullscreenBypass(bar_, false);
         if (icons_) window_layer::SetFullscreenBypass(icons_, false);

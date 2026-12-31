@@ -1031,8 +1031,13 @@ struct DockSession::Impl {
         if (stopped || summonCapturing || !prefs.enabled || !prefs.summonEnabled ||
             prefs.summonMode != dock::SummonMode::Shortcut || !prefs.summonShortcutCode || !summonHotkeyRegistered) return;
         if (summoned) {
+            // The layer may have auto-dismissed a fullscreen summon after
+            // Win+D exposed the desktop. Reconcile the session flag instead of
+            // swallowing the next shortcut and requiring a second press.
+            const bool stillSummoned = summonedSlot < docks.size() &&
+                docks[summonedSlot]->IsTemporarilySummoned();
             EndSummon();
-            return;
+            if (stillSummoned) return;
         }
         POINT cursor{};
         if (GetCursorPos(&cursor)) for (std::size_t slot = 0; slot < projected.size(); ++slot)

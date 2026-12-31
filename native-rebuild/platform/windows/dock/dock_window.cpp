@@ -628,6 +628,14 @@ struct DockWindow::Impl {
     void RestackVisible() {
         if (!icons || !bar || !visible) return;
         if (!LayerOpacity()) { HideDockLayers(); return; }
+        // Pressing Win+D (or any transition that exposes the desktop) while a
+        // fullscreen summon overlay is active returns the Dock to its normal
+        // desktop layer. Keeping the topmost summon alive caused it to be
+        // minimized/restored by Win+D and restacked over the desktop.
+        if (desktopLayer.DismissForExposedDesktop()) {
+            RestoreDesktopLayer();
+            return;
+        }
         // Explorer can hide either layered window during a desktop-host
         // restart. Reinsert both windows as one pair and explicitly show
         // them so a refresh can recover without restarting Lume.

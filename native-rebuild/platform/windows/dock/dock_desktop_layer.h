@@ -24,6 +24,10 @@ public:
     // Ordinary maximized/background windows just cover the resident Dock.
     bool Summoned() const { return summoned_; }
     bool FullscreenBypass() const { return summoned_ && summonFullscreenBypass_; }
+    // A temporary overlay that started over a fullscreen app ends as soon as
+    // Win+D (or anything else) exposes the desktop; it must not stay topmost
+    // above the restored desktop or fight the resident Dock placement.
+    bool DismissForExposedDesktop() const;
     bool Covered() const { return covered_; }
 private:
     void Request();
@@ -34,6 +38,6 @@ private:
     ULONGLONG lowerDeadline_ = 0;
     std::array<HWINEVENTHOOK, 4> hooks_{};
     bool pending_ = false, covered_ = false, fallback_ = false, summoned_ = false, summonFullscreenBypass_ = false,
-         alwaysOnTop_ = false;
+         summonStartedOnDesktop_ = false, alwaysOnTop_ = false;
 };
 }  // namespace lume::platform::windows
