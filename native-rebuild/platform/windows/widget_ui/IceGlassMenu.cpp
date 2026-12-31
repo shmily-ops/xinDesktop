@@ -4,6 +4,7 @@
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <cmath>
@@ -636,8 +637,10 @@ Result ShowInternal(HWND owner, POINT point, const Options& options, std::vector
     if (!state.hwnd) return empty;
     window_layer::Register(state.hwnd, window_layer::Kind::Popup, owner);
     Paint(state);
+    ForegroundLease foreground;
+    foreground.Record(state.hwnd);
     ShowWindow(state.hwnd, SW_SHOWNORMAL);
-    SetForegroundWindow(state.hwnd);
+    foreground.Activate();
     SetCapture(state.hwnd);
 
     MSG message{};
@@ -652,11 +655,12 @@ Result ShowInternal(HWND owner, POINT point, const Options& options, std::vector
         DispatchMessageW(&message);
     }
     if (GetCapture() == state.hwnd) ReleaseCapture();
+    foreground.Release();
+    if (GetForegroundWindow() == state.hwnd && IsWindow(owner)) SetForegroundWindow(owner);
     if (state.options.acrylic && state.hwnd) ForgetAcrylicWindow(state.hwnd);
     if (IsWindow(state.hwnd)) DestroyWindow(state.hwnd);
     state.material.Detach();
     if (quit) PostQuitMessage(static_cast<int>(message.wParam));
-    if (!submenu && IsWindow(owner)) SetForegroundWindow(owner);
     return state.result;
 }
 

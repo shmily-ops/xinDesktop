@@ -956,15 +956,18 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     void ClosePassword(){
         const auto old=passwordWindow;passwordWindow=nullptr;passwordEdit=nullptr;passwordSsid.clear();
         if(outside)outside->password=nullptr;
-        if(old){SetWindowLongPtrW(old,GWLP_USERDATA,0);SetWindowTextW(GetDlgItem(old,1),L"");DestroyWindow(old);}
-        passwordSurface.reset();if(shown&&IsWindow(window))EnableWindow(window,TRUE);
-        if(const auto restore=std::exchange(passwordRestore,static_cast<HWND>(nullptr));restore&&IsWindow(restore)){
-            // Returning focus to the app that was active before the password
-            // dialog raises WM_ACTIVATEAPP(false) for this process; that is
-            // not an outside dismissal of the still-open quiet panel.
+        if(old)SetWindowLongPtrW(old,GWLP_USERDATA,0);
+        // Returning focus to the app that was active before the password
+        // dialog raises WM_ACTIVATEAPP(false) for this process; that is not
+        // an outside dismissal of the still-open quiet panel. Return only
+        // while this dialog still owns the foreground.
+        const auto restore=std::exchange(passwordRestore,static_cast<HWND>(nullptr));
+        if(old&&GetForegroundWindow()==old&&restore&&IsWindow(restore)){
             quietUntil=GetTickCount64()+500;
             SetForegroundWindow(restore);
         }
+        if(old){SetWindowTextW(GetDlgItem(old,1),L"");DestroyWindow(old);}
+        passwordSurface.reset();if(shown&&IsWindow(window))EnableWindow(window,TRUE);
     }
     void ConnectPassword(){
         if(!passwordWindow||!passwordEdit)return;
@@ -1008,11 +1011,12 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         const auto connect=passwordSurface->Add(passwordWindow,passwordWindow,L"BUTTON",T(L"连接",L"連線",L"Connect").c_str(),2,BS_OWNERDRAW);
         const auto cancel=passwordSurface->Add(passwordWindow,passwordWindow,L"BUTTON",T(L"取消",L"取消",L"Cancel").c_str(),3,BS_OWNERDRAW);
         todo_ui::Move(passwordEdit,{20,78,292,32},dpi);todo_ui::Move(connect,{224,130,88,34},dpi);todo_ui::Move(cancel,{126,130,88,34},dpi);
-        EnableWindow(window,FALSE);passwordSurface->AttachOpaque(passwordWindow,16.f);passwordSurface->Show(passwordEdit);
+        EnableWindow(window,FALSE);passwordSurface->AttachOpaque(passwordWindow,16.f);
         // The quiet panel never owns the foreground. Hand it to the password
         // dialog only for typing, then give it back to whatever was active.
-        passwordRestore=GetForegroundWindow();
-        if(passwordRestore==window)passwordRestore=nullptr;
+        const auto previous=GetForegroundWindow();
+        passwordRestore=(previous&&previous!=window&&previous!=passwordWindow)?previous:nullptr;
+        passwordSurface->Show(passwordEdit);
         SetForegroundWindow(passwordWindow);SetFocus(passwordEdit);
     }
     void Activate(const HitTarget& hit){

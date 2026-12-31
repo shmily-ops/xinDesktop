@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/lume_window_ids.h"
 #include "IceWidgetMenu.h"
 #include "platform/windows/organizer/shell_menu_appearance.h"
@@ -1135,8 +1136,10 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 		&backdrop, sizeof(backdrop));
 	SetWindowRgn(state.window, CreateRoundRectRgn(0, 0,
 		state.width + 1, state.height + 1, Scale(&state, 10), Scale(&state, 10)), TRUE);
+	lume::platform::windows::ForegroundLease foreground;
+	if (!state.keepOwnerFocus) foreground.Record(state.window);
 	ShowWindow(state.window, state.keepOwnerFocus ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
-	if (!state.keepOwnerFocus) SetForegroundWindow(state.window);
+	if (!state.keepOwnerFocus) foreground.Activate();
 	SetCapture(state.window);
 
 	MSG message{};
@@ -1155,6 +1158,11 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 	}
 	if (GetCapture() == state.window)
 		ReleaseCapture();
+	if (!state.keepOwnerFocus) {
+		foreground.Release();
+		if (GetForegroundWindow() == state.window && IsWindow(state.owner))
+			SetForegroundWindow(state.owner);
+	}
 	DestroyWindow(state.window);
     if(quit)PostQuitMessage(static_cast<int>(message.wParam));
 	return state.result;
