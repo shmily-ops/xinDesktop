@@ -168,6 +168,12 @@ void DrawActionIcon(WidgetCanvas& canvas, Icon icon, float boxX, float boxY, flo
     }
 }
 
+bool MaterialFailed(const MenuState& state) {
+    // Initialized-but-waiting-for-first-frame also reports TransparentFallback;
+    // only a genuine load/worker failure should replace the glass with solid.
+    return state.material.Status().failed != 0;
+}
+
 void UpdateMaterial(MenuState& state) {
     if (!state.hwnd || !state.glass) {
         if (state.material.State() != WidgetMaterialState::Detached) state.material.Detach();
@@ -195,8 +201,7 @@ void Paint(MenuState& state) {
     const float radius = std::clamp(state.options.cornerRadius, 0.f, std::min(w, h) * .5f);
     const bool highContrast = state.highContrast;
     const bool acrylicBody = state.options.acrylic && !state.options.solid && !highContrast;
-    const bool glassBody = state.glass &&
-        state.material.State() != WidgetMaterialState::TransparentFallback;
+    const bool glassBody = state.glass && !MaterialFailed(state);
 
     if (highContrast) {
         state.canvas.Rounded({0.f, 0.f, w, h}, 0.f, SystemRgb(COLOR_MENU), 1.f);
@@ -306,7 +311,7 @@ void Paint(MenuState& state) {
     if (!state.canvas.Finish(state.surface) || !state.surface.PresentFrame(state.hwnd)) return;
     if (state.glass) {
         UpdateMaterial(state);
-        if (state.material.State() == WidgetMaterialState::TransparentFallback) {
+        if (MaterialFailed(state)) {
             state.glass = false;
             Paint(state);
         }
@@ -511,7 +516,7 @@ LRESULT CALLBACK MenuWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
     }
     default:
         if (message == IceMaterialStatusChangedMessage) {
-            if (state->glass && state->material.State() == WidgetMaterialState::TransparentFallback) {
+            if (state->glass && MaterialFailed(*state)) {
                 state->glass = false;
                 Paint(*state);
             }
