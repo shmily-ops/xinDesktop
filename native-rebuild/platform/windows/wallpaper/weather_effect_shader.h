@@ -211,14 +211,15 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     float alpha = body * taper * cover * peakAlpha * bright * lerp(0.80, 1.0, sz);
     acc = Over(acc, color, alpha);
 }
-
-// Sparse out-of-focus near-camera flakes: soft translucent ovals, no hard
-// rim or ring, gently stretched along the fall direction and carried by the
-// same gusts and density fronts as the sharp layers.
-void SnowBokehLayer(inout float4 acc, float2 p, float t,
-                    float2 dir, float2 side,
-                    float cellW, float cellH, float speed,
-                    float diaMin, float diaMax, float density, float peakAlpha, float seed)
+)HLSL"
+R"HLSL(
+// Flakes that visibly travel from far to near: born as tiny crisp specks
+// high in the cell, they accelerate downward, grow and soften as they near the
+// camera, then dissolve as out-of-focus bokeh before wrapping.
+void SnowApproachLayer(inout float4 acc, float2 p, float t,
+                       float2 dir, float2 side,
+                       float cellW, float cellH, float speed,
+                       float density, float seed)
 {
     float s = max(0.35, uSpeed);
     float windPhase = seed * 0.025;
@@ -252,13 +253,21 @@ void SnowBokehLayer(inout float4 acc, float2 p, float t,
     float dens = density * clamp(uIntensity, 0.4, 1.6) * lerp(0.30, 1.70, patch);
     if (Hash12(idSeed + float2(5.7, 2.9)) >= dens) return;
 
-    float2 rnd = Hash22(idSeed + float2(8.3, 4.1));
-    float2 rnd2 = Hash22(idSeed + float2(15.9, 3.3));
-    float sz = Hash12(idSeed + float2(13.7, 6.5));
+    float phase = Hash12(idSeed + float2(8.3, 4.1));
+    float rate = lerp(0.11, 0.18, Hash12(idSeed + float2(15.9, 3.3)));
+    float u = frac(phase + t * rate);
+    float fade = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.82, 1.0, u));
+    if (fade <= 0.0) return;
+
+    float grow = pow(u, 1.5);
+    float path = pow(u, 1.3);
     float br = Hash12(idSeed + float2(21.1, 9.7));
-    float dia = lerp(diaMin, diaMax, lerp(0.55, 1.0, sz));
+    float white = Hash12(idSeed + float2(17.9, 4.8));
+
+    // Apparent size grows from a couple of distant pixels to near-camera bokeh.
+    float dia = lerp(1.6, 27.0, grow);
     float halfW = dia * 0.5;
-    float elong = lerp(1.08, 1.45, rnd.x) * lerp(1.0, 1.16, clamp(s - 1.0, 0.0, 0.8));
+    float elong = lerp(1.02, 1.42, grow) * lerp(1.0, 1.12, clamp(s - 1.0, 0.0, 0.8));
     elong *= lerp(0.92, 1.12, saturate((gust - 0.70) * 1.6));
     float halfL = halfW * elong;
 
@@ -267,26 +276,33 @@ void SnowBokehLayer(inout float4 acc, float2 p, float t,
                 * sin(dot(home, float2(-0.0053, 0.0041)) + seed * 0.9);
     slope += 0.08 * swirl;
 
+    float2 rnd = Hash22(idSeed + float2(14.1, 4.3));
     float pad = uPixel.x * 2.0;
-    float marginX = (halfW + abs(slope) * halfL + pad) / cellW;
-    float marginY = (halfL + pad) / cellH;
-    float2 center = float2((marginX < 0.45) ? lerp(marginX, 1.0 - marginX, rnd.x) : 0.5,
-                           (marginY < 0.45) ? lerp(marginY, 1.0 - marginY, rnd2.x) : 0.5);
-    float2 local = float2((f.x - center.x) * cellW, (f.y - center.y) * cellH);
+    float marginX = 15.0 + abs(slope) * 23.0 + pad;
+    float yTop = -cellH * 0.5 + 5.0;
+    float yBot = cellH * 0.5 - 24.0;
+    float xC = lerp(-cellW * 0.5 + marginX, cellW * 0.5 - marginX, rnd.x);
+    float yC = lerp(yTop, yBot, path);
+
+    float2 local = float2((f.x - 0.5) * cellW - xC, (f.y - 0.5) * cellH - yC);
     local.x -= slope * local.y;
 
     float2 q = local / float2(halfW, halfL);
     float rr = length(q);
-    float disc = 1.0 - smoothstep(0.58, 1.10, rr);
+    float soft = lerp(0.10, 0.30, grow);
+    float disc = 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.35, rr);
     if (disc <= 0.0) return;
 
-    float body = disc * (0.72 + 0.28 * (1.0 - saturate(rr * rr)));
-    float alpha = body * peakAlpha * lerp(0.50, 1.0, br);
-    float3 color = lerp(float3(0.66, 0.73, 0.82), float3(0.84, 0.865, 0.89), br);
+    float body = disc * (0.70 + 0.30 * (1.0 - saturate(rr * rr)));
+    float peak = lerp(0.66, 0.28, smoothstep(0.10, 0.85, u)) * lerp(0.65, 1.0, br);
+    float alpha = body * peak * fade;
+
+    float3 coolCol = lerp(float3(0.66, 0.73, 0.82), float3(0.86, 0.885, 0.915), br);
+    float3 warmCol = lerp(float3(0.76, 0.78, 0.80), float3(0.91, 0.885, 0.84), br);
+    float3 color = lerp(coolCol, warmCol, smoothstep(0.74, 0.95, white));
     acc = Over(acc, color, alpha);
 }
-)HLSL"
-R"HLSL(
+
 float4 Snow(float2 p, float t)
 {
     // Mean direction from the Senxue wallpaper: falling down and to the
@@ -307,8 +323,7 @@ float4 Snow(float2 p, float t)
                     2.50, 4.60, 8.2, 16.0, 0.74, 0.74, 2.4, 41.3);
     SnowStreakLayer(acc, p, t, dir, side, 280.0, 740.0, 220.0,
                     4.20, 7.20, 12.0, 26.0, 0.52, 0.70, 3.0, 58.9);
-    SnowBokehLayer(acc, p, t, dir, side, 260.0, 640.0, 195.0,
-                   11.0, 26.0, 0.62, 0.22, 73.2);
+    SnowApproachLayer(acc, p, t, dir, side, 210.0, 230.0, 195.0, 0.70, 73.2);
     return acc;
 }
 
