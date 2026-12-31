@@ -1987,7 +1987,8 @@ struct DockSession::Impl {
     }
     enum class AppMenuCommand : int {
         ActivateWindow = 1, Open, NewWindow, Pin, Unpin, Reveal,
-        MinimizeAll, CloseAll, EndTask, CopyPath, RunAsAdmin, Properties
+        MinimizeAll, CloseAll, EndTask, CopyPath, RunAsAdmin, Properties,
+        OpenIce, DockSettings, CloseDock
     };
 
     bool LocalExistingPath(const std::wstring& path) const {
@@ -2119,7 +2120,11 @@ struct DockSession::Impl {
         }
         case C::Unpin: {
             auto next = prefs;
-            if (dock::Unpin(next, item.path, pathKey) == dock::Change::Changed) Update(next);
+            if (item.kind == dock::Kind::Lume || IsLumePath(item.path)) {
+                if (next.lumeVisible) { next.lumeVisible = false; Update(next); }
+            } else if (dock::Unpin(next, item.path, pathKey) == dock::Change::Changed) {
+                Update(next);
+            }
             break;
         }
         case C::Reveal: {
@@ -2166,6 +2171,18 @@ struct DockSession::Impl {
         }
         case C::RunAsAdmin: InvokeShellVerb(ContextPath(item), L"runas"); break;
         case C::Properties: InvokeShellVerb(ContextPath(item), L"properties"); break;
+        case C::OpenIce:
+            if (openManager) openManager();
+            else if (openSettings) openSettings();
+            break;
+        case C::DockSettings:
+            if (openSettings) openSettings();
+            break;
+        case C::CloseDock: {
+            auto next = prefs;
+            if (next.enabled) { next.enabled = false; Update(next); }
+            break;
+        }
         }
     }
 
@@ -2176,6 +2193,7 @@ struct DockSession::Impl {
         using Command = AppMenuCommand;
         const bool running = item.kind == dock::Kind::Running || item.running;
         const bool pinned = item.kind == dock::Kind::Pinned;
+        const bool iceItem = item.kind == dock::Kind::Lume || IsLumePath(item.path);
         const auto program = item.runningProgram.empty() ? item.path : item.runningProgram;
         const auto scope = pinned ? dock_sources::MatchScope::Pin : dock_sources::MatchScope::Running;
 
@@ -2229,6 +2247,23 @@ struct DockSession::Impl {
             entry.separator = true;
             entries.push_back(std::move(entry));
         };
+
+        if (iceItem) {
+            appearance.title = L"Ice";
+            appearance.subtitle = running ? dock_ui::Text(L"运行中", L"執行中", L"Running") : std::wstring{};
+            add(dock_ui::Text(L"打开 Ice 设置", L"開啟 Ice 設定", L"Open Ice settings"),
+                Command::OpenIce, MenuIcon::Open);
+            add(dock_ui::Text(L"Dock 设置", L"Dock 設定", L"Dock settings"),
+                Command::DockSettings, MenuIcon::Properties);
+            separator();
+            add(dock_ui::Text(L"隐藏 Dock 图标", L"隱藏 Dock 圖示", L"Hide Dock icon"),
+                Command::Unpin, MenuIcon::Unpin);
+            add(dock_ui::Text(L"关闭 Dock", L"關閉 Dock", L"Close Dock"),
+                Command::CloseDock, MenuIcon::Close);
+            const auto result = Menu::Show(owner, point, appearance, std::move(entries));
+            ApplyDockAppMenuResult(item, result);
+            return;
+        }
 
         const HWND foreground = GetForegroundWindow();
         for (const auto& window : windows) {
@@ -2339,8 +2374,8 @@ struct DockSession::Impl {
             return;
         }
         const bool dockAppItem = item &&
-            (item->kind == dock::Kind::Pinned || item->kind == dock::Kind::Running) &&
-            !item->path.empty() && !IsLumePath(item->path);
+            (item->kind == dock::Kind::Pinned || item->kind == dock::Kind::Running ||
+             item->kind == dock::Kind::Lume);
         if (dockAppItem) {
             DockAppMenu(*item, ActiveDock().Handle(), point);
             return;
