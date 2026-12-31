@@ -510,6 +510,7 @@ private:
             }
             break;
         case AnimationFrameMessage:
+            if (!animationClock_.Matches(wParam)) return 0;
             animationClock_.Consumed();
             wallpaperWindow_.Tick(hwnd_);
             InvalidateRect(hwnd_, nullptr, FALSE);

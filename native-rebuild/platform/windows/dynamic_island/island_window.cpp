@@ -3866,6 +3866,7 @@ struct IslandWindow::Impl {
             return 0;
         }
         case FrameMessage:
+            if (!self->clock.Matches(w)) return 0;
             self->clock.Consumed();
             if (self->animating) self->Frame();
             self->ContentTick();

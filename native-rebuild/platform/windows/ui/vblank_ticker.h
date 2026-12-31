@@ -64,7 +64,10 @@ private:
         UINT_PTR, DWORD_PTR data) {
         auto* self = reinterpret_cast<VBlankTicker*>(data);
         if (message == MessageId && self) {
-            if (self->running_) {
+            // Drop frames still queued for a previous run (e.g. after the ticker
+            // was stopped and restarted on another window) so they cannot step
+            // the new animation ahead of its first vblank.
+            if (self->running_ && self->clock_.Matches(static_cast<std::uint64_t>(wp))) {
                 if (self->tick_) self->tick_();
                 self->clock_.Consumed();
             }

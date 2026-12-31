@@ -1168,6 +1168,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         case WM_ACTIVATEAPP:if(!wp&&self->shown&&GetTickCount64()>=self->quietUntil)self->Dismiss();return 0;
         case kDismiss:if(self->shown&&static_cast<cc::PanelWorker::Generation>(wp)==self->workerGeneration)self->Dismiss();return 0;
         case kRevealFrame:
+            if(!self->revealClock.Matches(wp))return 0;
             self->revealClock.Consumed();
             self->Tick();
             return 0;

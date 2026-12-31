@@ -22,20 +22,21 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build-artifacts
-          key: ${{ runner.os }}-cmake-${{ hashFiles('native-rebuild/CMakeLists.txt', 'native-rebuild/CMakePresets.json', 'native-rebuild/cmake/**', 'Build.cmd', 'Build.ps1', 'native-rebuild/platform/windows/material/build-material.ps1') }}-${{ github.run_id }}
+          key: ${{ runner.os }}-cmake-${{ hashFiles('native-rebuild/CMakeLists.txt', 'native-rebuild/CMakePresets.json', 'native-rebuild/cmake/**', 'Build.cmd', 'Build.ps1', 'native-rebuild/platform/windows/material/build-material.ps1') }}
           restore-keys: |
             ${{ runner.os }}-cmake-
       - name: Compile native client and icon host
         shell: cmd
         run: call Build.cmd
-      - name: Run local wallpaper and idle tests
+      - name: Run CI-safe unit tests
         shell: cmd
         working-directory: native-rebuild
         run: |
           for /f "usebackq tokens=*" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%I"
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cmake --build --preset settings-shell --parallel 4 --target lume-weather-effect-test lume-local-visibility-test lume-wallpaper-session-test lume-local-idle-test lume-remake-wallpaper-test lume-wallpaper-favorites-test lume-wallpaper-playlist-test lume-local-settings-file-store-test lume-wallpaper-panel-index-test lume-wallpaper-screen-picker-test lume-wallpaper-settings-page-test || exit /b 1
-          ctest --preset settings-shell --no-tests=error --output-on-failure -R "^(lume-weather-effect-test|lume-local-visibility|lume-wallpaper-visibility-session|lume-local-idle|lume-remake-wallpaper|lume-wallpaper-favorites-test|lume-wallpaper-playlist|lume-local-settings-file-store-test|lume-wallpaper-panel-index|lume-wallpaper-screen-picker|lume-wallpaper-settings-page)$"
+          rem CI test list lives in cmake/SettingsShell.cmake: target lume-ci-tests, ctest label ci
+          cmake --build --preset settings-shell --parallel 4 --target lume-ci-tests || exit /b 1
+          ctest --preset settings-shell --no-tests=error --output-on-failure -L ci
       - name: Stage client files (external runtimes not included)
         shell: pwsh
         run: |

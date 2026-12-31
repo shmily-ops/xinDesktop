@@ -2921,6 +2921,10 @@ struct LaunchpadWindow::Impl {
             }
             break;
         case FrameMessage: {
+            // A frame queued for an earlier run (before Pause/Start on another
+            // target) must not advance the current animation ahead of its own
+            // vblank.
+            if (!self->clock.Matches(w)) return 0;
             // A drag or fullscreen grid paint can span several refreshes.
             // Keep the clock latched until returning so a pending stream of
             // frame messages cannot starve clicks or a rapid reversal.

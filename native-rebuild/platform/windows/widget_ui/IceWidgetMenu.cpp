@@ -1557,22 +1557,22 @@ UINT DockPopup(HWND owner, POINT position, bool frosted, bool none, bool startPi
 {
     using M = IceWidgetMenu;
     std::vector<MenuItem> items {
-        { Text(L"新建收纳", L"新增收納", L"New collection"), 40, MenuKind::Root, MenuIcon::Create },
+        { Text(L"新建收纳", L"新增收納", L"New collection"), M::LaunchpadNewCollectionCommand, MenuKind::Root, MenuIcon::Create },
     };
     if (widgetPresenter) {
         items.push_back({Text(L"外观", L"外觀", L"Appearance"), M::DockAppearanceCommand, MenuKind::Root, MenuIcon::Material});
         items.push_back({Text(L"动画", L"動畫", L"Animation"), M::DockAnimationCommand, MenuKind::Root, MenuIcon::Settings});
     }
     items.push_back({Text(L"材质设置", L"材質設定", L"Material settings"), 0, MenuKind::Material, MenuIcon::Material});
-    if (canPin) items.push_back({Text(L"固定到 Dock", L"固定至 Dock", L"Pin to Dock"), 20, MenuKind::Root, MenuIcon::Pin});
+    if (canPin) items.push_back({Text(L"固定到 Dock", L"固定至 Dock", L"Pin to Dock"), M::DockItemPinCommand, MenuKind::Root, MenuIcon::Pin});
     if (!startPinned) items.push_back({Text(L"添加开始菜单", L"新增開始功能表", L"Add Start menu"), M::AddStartMenu, MenuKind::Root, MenuIcon::Create});
     items.push_back({L"", 0, MenuKind::Root, MenuIcon::None, true});
     items.push_back({Text(L"打开设置", L"開啟設定", L"Open settings"), 11, MenuKind::Root, MenuIcon::Settings});
     if (canCloseWindow) {
-        items.push_back({Text(L"关闭窗口", L"關閉視窗", L"Close window"), 24, MenuKind::Root, MenuIcon::Close});
-        items.push_back({Text(L"结束任务", L"結束工作", L"End task"), 43, MenuKind::Root, MenuIcon::Close});
+        items.push_back({Text(L"关闭窗口", L"關閉視窗", L"Close window"), M::DockItemCloseWindowCommand, MenuKind::Root, MenuIcon::Close});
+        items.push_back({Text(L"结束任务", L"結束工作", L"End task"), M::DockItemEndTaskCommand, MenuKind::Root, MenuIcon::Close});
     }
-    if (canRemove) items.push_back({Text(L"移除图标", L"移除圖示", L"Remove icon"), 21, MenuKind::Root, MenuIcon::Close});
+    if (canRemove) items.push_back({Text(L"移除图标", L"移除圖示", L"Remove icon"), M::DockItemUnpinCommand, MenuKind::Root, MenuIcon::Close});
     items.push_back({Text(L"关闭 Dock", L"關閉 Dock", L"Close Dock"), 1, MenuKind::Root, MenuIcon::Close});
     MenuState state;
     state.items = std::move(items);
@@ -1615,42 +1615,42 @@ UINT IceWidgetMenu::ShowDockItem(HWND owner, POINT position, bool pinned, bool r
         (!wcscmp(ownerClass, lume::window_ids::LaunchpadClass) || !wcscmp(ownerClass, lume::window_ids::CollectionPopupClass))) {
         std::vector<Action> actions;
         actions.push_back({pinned ? Text(L"移除图标", L"移除圖示", L"Remove icon") :
-            Text(L"固定到 Dock", L"固定至 Dock", L"Pin to Dock"), pinned ? 21u : 20u});
-        if (canReveal) actions.push_back({Text(L"打开所在位置", L"開啟所在位置", L"Open file location"), 22});
+            Text(L"固定到 Dock", L"固定至 Dock", L"Pin to Dock"), pinned ? DockItemUnpinCommand : DockItemPinCommand});
+        if (canReveal) actions.push_back({Text(L"打开所在位置", L"開啟所在位置", L"Open file location"), DockItemRevealCommand});
         if (inCollection) {
             actions.push_back({L"", 0});
-            actions.push_back({Text(L"移出收纳", L"移出收納", L"Remove from collection"), 42});
+            actions.push_back({Text(L"移出收纳", L"移出收納", L"Remove from collection"), DockItemRemoveFromCollectionCommand});
         } else if (removable) {
             actions.push_back({L"", 0});
-            actions.push_back({Text(L"从启动台移除", L"從啟動台移除", L"Remove from Launchpad"), 23});
+            actions.push_back({Text(L"从启动台移除", L"從啟動台移除", L"Remove from Launchpad"), DockItemRemoveFromLaunchpadCommand});
         }
         if (runningItem) {
             actions.push_back({L"", 0});
-            actions.push_back({Text(L"关闭窗口", L"關閉視窗", L"Close window"), 24});
-            actions.push_back({Text(L"结束任务", L"結束工作", L"End task"), 43});
+            actions.push_back({Text(L"关闭窗口", L"關閉視窗", L"Close window"), DockItemCloseWindowCommand});
+            actions.push_back({Text(L"结束任务", L"結束工作", L"End task"), DockItemEndTaskCommand});
         }
         return ShowLaunchpadMenu(owner, position, actions);
     }
     std::vector<MenuItem> items;
     if (!pinned)
-        items.push_back({ Text(L"固定到 Dock", L"固定至 Dock", L"Pin to Dock"), 20, MenuKind::Root, MenuIcon::Pin });
+        items.push_back({ Text(L"固定到 Dock", L"固定至 Dock", L"Pin to Dock"), DockItemPinCommand, MenuKind::Root, MenuIcon::Pin });
     else
-        items.push_back({ Text(L"移除图标", L"移除圖示", L"Remove icon"), 21, MenuKind::Root, MenuIcon::Close });
-    if (canReveal) items.push_back({ Text(L"打开所在位置", L"開啟所在位置", L"Open file location"), 22, MenuKind::Root, MenuIcon::Position });
+        items.push_back({ Text(L"移除图标", L"移除圖示", L"Remove icon"), DockItemUnpinCommand, MenuKind::Root, MenuIcon::Close });
+    if (canReveal) items.push_back({ Text(L"打开所在位置", L"開啟所在位置", L"Open file location"), DockItemRevealCommand, MenuKind::Root, MenuIcon::Position });
     if (inCollection)
     {
         items.push_back({ L"", 0, MenuKind::Root, MenuIcon::None, true });
-        items.push_back({ Text(L"移出收纳", L"移出收納", L"Remove from collection"), 42, MenuKind::Root, MenuIcon::Close });
+        items.push_back({ Text(L"移出收纳", L"移出收納", L"Remove from collection"), DockItemRemoveFromCollectionCommand, MenuKind::Root, MenuIcon::Close });
     }
     else if (removable)
     {
         items.push_back({ L"", 0, MenuKind::Root, MenuIcon::None, true });
-        items.push_back({ Text(L"从启动台移除", L"從啟動台移除", L"Remove from Launchpad"), 23, MenuKind::Root, MenuIcon::Close });
+        items.push_back({ Text(L"从启动台移除", L"從啟動台移除", L"Remove from Launchpad"), DockItemRemoveFromLaunchpadCommand, MenuKind::Root, MenuIcon::Close });
     }
     if (runningItem) {
         items.push_back({ L"", 0, MenuKind::Root, MenuIcon::None, true });
-        items.push_back({ Text(L"关闭窗口", L"關閉視窗", L"Close window"), 24, MenuKind::Root, MenuIcon::Close });
-        items.push_back({ Text(L"结束任务", L"結束工作", L"End task"), 43, MenuKind::Root, MenuIcon::Close });
+        items.push_back({ Text(L"关闭窗口", L"關閉視窗", L"Close window"), DockItemCloseWindowCommand, MenuKind::Root, MenuIcon::Close });
+        items.push_back({ Text(L"结束任务", L"結束工作", L"End task"), DockItemEndTaskCommand, MenuKind::Root, MenuIcon::Close });
     }
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items);
 }
@@ -1706,27 +1706,27 @@ UINT ShowLaunchpadMenu(HWND owner, POINT position, const std::vector<IceWidgetMe
 UINT IceWidgetMenu::ShowLaunchpadAdd(HWND owner, POINT position)
 {
     return ShowLaunchpadMenu(owner, position, {
-        { Text(L"添加文件", L"新增檔案", L"Add files"), 30 },
-        { Text(L"新建收纳", L"新增收納", L"New collection"), 40 }
+        { Text(L"添加文件", L"新增檔案", L"Add files"), LaunchpadAddFilesCommand },
+        { Text(L"新建收纳", L"新增收納", L"New collection"), LaunchpadNewCollectionCommand }
     });
 }
 
 UINT IceWidgetMenu::ShowLaunchpadCollection(HWND owner, POINT position, bool dockActions, bool pinned)
 {
     std::vector<Action> items {
-        { Text(L"重命名", L"重新命名", L"Rename"), 40 },
+        { Text(L"重命名", L"重新命名", L"Rename"), LaunchpadRenameCollectionCommand },
         { L"", 0 },
-        { Text(L"删除收纳", L"刪除收納", L"Delete collection"), 41 }
+        { Text(L"删除收纳", L"刪除收納", L"Delete collection"), LaunchpadDeleteCollectionCommand }
     };
-    if (dockActions) items.insert(items.begin(), {pinned ? Text(L"从 Dock 移除", L"從 Dock 移除", L"Remove from Dock") : Text(L"添加到 Dock", L"新增至 Dock", L"Add to Dock"), pinned ? 45u : 44u});
+    if (dockActions) items.insert(items.begin(), {pinned ? Text(L"从 Dock 移除", L"從 Dock 移除", L"Remove from Dock") : Text(L"添加到 Dock", L"新增至 Dock", L"Add to Dock"), pinned ? LaunchpadRemoveFromDockCommand : LaunchpadAddToDockCommand});
     return ShowLaunchpadMenu(owner, position, items);
 }
 
 UINT IceWidgetMenu::ShowLaunchpadAddKind(HWND owner, POINT position)
 {
     return ShowLaunchpadMenu(owner, position, {
-        { Text(L"文件…", L"檔案…", L"File…"), 30 },
-        { Text(L"文件夹…", L"資料夾…", L"Folder…"), 31 }
+        { Text(L"文件…", L"檔案…", L"File…"), LaunchpadAddFilesCommand },
+        { Text(L"文件夹…", L"資料夾…", L"Folder…"), LaunchpadAddFolderCommand }
     });
 }
 

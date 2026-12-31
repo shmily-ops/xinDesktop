@@ -135,12 +135,7 @@ add_executable(LumeSettingsShell WIN32 apps/settings-shell/main.cpp
   apps/settings-shell/settings_tray.cpp
   platform/windows/shell_activation.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/remake.rc")
-if(LUME_BUILD_SETTINGS_SHELL_ONLY)
-  set_target_properties(LumeSettingsShell PROPERTIES OUTPUT_NAME IceShell)
-else()
-  # The full comparison build also contains the original IceShell target.
-  set_target_properties(LumeSettingsShell PROPERTIES OUTPUT_NAME LumeRemake)
-endif()
+set_target_properties(LumeSettingsShell PROPERTIES OUTPUT_NAME IceShell)
 if(MSVC)
   target_sources(LumeSettingsShell PRIVATE apps/settings-shell/memory.manifest)
 endif()
@@ -439,4 +434,41 @@ if(BUILD_TESTING)
   if(TARGET lume-application-settings-session-test)
     add_test(NAME lume-remake-startup-preferences COMMAND lume-application-settings-session-test --startup-isolation-only)
   endif()
+endif()
+
+# Curated headless-safe subset that CI builds and runs. This block is the single
+# source of truth: .github/workflows/windows-build.yml builds `lume-ci-tests`
+# and runs `ctest -L ci`, so adding a test here is enough.
+if(BUILD_TESTING AND LUME_BUILD_SETTINGS_SHELL_ONLY)
+  set(lume_ci_tests
+    lume-weather-effect-test
+    lume-local-visibility
+    lume-wallpaper-visibility-session
+    lume-local-idle
+    lume-remake-wallpaper
+    lume-wallpaper-favorites-test
+    lume-wallpaper-playlist
+    lume-local-settings-file-store-test
+    lume-wallpaper-panel-index
+    lume-wallpaper-screen-picker
+    lume-wallpaper-settings-page)
+  foreach(test_name IN LISTS lume_ci_tests)
+    get_test_property(${test_name} LABELS _lume_test_labels)
+    if(NOT _lume_test_labels)
+      set(_lume_test_labels "isolated;wallpaper")
+    endif()
+    set_tests_properties(${test_name} PROPERTIES LABELS "${_lume_test_labels};ci")
+  endforeach()
+  add_custom_target(lume-ci-tests DEPENDS
+    lume-weather-effect-test
+    lume-local-visibility-test
+    lume-wallpaper-session-test
+    lume-local-idle-test
+    lume-remake-wallpaper-test
+    lume-wallpaper-favorites-test
+    lume-wallpaper-playlist-test
+    lume-local-settings-file-store-test
+    lume-wallpaper-panel-index-test
+    lume-wallpaper-screen-picker-test
+    lume-wallpaper-settings-page-test)
 endif()

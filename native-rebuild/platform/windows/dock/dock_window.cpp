@@ -2140,6 +2140,7 @@ struct DockWindow::Impl {
             if (!self->recycling.started) self->clock.Pause();
             return 0;
         case FrameMessage: {
+            if (!self->clock.Matches(w)) return 0;
             if (!self->visible || self->hiddenByLaunchpad) { self->clock.Pause(); return 0; }
             const bool tintMoving = self->launchpadReturnTint.Active(ui::MotionValue::Clock::now());
             const bool moving = self->Step();

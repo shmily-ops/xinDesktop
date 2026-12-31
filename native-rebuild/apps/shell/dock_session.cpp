@@ -75,12 +75,18 @@ constexpr ULONGLONG MotionHealthMs = 10000, MotionBackoffMs = 30000;
 constexpr UINT EdgeSummonDwellMs = 150;
 constexpr int SummonHotkeyId = 0x7b6;
 constexpr int LaunchpadHotkeyId = 0x7b7;
-// IceWidgetMenu command codes for the Dock menus.
+// IceWidgetMenu command codes for the Dock menus. Launchpad and Dock item codes
+// come from IceWidgetMenu itself, so one value means one action everywhere.
 enum Command : UINT {
-    Close = 1, CloseWindow = 24, NoMaterial = 7, Liquid = 8, Frosted = 9, Settings = 11,
-    Pin = 20, Unpin = 21, Reveal = 22, RemoveAdded = 23, AddFiles = 30, AddFolders = 31,
-    NewCollectionCommand = 40, RenameCollectionCommand = 40, DeleteCollectionCommand = 41,
-    RemoveFromCollectionCommand = 42, EndTaskCommand = 43
+    Close = 1, CloseWindow = IceWidgetMenu::DockItemCloseWindowCommand, NoMaterial = 7, Liquid = 8, Frosted = 9, Settings = 11,
+    Pin = IceWidgetMenu::DockItemPinCommand, Unpin = IceWidgetMenu::DockItemUnpinCommand,
+    Reveal = IceWidgetMenu::DockItemRevealCommand, RemoveAdded = IceWidgetMenu::DockItemRemoveFromLaunchpadCommand,
+    AddFiles = IceWidgetMenu::LaunchpadAddFilesCommand, AddFolders = IceWidgetMenu::LaunchpadAddFolderCommand,
+    NewCollectionCommand = IceWidgetMenu::LaunchpadNewCollectionCommand,
+    RenameCollectionCommand = IceWidgetMenu::LaunchpadRenameCollectionCommand,
+    DeleteCollectionCommand = IceWidgetMenu::LaunchpadDeleteCollectionCommand,
+    RemoveFromCollectionCommand = IceWidgetMenu::DockItemRemoveFromCollectionCommand,
+    EndTaskCommand = IceWidgetMenu::DockItemEndTaskCommand
 };
 const char* MaterialStatus(WidgetMaterialState state) {
     switch (state) {
@@ -2543,8 +2549,8 @@ struct DockSession::Impl {
         if (stopped || !ready || !launchpad.Visible() || (pendingMenu && pendingMenu->FromLaunchpad())) return;
         if (entry.collection) {
             const UINT command = Menu([&] { return IceWidgetMenu::ShowLaunchpadCollection(launchpad.Handle(), point, true, OnDock(entry.collectionId)); });
-            if (command == 44) { auto next = prefs; if (dock::PinCollection(next, entry.collectionId, pathKey) == dock::Change::Changed) Update(next); }
-            else if (command == 45) {
+            if (command == IceWidgetMenu::LaunchpadAddToDockCommand) { auto next = prefs; if (dock::PinCollection(next, entry.collectionId, pathKey) == dock::Change::Changed) Update(next); }
+            else if (command == IceWidgetMenu::LaunchpadRemoveFromDockCommand) {
                 auto next = prefs;
                 next.dockCollections.erase(std::remove(next.dockCollections.begin(), next.dockCollections.end(), entry.collectionId), next.dockCollections.end());
                 Update(next);

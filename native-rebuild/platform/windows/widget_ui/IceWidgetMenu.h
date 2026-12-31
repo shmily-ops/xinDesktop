@@ -57,7 +57,25 @@ public:
     static UINT ShowDock(HWND owner, POINT position, bool frosted, bool none = false, bool startPinned = true, bool acrylicAvailable = false, bool acrylic = false);
     // Dynamic island: 8/9 material, 7 none, 11 settings, 12 countdown edit, 1 close.
     static UINT ShowIsland(HWND owner, POINT position, bool frosted, bool none, bool editCountdown, bool acrylicAvailable = false, bool acrylic = false);
-    // Dock or launchpad item: 20 pin, 21 unpin, 22 open location, 23 remove from launchpad.
+    // Dock item and launchpad menus. Their command ids travel back to
+    // DockSession as plain UINTs, so every action owns one distinct value and
+    // producers and consumers both spell the constant instead of a literal.
+    static constexpr UINT DockItemPinCommand = 20;
+    static constexpr UINT DockItemUnpinCommand = 21;
+    static constexpr UINT DockItemRevealCommand = 22;
+    static constexpr UINT DockItemRemoveFromLaunchpadCommand = 23;
+    static constexpr UINT DockItemCloseWindowCommand = 24;
+    static constexpr UINT DockItemRemoveFromCollectionCommand = 42;
+    static constexpr UINT DockItemEndTaskCommand = 43;
+    static constexpr UINT LaunchpadAddFilesCommand = 30;
+    static constexpr UINT LaunchpadAddFolderCommand = 31;
+    static constexpr UINT LaunchpadRenameCollectionCommand = 40;
+    static constexpr UINT LaunchpadDeleteCollectionCommand = 41;
+    static constexpr UINT LaunchpadAddToDockCommand = 44;
+    static constexpr UINT LaunchpadRemoveFromDockCommand = 45;
+    static constexpr UINT LaunchpadNewCollectionCommand = 46;
+    // Opening a Dock item returns the item commands above (or the Dock
+    // commands) and, with dockActions, the collection commands above.
     static UINT ShowDockItem(HWND owner, POINT position, bool pinned, bool removable,
                              bool inCollection = false, bool dockActions = false, bool frosted = false, bool none = false,
                               bool runningItem = false, bool startPinned = true, bool acrylicAvailable = false, bool acrylic = false,
@@ -66,7 +84,8 @@ public:
     // followed by a small file/folder choice for the add entry.
     static UINT ShowLaunchpadAdd(HWND owner, POINT position);
     static UINT ShowLaunchpadAddKind(HWND owner, POINT position);
-    // Launchpad collection tile: 40 rename, 41 delete (contents return to the grid).
+    // Launchpad collection tile: rename, delete (contents return to the grid),
+    // and optionally add to / remove from the Dock.
     static UINT ShowLaunchpadCollection(HWND owner, POINT position, bool dockActions = false, bool pinned = false);
 	struct Action { std::wstring label; UINT command=0; bool enabled=true; };
 	// Application menus are explicitly invoked tools (for example the tray),

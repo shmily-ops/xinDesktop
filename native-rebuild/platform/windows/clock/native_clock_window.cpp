@@ -454,6 +454,7 @@ LRESULT CALLBACK NativeClockWindow::WindowProc(HWND window,UINT message,WPARAM w
     case WM_MOUSEACTIVATE: desktop_level::Select(window);return MA_ACTIVATE;
     case WM_ERASEBKGND: return 1;
     case kFlipFrame:
+        if(!self->flipClock_.Matches(wparam))return 0;
         self->flipClock_.Consumed();
         self->Paint();
         return 0;
