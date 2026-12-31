@@ -35,7 +35,9 @@ namespace lume_materials {
 //   (lume_studio_shape::ShadowReach, 90 CSS px at the defaults, at most 160);
 //   the engine draws that far.
 // - Pointer press deformation and the readability veil of the retired classic
-//   liquid shader are not implemented.
+//   liquid shader are not implemented. The trailing pointer light drives a
+//   small two-lobe rim specular that is zero at rest; the 8-bit output uses
+//   the same interleaved-gradient quantisation dither as the frosted path.
 constexpr char kLiquidGlassStudioPixelShader[] = R"(Texture2D desktopTexture : register(t0);
 SamplerState linearClamp : register(s0);
 cbuffer GlassConstants : register(b0) {
@@ -423,6 +425,29 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     angular = saturate(pow(max(angular, 0.0), 0.1 + glareControl2.x * 2.0));
     float3 glare = glareTint(lerp(refracted, tint, tintControl.a * 0.5), angular * geometry);
     colour = lerp(colour, glare, angular * geometry * normalLength);
+
+    // Pointer-following specular: the soft light spring in GlassInteraction
+    // glides the highlight around the rim. At its rest position the extra
+    // contribution is zero, so the fixed studio key remains the baseline.
+    // Two lobes give a tight glint and a broader sheen; both fade out with the
+    // existing glare strength and only act on the curved rim.
+    float2 restLight = float2(-0.62, -0.85);
+    float2 pointerLight = motion.zw;
+    float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
+    float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
+    [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
+      float2 pointerUp = float2(pointerLight.x, -pointerLight.y);
+      float pointerLength = length(pointerUp);
+      float2 pointerDirection = pointerLength > 0.05
+          ? pointerUp / pointerLength
+          : normalize(float2(restLight.x, -restLight.y));
+      float facingPointer = saturate(dot(facing, pointerDirection));
+      float tightLobe = pow(facingPointer, 42.0);
+      float broadLobe = pow(facingPointer, 7.0);
+      float pointerSpec = (tightLobe * 0.26 + broadLobe * 0.055)
+          * geometry * pointerActivity * glareControl.y;
+      colour += float3(1.0, 0.99, 0.975) * pointerSpec * 0.72;
+    }
   }
 
   // Dark edge: darkest where the light leaves the rim, over range (and its
@@ -447,7 +472,16 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   colour = saturate(colour * (1.0 - saturate(darkEdge)));
 
   float alpha = coverage * saturate(direct.a);
-  return float4(colour * alpha, alpha) + outside * (1.0 - alpha);
+  float4 result = float4(colour * alpha, alpha) + outside * (1.0 - alpha);
+  // Interleaved gradient noise: stable sub-LSB quantisation dither for the
+  // 8-bit output, matching the frosted path. Large dark translucent glasses
+  // and soft shadows otherwise show bands across their gradient.
+  float2 pixel = floor(screenPoint);
+  float pattern = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+  float3 threshold = frac(pattern + float3(0.0, 0.381966, 0.618034));
+  float3 dithered = floor(saturate(result.rgb) * 255.0 + threshold) / 255.0;
+  float ditheredAlpha = floor(saturate(result.a) * 255.0 + pattern) / 255.0;
+  return float4(min(dithered, ditheredAlpha), ditheredAlpha);
 }
 )";
 
