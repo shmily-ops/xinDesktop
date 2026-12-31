@@ -287,6 +287,9 @@ bool DockController::SummonHotkeyRegistered() const {
 bool DockController::LaunchpadHotkeyRegistered() const {
     return session_ && session_->LaunchpadHotkeyRegistered();
 }
+void DockController::SetLaunchpadHotkeyCapturing(bool capturing) {
+    if (session_) session_->SetLaunchpadHotkeyCapturing(capturing);
+}
 
 std::optional<shell::NowPlaying> DockController::NowPlaying() {
     if (!media_) return {};
