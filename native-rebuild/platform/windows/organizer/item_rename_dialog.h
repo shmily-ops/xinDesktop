@@ -48,6 +48,9 @@ public:
         const auto window = CreateWindowExW(WS_EX_DLGMODALFRAME, cls.lpszClassName,
             dialog.Text(L"重命名", L"重新命名", L"Rename"), style, x, y, width, height, owner, nullptr, instance, &dialog);
         if (!window) return;
+        dialog.owner = owner;
+        dialog.disableOwner = IsWindowEnabled(owner) != FALSE;
+        dialog.foreground.RecordForeground(window);
         LOGFONTW font{};
         font.lfHeight = -px(14);
         wcscpy_s(font.lfFaceName, L"Segoe UI");
@@ -69,17 +72,16 @@ public:
         dialog.status = control(L"STATIC", L"", 0, 101, 16, 68, 378, 30);
         control(L"BUTTON", dialog.Text(L"确定", L"確定", L"OK"), WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 222, 108, 80, 28);
         control(L"BUTTON", dialog.Text(L"取消", L"取消", L"Cancel"), WS_TABSTOP, IDCANCEL, 314, 108, 80, 28);
-        const bool disableOwner = IsWindowEnabled(owner) != FALSE;
-        if (disableOwner) EnableWindow(owner, FALSE);
+        if (dialog.disableOwner) EnableWindow(owner, FALSE);
         ShowWindow(window, SW_SHOW);
-        ForegroundLease::TakeForeground(window);
+        dialog.foreground.Activate();
         SetFocus(dialog.edit);
         const auto dot = name.find_last_of(L'.');
         SendMessageW(dialog.edit, EM_SETSEL, 0, !shortcut && !(attributes & FILE_ATTRIBUTE_DIRECTORY) &&
             dot != name.npos && dot > 0 ? dot : name.size());
         MSG message{};
         bool quit = false;
-        while (IsWindow(window)) {
+        while (IsWindow(window) && !dialog.done) {
             const int received = GetMessageW(&message, nullptr, 0, 0);
             if (received <= 0) { quit = received == 0; break; }
             if (message.hwnd == dialog.edit && dialog.composing) {
@@ -96,9 +98,10 @@ public:
                 DispatchMessageW(&message);
             }
         }
+        if (dialog.disableOwner && IsWindow(owner)) EnableWindow(owner, TRUE);
+        if (dialog.done && GetForegroundWindow() == window) dialog.foreground.Release();
+        else dialog.foreground.Reset();
         if (IsWindow(window)) DestroyWindow(window);
-        if (disableOwner && IsWindow(owner)) EnableWindow(owner, TRUE);
-        if (IsWindow(owner) && IsWindowVisible(owner)) ForegroundLease::TakeForeground(owner);
         if (textFont) DeleteObject(textFont);
         if (quit) PostQuitMessage(static_cast<int>(message.wParam));
     }
@@ -120,9 +123,11 @@ public:
         }, reinterpret_cast<LPARAM>(values));
     }
 private:
-    HWND edit = nullptr, status = nullptr;
+    HWND window = nullptr, owner = nullptr, edit = nullptr, status = nullptr;
     WNDPROC editProcedure = nullptr;
     bool english = false, traditional = false, submitting = false, composing = false, failed = false;
+    bool disableOwner = false, done = false;
+    ForegroundLease foreground;
     std::function<bool(const std::wstring&)> commit;
     const wchar_t* Text(const wchar_t* simplified, const wchar_t* traditionalText, const wchar_t* englishText) const {
         return english ? englishText : traditional ? traditionalText : simplified;
@@ -145,6 +150,7 @@ private:
         auto* self = reinterpret_cast<ItemRenameDialog*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (message == WM_NCCREATE) {
             self = static_cast<ItemRenameDialog*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+            self->window = window;
             SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (self && message == WM_COMMAND && LOWORD(w) == IDOK && !self->submitting) {
@@ -153,7 +159,7 @@ private:
             self->submitting = true;
             const bool saved = self->commit && self->commit(text);
             self->submitting = false;
-            if (saved) DestroyWindow(window);
+            if (saved) self->done = true;
             else {
                 self->failed = true;
                 self->ShowFailure();
@@ -162,7 +168,7 @@ private:
             return 0;
         }
         if (self && ((message == WM_COMMAND && LOWORD(w) == IDCANCEL) || message == WM_CLOSE)) {
-            DestroyWindow(window);
+            self->done = true;
             return 0;
         }
         return DefWindowProcW(window, message, w, l);

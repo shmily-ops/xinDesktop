@@ -1,5 +1,6 @@
 #include "platform/windows/calendar/calendar_todo_editor.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/calendar/calendar_todo_draft.h"
 #include "platform/windows/calendar/calendar_todo_picker.h"
 #include "platform/windows/calendar/calendar_todo_form_layout.h"
@@ -42,6 +43,7 @@ struct CalendarTodoEditor::Impl : std::enable_shared_from_this<Impl> {
     std::wstring feedback;
     std::unique_ptr<CalendarTodoDraft> draft;
     std::unique_ptr<todo_ui::Surface> surface;
+    ForegroundLease foreground;
     CalendarTodoPicker picker;
     Save save;
     Closed closed;
@@ -117,6 +119,9 @@ struct CalendarTodoEditor::Impl : std::enable_shared_from_this<Impl> {
         picker.Close(false);
         window=nullptr;
         ownerWasEnabled=false;
+        if(enable&&IsWindow(oldOwner))EnableWindow(oldOwner,TRUE);
+        const bool canRestore=restore&&IsWindow(oldOwner)&&IsWindowEnabled(oldOwner);
+        if(canRestore&&old&&IsWindow(old)&&GetForegroundWindow()==old)foreground.Release();else foreground.Reset();
         if(old) {
             SetWindowLongPtrW(old,GWLP_USERDATA,0);
             if(form)SetWindowLongPtrW(form,GWLP_USERDATA,0);
@@ -126,11 +131,7 @@ struct CalendarTodoEditor::Impl : std::enable_shared_from_this<Impl> {
         form=nullptr;viewport=nullptr;title=nullptr;notes=nullptr;
         pendingAction=0;pendingSource=nullptr;
         tabs.clear();surface.reset();save={};nowProvider={};
-        if(enable&&IsWindow(oldOwner))EnableWindow(oldOwner,TRUE);
-        if(restore&&IsWindow(oldOwner)&&IsWindowEnabled(oldOwner)) {
-            SetActiveWindow(oldOwner);
-            SetFocus(IsWindow(focus)?focus:oldOwner);
-        }
+        if(canRestore)SetFocus(IsWindow(focus)?focus:oldOwner);
         closing=false;
         if(notify)notify();
     }
@@ -175,6 +176,7 @@ struct CalendarTodoEditor::Impl : std::enable_shared_from_this<Impl> {
         Position();Refresh();
         surface->Attach(window);
         if(!WatchOutside())return false;
+        foreground.RecordForeground(window);
         ownerWasEnabled=IsWindowEnabled(owner)!=FALSE;
         if(ownerWasEnabled)EnableWindow(owner,FALSE);
         surface->Show(title);

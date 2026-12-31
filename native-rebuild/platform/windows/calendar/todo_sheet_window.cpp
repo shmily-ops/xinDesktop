@@ -138,6 +138,7 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
     Json draft,original;
     std::wstring feedback;
     std::unique_ptr<todo_ui::Surface> surface;
+    ForegroundLease foreground;
     CalendarTodoPicker picker{true,en?"en":tw?"zh-TW":"zh-CN"};
     int activePicker=0;
     std::map<int,SYSTEMTIME> dates;
@@ -849,10 +850,12 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
         if(timer||window){formTicker.Stop();timer=false;}
         const auto old=window,oldOwner=owner,focus=returnFocus;const bool enable=ownerWasEnabled;auto notify=std::move(closed);picker.Close(false);
         window=nullptr;ownerWasEnabled=false;
+        if(enable&&IsWindow(oldOwner))EnableWindow(oldOwner,TRUE);
+        const bool canRestore=restore&&IsWindow(oldOwner)&&IsWindowEnabled(oldOwner);
+        if(canRestore&&old&&IsWindow(old)&&GetForegroundWindow()==old)foreground.Release();else foreground.Reset();
         if(old){SetWindowLongPtrW(old,GWLP_USERDATA,0);if(form)SetWindowLongPtrW(form,GWLP_USERDATA,0);if(viewport)SetWindowLongPtrW(viewport,GWLP_USERDATA,0);DestroyWindow(old);}
         form=nullptr;viewport=nullptr;tabs.clear();steps.clear();surface.reset();save={};nowProvider={};
-        if(enable&&IsWindow(oldOwner))EnableWindow(oldOwner,TRUE);
-        if(restore&&IsWindow(oldOwner)&&IsWindowEnabled(oldOwner)){SetActiveWindow(oldOwner);SetFocus(IsWindow(focus)?focus:oldOwner);}
+        if(canRestore)SetFocus(IsWindow(focus)?focus:oldOwner);
         if(notify)notify();
     }
     void Handle(const std::string& text) {
@@ -983,11 +986,12 @@ bool TodoSheetWindow::Open(HINSTANCE instance,HWND owner,RECT host,unsigned dpi,
     ConfigureRoundedWindow(state->window,kRadius*dpi/96.f,true);
     if(!state->CreateControls()){state->closed={};state->Close(false);impl_.reset();return false;}
     state->SyncShortcut();state->layoutMoving=true;state->Transition(false);
-    state->initializing=false;state->ownerWasEnabled=IsWindowEnabled(owner)!=FALSE;
+    state->initializing=false;state->foreground.RecordForeground(state->window);
+    state->ownerWasEnabled=IsWindowEnabled(owner)!=FALSE;
     if(state->ownerWasEnabled)EnableWindow(owner,FALSE);
     const auto window=state->window;state->surface->AttachOpaque(window,kRadius,origin);state->surface->Show(state->Get(Title));
     if(state->closing||!IsWindow(window))return false;
-    ForegroundLease::TakeForeground(window);SetFocus(state->Get(Title));
+    state->foreground.Activate();SetFocus(state->Get(Title));
     return true;
 }
 void TodoSheetWindow::Close(bool restore){auto state=std::move(impl_);if(state)state->Close(restore);}
