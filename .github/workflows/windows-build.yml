@@ -27,14 +27,7 @@ jobs:
             ${{ runner.os }}-cmake-
       - name: Compile native client and icon host
         shell: cmd
-        run: |
-          call Build.cmd > build-output.log 2>&1
-          set "RC=%ERRORLEVEL%"
-          type build-output.log
-          if not "%RC%"=="0" (
-            pwsh -NoProfile -Command "Get-Content build-output.log | Select-String -Pattern 'error C|fatal error|error LNK|FAILED' | Select-Object -First 20 | ForEach-Object { Write-Host ('::error::' + $_.Line) }"
-            exit /b %RC%
-          )
+        run: call Build.cmd
       - name: Run local wallpaper and idle tests
         shell: cmd
         working-directory: native-rebuild

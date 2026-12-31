@@ -176,7 +176,7 @@ inline bool DesktopIsFront(HWND host) {
         if (InDesktopLayer(window)) continue;
         DWORD pid = 0; GetWindowThreadProcessId(window, &pid);
         if (pid == GetCurrentProcessId()) return false;  // manager/music/launchpad
-        if (ShellDesktop(window)) {
+        if (window_layer::ShellDesktop(window)) {
             if (window == GetShellWindow() ||
                 FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr)) return true;
             continue;
