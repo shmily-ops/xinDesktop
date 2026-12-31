@@ -53,38 +53,14 @@ float3 tapKnown(float2 samplePoint, float3 fallback, float level) {
   float4 tap = desktopTexture.SampleLevel(linearClamp, sampleUv(samplePoint), level);
   return lerp(fallback, tap.rgb / max(tap.a, 0.0001), saturate(tap.a));
 }
-float3 blurredBackground(float2 samplePoint, float3 fallback) {
-  float radius = blurControl.x;
-  [branch] if (radius <= 1.5) {
-    const float centre = 0.978265 * 0.978265;
-    const float side = 0.978265 * 0.010868;
-    float3 sum = tapKnown(samplePoint, fallback, 0.0) * centre;
-    sum += tapKnown(samplePoint + float2(1.0, 0.0), fallback, 0.0) * side;
-    sum += tapKnown(samplePoint - float2(1.0, 0.0), fallback, 0.0) * side;
-    sum += tapKnown(samplePoint + float2(0.0, 1.0), fallback, 0.0) * side;
-    sum += tapKnown(samplePoint - float2(0.0, 1.0), fallback, 0.0) * side;
-    return sum / (centre + 4.0 * side);
-  }
-  float sigma = radius / 3.0;
+// Liquid glass keeps a readable backdrop: one mip level (texel width = one
+// sigma) plus a 5-tap cross at that level. This stays cheap like v3's
+// original path, but uses sigma = radius/3 rather than a coarse mip tied to
+// radius, so the wallpaper detail is not flattened into a milky slab.
+float3 softBackground(float2 samplePoint, float3 fallback, float radius) {
+  float sigma = max(radius / 3.0, 0.5);
   float level = max(log2(sigma), 0.0);
-  static const float weights[3] = {1.0, 0.60653066, 0.13533528};
-  float3 sum = float3(0.0, 0.0, 0.0);
-  float total = 0.0;
-  for (int y = -2; y <= 2; y++) {
-    for (int x = -2; x <= 2; x++) {
-      float weight = weights[abs(x)] * weights[abs(y)];
-      sum += tapKnown(samplePoint + float2(float(x), float(y)) * sigma, fallback, level) * weight;
-      total += weight;
-    }
-  }
-  return sum / total;
-}
-// Regular liquid glass pre-blurs the scene behind the pane. One mip level plus
-// a small cross at that level gives a smooth low-frequency base for 5 taps
-// instead of the 25-tap large-kernel path used by the frosted material.
-float3 softBackground(float2 samplePoint, float3 fallback, float radiusPx) {
-  float level = max(log2(max(radiusPx, 1.0)), 0.0);
-  float stepPx = max(radiusPx * 0.5, 1.0);
+  float stepPx = max(sigma, 0.6);
   float3 sum = tapKnown(samplePoint, fallback, level) * 0.40;
   sum += tapKnown(samplePoint + float2(stepPx, 0.0), fallback, level) * 0.15;
   sum += tapKnown(samplePoint - float2(stepPx, 0.0), fallback, level) * 0.15;
@@ -231,15 +207,15 @@ float shadowAt(float2 q, float2 halfSize, float radius, float dpi) {
 }
 float3 shadedBackground(float2 q, float2 screenPoint, float2 offsetUp, float blurMix, float2 halfSize, float radius, float dpi, float3 fallback) {
   float2 samplePoint = screenPoint + float2(offsetUp.x, -offsetUp.y);
+  float regularRadius = max(blurControl.x, 2.5 * dpi);
+  float3 soft = softBackground(samplePoint, fallback, regularRadius);
   float3 colour;
-  float regularRadius = max(blurControl.x, 4.5 * dpi);
   [branch] if (blurMix >= 0.999) {
-    colour = softBackground(samplePoint, fallback, regularRadius);
+    colour = soft;
   } else if (blurControl.x > 1.5) {
-    colour = lerp(tapKnown(samplePoint, fallback, 0.0), blurredBackground(samplePoint, fallback), blurMix);
+    colour = lerp(tapKnown(samplePoint, fallback, 0.0), soft, blurMix);
   } else {
     float3 sharp = tapKnown(samplePoint, fallback, 0.0);
-    float3 soft = softBackground(samplePoint, fallback, regularRadius);
     colour = lerp(sharp, soft, blurMix);
   }
   colour = gradeBackground(saturate(colour - shadowAt(q + offsetUp, halfSize, radius, dpi)));
@@ -379,7 +355,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     // contour instead of a uniform 1 px white stroke.
     float2 keyLight2D = normalize(float2(-0.62, 0.78));
     float keyRim = 0.18 + 0.82 * saturate(0.5 + 0.5 * dot(facing, keyLight2D));
-    float fresnel = pow(max(1.0 - normal.z, 0.0), 2.0) * saturate(glareControl2.z * 4.5) * keyRim;
+    float fresnel = pow(max(1.0 - normal.z, 0.0), 3.5) * saturate(glareControl2.z * 4.5) * keyRim;
     float3 fresnelColour = float3(1.0, 1.0, 1.0);
     [branch] if (tintControl.a > 0.0) {
       float3 lab = srgbToLab(lerp(float3(1.0, 1.0, 1.0), tint, tintControl.a * 0.5));
@@ -391,11 +367,11 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     // Key-light specular: low-elevation area light from the upper left.
     // Only the bevel normals sweep through the half-vector, so the glint
     // follows the lit edge instead of painting a band inside the rim.
-    float specPower = lerp(56.0, 10.0, saturate(glareControl.w));
+    float specPower = lerp(96.0, 18.0, saturate(glareControl.w));
     float3 keyLight = normalize(float3(-0.62, 0.78, 0.22));
     float3 halfVector = normalize(keyLight + float3(0.0, 0.0, 1.0));
     float keySpec = pow(saturate(dot(normal, halfVector)), specPower)
-        * glareControl.y * 0.65 * saturate(tilt * 3.5);
+        * glareControl.y * 0.52 * saturate(tilt * 3.5);
     colour += float3(1.0, 0.99, 0.97) * keySpec;
 
     // Pointer point light: a finite source hovering just outside the rim in
