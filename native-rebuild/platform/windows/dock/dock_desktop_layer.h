@@ -32,6 +32,11 @@ public:
     bool Summon(bool allowFullscreen = true);
     void Restore(bool place = true);
     void Consumed();
+    // The preview popup is a derived child of the Dock presentation: its
+    // fullscreen bypass and topmost band follow Summon/EndSummon here instead
+    // of being patched separately in DockWindow.
+    void PlacePopup(HWND popup);
+    void ReleasePopup(HWND popup);
     // Called once when a summon ends without an explicit Restore (for example
     // Win+D exposes the desktop while a fullscreen summon overlay is active).
     void SetSummonEndedCallback(std::function<void()> callback);
@@ -54,8 +59,9 @@ private:
     Presentation DesiredPresentation(bool fullscreenBlocking) const;
     bool PlaceSummoned();
     void EndSummon(bool notify);
+    void SyncPopup();
     static void CALLBACK Event(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
-    HWND icons_ = nullptr, bar_ = nullptr;
+    HWND icons_ = nullptr, bar_ = nullptr, popup_ = nullptr;
     ULONGLONG lowerDeadline_ = 0;
     std::array<HWINEVENTHOOK, 4> hooks_{};
     std::function<void()> summonEnded_;

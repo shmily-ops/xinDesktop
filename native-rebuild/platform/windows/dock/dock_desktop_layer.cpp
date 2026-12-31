@@ -158,6 +158,10 @@ void DockDesktopLayer::SetSummonEndedCallback(std::function<void()> callback) {
 }
 void DockDesktopLayer::Stop() {
     EndSummon(false);
+    if (popup_) {
+        if (IsWindow(popup_)) window_layer::SetFullscreenBypass(popup_, false);
+        popup_ = nullptr;
+    }
     for (auto& hook : hooks_) { if (hook) UnhookWinEvent(hook); hook = nullptr; }
     if (icons_) KillTimer(icons_, FallbackTimer);
     watchers.erase(std::remove(watchers.begin(), watchers.end(), this), watchers.end());
@@ -249,6 +253,7 @@ void DockDesktopLayer::EndSummon(bool notify) {
     if (state_ == Presentation::Summoned)
         state_ = alwaysOnTop_ ? Presentation::Topmost : Presentation::Resident;
     if (wasRequested && notify && summonEnded_) summonEnded_();
+    SyncPopup();
 }
 DockDesktopLayer::Presentation DockDesktopLayer::DesiredPresentation(bool fullscreenBlocking) const {
     if (summon_.requested) return Presentation::Summoned;
@@ -512,8 +517,31 @@ bool DockDesktopLayer::Summon(bool allowFullscreen) {
     KillTimer(icons_, FallbackTimer);
     if (!PlaceSummoned()) { EndSummon(false); return false; }
     summon_.foreground.Activate();
+    SyncPopup();
     return true;
 }
+
+void DockDesktopLayer::SyncPopup() {
+    if (!popup_) return;
+    if (!IsWindow(popup_)) { popup_ = nullptr; return; }
+    window_layer::SetFullscreenBypass(popup_, FullscreenBypass());
+    SetWindowPos(popup_, state_ == Presentation::Summoned ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
+void DockDesktopLayer::PlacePopup(HWND popup) {
+    if (!popup || !IsWindow(popup)) return;
+    if (popup_ && popup_ != popup) ReleasePopup(popup_);
+    popup_ = popup;
+    SyncPopup();
+}
+
+void DockDesktopLayer::ReleasePopup(HWND popup) {
+    if (!popup || popup != popup_) return;
+    if (IsWindow(popup)) window_layer::SetFullscreenBypass(popup, false);
+    popup_ = nullptr;
+}
+
 void DockDesktopLayer::Restore(bool place) {
     EndSummon(false);
     if (place) Place();

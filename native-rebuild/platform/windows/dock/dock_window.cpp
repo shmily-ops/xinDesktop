@@ -644,10 +644,7 @@ struct DockWindow::Impl {
         const bool covered = desktopLayer.Covered();
         const bool leftSummon = wasSummoned && !desktopLayer.Summoned();
         if (leftSummon) {
-            if (preview) {
-                HidePreview();
-                window_layer::SetFullscreenBypass(preview, false);
-            }
+            if (preview) HidePreview();
             if (wasBypass || covered) ResetMaterial();
         }
         if (covered != wasCovered) {
@@ -1169,6 +1166,7 @@ struct DockWindow::Impl {
         previewCards.clear();
     }
     void HidePreview() {
+        if (preview) desktopLayer.ReleasePopup(preview);
         if (icons) {
             KillTimer(icons, PreviewTimer);
             KillTimer(icons, PreviewLeaveTimer);
@@ -1384,14 +1382,13 @@ struct DockWindow::Impl {
         previewOrigin = DockPopupOrigin(space, anchorRect, look.edge, std::lround(previewWidth * unit),
                                        std::lround(previewHeight * unit));
         if (opening) {
-            window_layer::SetFullscreenBypass(preview, desktopLayer.FullscreenBypass());
+            desktopLayer.PlacePopup(preview);
             if (!reducedMotion) previewSlideStart = AnimationSeconds();
         }
         DrawPreview();
         if (previewIndex == None) return;
         if (opening) {
-            const bool summoned = desktopLayer.Summoned();
-            SetWindowPos(preview, summoned ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+            SetWindowPos(preview, nullptr, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
         }
         if (previewSlideStart) Animate();
@@ -2388,12 +2385,7 @@ WidgetBitmap DockWindow::IconLayerBitmap() const {
 void DockWindow::RestoreDesktopLayer() {
     const bool wasSummoned = impl_->desktopLayer.Summoned();
     const bool bypass = impl_->desktopLayer.FullscreenBypass();
-    if (wasSummoned) {
-        if (impl_->preview) {
-            impl_->HidePreview();
-            window_layer::SetFullscreenBypass(impl_->preview, false);
-        }
-    }
+    if (wasSummoned && impl_->preview) impl_->HidePreview();
     impl_->desktopLayer.Restore(impl_->LayerOpacity() != 0);
     if (bypass || impl_->desktopLayer.Covered()) impl_->ResetMaterial();
     if (wasSummoned && !impl_->desktopLayer.Covered()) impl_->Paint();
