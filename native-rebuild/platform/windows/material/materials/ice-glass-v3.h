@@ -314,11 +314,8 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   float s = saturate(inside / thickness);
   float edgeMask = s < 1.0 ? 1.0 : 0.0;
 
-  float edgeWidth = edgeControl.z;
-  float edgeSoftness = max(edgeControl2.y, 0.5 / dpi);
-  bool rimBand = edgeControl.y > 0.0 && edgeWidth > 0.0001 && abs(distanceCss) < edgeWidth + edgeSoftness + 2.0 / dpi;
   float2 gradient = float2(0.0, 0.0);
-  [branch] if (edgeMask > 0.0 || rimBand) {
+  [branch] if (edgeMask > 0.0) {
     gradient = 0.5 * float2(
       shapeDistance(q + float2(1.0, 0.0), halfSize, radius, dpi) - shapeDistance(q - float2(1.0, 0.0), halfSize, radius, dpi),
       shapeDistance(q + float2(0.0, 1.0), halfSize, radius, dpi) - shapeDistance(q - float2(0.0, 1.0), halfSize, radius, dpi));
@@ -333,7 +330,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     // distance from the silhouette in units of glass thickness: cubic rise
     // with a flat interior, so no separate rim-band highlight is needed.
     float slope = 3.0 * (1.0 - s) * (1.0 - s);
-    float2 nxy = gradient * (slope * 0.45 * 1.15);
+    float2 nxy = gradient * (slope * 0.72 * 1.15);
     float3 normal = normalize(float3(nxy, 1.0));
     float tilt = saturate(1.0 - normal.z);
     float2 facing = dot(normal.xy, normal.xy) > 0.000001
@@ -342,7 +339,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float refractStrength = thickness * 0.55 * (glassControl.z / 0.05) * saturate(glassControl.y * 0.7);
     float2 offsetCss = -normal.xy * (refractStrength * 0.55 / max(normal.z, 0.35));
     float2 offsetUp = offsetCss * dpi;
-    float spread = 0.02 * glassControl.w;
+    float spread = 0.012 * glassControl.w;
     float blurMix = blurControl.y > 0.5 ? 1.0 : s;
     float3 refracted = float3(
       shadedBackground(q, screenPoint, offsetUp * (1.0 + spread), blurMix, halfSize, radius, dpi, fallback).r,
@@ -351,11 +348,11 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     colour = lerp(refracted, tint, tintControl.a * 0.8);
 
     // Fresnel is evaluated from the bevel normal and weighted by a single
-    // key light from the upper left. The shadow side keeps only a faint
-    // contour instead of a uniform 1 px white stroke.
+    // key light from the upper left. The shadow side fades out instead of
+    // keeping an old uniform contour stroke.
     float2 keyLight2D = normalize(float2(-0.62, 0.78));
     float keyRim = 0.18 + 0.82 * saturate(0.5 + 0.5 * dot(facing, keyLight2D));
-    float fresnel = pow(max(1.0 - normal.z, 0.0), 3.5) * saturate(glareControl2.z * 4.5) * keyRim;
+    float fresnel = pow(max(1.0 - normal.z, 0.0), 3.0) * saturate(glareControl2.z * 4.5) * keyRim;
     float3 fresnelColour = float3(1.0, 1.0, 1.0);
     [branch] if (tintControl.a > 0.0) {
       float3 lab = srgbToLab(lerp(float3(1.0, 1.0, 1.0), tint, tintControl.a * 0.5));
@@ -363,15 +360,19 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       fresnelColour = labToSrgb(lab);
     }
     colour = lerp(colour, fresnelColour, saturate(fresnel * 0.85));
+    // Only the side facing away from the key light gets a faint inner shade.
+    // The old contour-phase rim band is deliberately not used: it painted a
+    // uniform dark/warm ring around the glass instead of a lit bevel.
+    float shadowSide = saturate(-dot(facing, keyLight2D));
+    colour *= 1.0 - 0.06 * shadowSide * pow(tilt, 1.5);
 
-    // Key-light specular: low-elevation area light from the upper left.
-    // Only the bevel normals sweep through the half-vector, so the glint
-    // follows the lit edge instead of painting a band inside the rim.
-    float specPower = lerp(96.0, 18.0, saturate(glareControl.w));
+    // Key-light specular: kept faint so it reads as a small corner glint and
+    // never turns into a floating blob inside the pane.
+    float specPower = lerp(64.0, 14.0, saturate(glareControl.w));
     float3 keyLight = normalize(float3(-0.62, 0.78, 0.22));
     float3 halfVector = normalize(keyLight + float3(0.0, 0.0, 1.0));
     float keySpec = pow(saturate(dot(normal, halfVector)), specPower)
-        * glareControl.y * 0.52 * saturate(tilt * 3.5);
+        * glareControl.y * 0.20 * saturate(tilt * 3.5);
     colour += float3(1.0, 0.99, 0.97) * keySpec;
 
     // Pointer point light: a finite source hovering just outside the rim in
@@ -407,24 +408,6 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       colour += float3(1.0, 0.99, 0.975) * pointerSpec;
     }
   }
-
-  float rimShade = 0.0;
-  [branch] if (rimBand) {
-    float2 phase = doublePhase(gradient, dot(gradient, gradient));
-    float antialias = 0.002;
-    [branch] if (contourInfo.x > 1.5) {
-      phase = lerp(rectangleContourPhase(q / dpi), phase, saturate(edgeControl2.z));
-      antialias = max(contourPoints[0].w / dpi, 0.00001);
-    }
-    float signal = dot(phase, float2(cos(2.0 * glareControl.x), -sin(2.0 * glareControl.x)));
-    float progress = acos(clamp(signal, -1.0, 1.0)) / PI;
-    float range = saturate(edgeControl.w);
-    float fade = range * saturate(edgeControl2.x);
-    rimShade = (1.0 - smoothstep(max(range - max(fade, antialias), 0.0), max(range, 0.00001), progress)) * step(0.00001, range);
-  }
-  float darkEdge = edgeControl.y * rimShade *
-      (1.0 - smoothstep(max(edgeWidth - edgeSoftness, 0.0), edgeWidth + edgeSoftness, max(inside, 0.0)));
-  colour = saturate(colour * (1.0 - saturate(darkEdge)));
 
   float alpha = coverage * saturate(direct.a);
   float4 result = float4(colour * alpha, alpha) + outside * (1.0 - alpha);
