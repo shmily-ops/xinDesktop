@@ -151,11 +151,16 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     float body = 1.0 - smoothstep(-edge, edge, dist);
     if (body <= 0.0) return;
 
-    float taper = lerp(0.68, 1.0, smoothstep(0.02, 0.58, u));
+    float taper = lerp(0.66, 1.0, smoothstep(0.02, 0.58, u));
     float cover = saturate(width / max(uPixel.x * 0.9, 0.05));
-    float alpha = body * taper * cover * peakAlpha * lerp(0.68, 1.0, br) * lerp(0.82, 1.0, sz);
-
-    float3 color = lerp(float3(0.86, 0.92, 1.0), float3(1.0, 1.0, 1.0), br);
+    // Most flakes are dim cool-grey; brighter ones approach soft off-white.
+    // A minority catch warm ambient light, so the field is never one flat white.
+    float white = Hash12(idSeed + float2(17.9, 4.8));
+    float3 coolCol = lerp(float3(0.62, 0.71, 0.82), float3(0.85, 0.88, 0.92), br);
+    float3 warmCol = lerp(float3(0.74, 0.76, 0.78), float3(0.91, 0.885, 0.84), br);
+    float3 color = lerp(coolCol, warmCol, smoothstep(0.72, 0.95, white));
+    float bright = lerp(0.50, 1.0, br * br);
+    float alpha = body * taper * cover * peakAlpha * bright * lerp(0.80, 1.0, sz);
     acc = Over(acc, color, alpha);
 }
 
@@ -198,8 +203,8 @@ void SnowBokehLayer(inout float4 acc, float2 p, float t,
     if (disc <= 0.0) return;
 
     float body = disc * (0.72 + 0.28 * (1.0 - saturate(rr * rr)));
-    float alpha = body * peakAlpha * lerp(0.62, 1.0, br);
-    float3 color = lerp(float3(0.84, 0.90, 1.0), float3(0.98, 0.99, 1.0), br);
+    float alpha = body * peakAlpha * lerp(0.50, 1.0, br);
+    float3 color = lerp(float3(0.66, 0.73, 0.82), float3(0.84, 0.865, 0.89), br);
     acc = Over(acc, color, alpha);
 }
 
@@ -214,17 +219,17 @@ float4 Snow(float2 p, float t)
     // Far -> near. Counts are dominated by the fine distant streak layers;
     // near layers are sparse and faster, matching a heavy snowfall shot on camera.
     SnowStreakLayer(acc, p, t, dir, side,  15.0,  38.0,  56.0,
-                    0.80, 1.45, 1.8, 3.8, 0.72, 0.76, 0.6, 3.1);
+                    0.80, 1.45, 1.8, 3.8, 0.88, 0.74, 0.6, 3.1);
     SnowStreakLayer(acc, p, t, dir, side,  25.0,  68.0,  84.0,
-                    1.05, 1.95, 3.0, 6.2, 0.70, 0.82, 0.9, 11.7);
+                    1.05, 1.95, 3.0, 6.2, 0.86, 0.76, 0.9, 11.7);
     SnowStreakLayer(acc, p, t, dir, side,  44.0, 132.0, 122.0,
-                    1.60, 2.90, 4.8, 10.0, 0.66, 0.88, 1.5, 27.4);
+                    1.60, 2.90, 4.8, 10.0, 0.80, 0.75, 1.5, 27.4);
     SnowStreakLayer(acc, p, t, dir, side,  96.0, 280.0, 165.0,
-                    2.50, 4.60, 8.2, 16.0, 0.50, 0.92, 2.4, 41.3);
+                    2.50, 4.60, 8.2, 16.0, 0.62, 0.74, 2.4, 41.3);
     SnowStreakLayer(acc, p, t, dir, side, 280.0, 740.0, 220.0,
-                    4.20, 7.20, 12.0, 26.0, 0.36, 0.82, 3.0, 58.9);
+                    4.20, 7.20, 12.0, 26.0, 0.45, 0.70, 3.0, 58.9);
     SnowBokehLayer(acc, p, t, dir, side, 260.0, 640.0, 195.0,
-                   11.0, 26.0, 0.48, 0.26, 73.2);
+                   11.0, 26.0, 0.54, 0.22, 73.2);
     return acc;
 }
 
