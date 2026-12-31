@@ -633,7 +633,14 @@ struct DockWindow::Impl {
         // desktop layer. Keeping the topmost summon alive caused it to be
         // minimized/restored by Win+D and restacked over the desktop.
         if (desktopLayer.DismissForExposedDesktop()) {
-            RestoreDesktopLayer();
+            const bool bypass = desktopLayer.FullscreenBypass();
+            if (preview) {
+                HidePreview();
+                window_layer::SetFullscreenBypass(preview, false);
+            }
+            desktopLayer.Restore(LayerOpacity() != 0);
+            if (bypass || desktopLayer.Covered()) ResetMaterial();
+            if (!desktopLayer.Covered()) Paint();
             return;
         }
         // Explorer can hide either layered window during a desktop-host
