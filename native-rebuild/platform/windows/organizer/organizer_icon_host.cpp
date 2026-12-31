@@ -3,6 +3,7 @@
 #include "platform/windows/organizer/shell_menu_appearance.h"
 #include "platform/windows/organizer/shell_menu_content.h"
 #include "platform/windows/organizer/shell_open.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/windows_settings.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -392,7 +393,7 @@ bool ShowShellContextMenu(HWND parent,POINT point,const std::vector<std::wstring
     SetWindowLongPtrW(menuOwner,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&ownerState));
     ShowWindow(menuOwner,SW_SHOWNOACTIVATE);
     if(!IsWindow(parent)||(dockPhase&&InterlockedCompareExchange(dockPhase,DockShowing,DockPreparing)!=DockPreparing)||
-       !SetForegroundWindow(menuOwner)||GetForegroundWindow()!=menuOwner){
+       !lume::platform::windows::ForegroundLease::TakeForeground(menuOwner)){
         SetWindowLongPtrW(menuOwner,GWLP_USERDATA,0);
         DestroyWindow(menuOwner);return false;
     }
@@ -426,12 +427,13 @@ bool ShowShellContextMenu(HWND parent,POINT point,const std::vector<std::wstring
         invoke.hwnd=menuOwner;invoke.lpVerb=MAKEINTRESOURCEA(selected-ShellCommandFirst);
         invoke.lpVerbW=MAKEINTRESOURCEW(selected-ShellCommandFirst);invoke.nShow=SW_SHOWNORMAL;
         context->InvokeCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&invoke));
-        if(clipboard&&GetForegroundWindow()==menuOwner&&IsWindowVisible(parent))SetForegroundWindow(parent);
+        if(clipboard&&GetForegroundWindow()==menuOwner&&IsWindowVisible(parent))
+            lume::platform::windows::ForegroundLease::TakeForeground(parent);
     }else{
         if(dockSelected&&selected>DockCommandBase&&
            selected<=DockCommandBase+static_cast<UINT>(DockShellMenuAction::Last))
             *dockSelected=selected-DockCommandBase;
-        if(IsWindowVisible(parent))SetForegroundWindow(parent);
+        if(IsWindowVisible(parent))lume::platform::windows::ForegroundLease::TakeForeground(parent);
     }
     SetWindowLongPtrW(menuOwner,GWLP_USERDATA,0);
     DestroyWindow(menuOwner);

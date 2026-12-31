@@ -3,6 +3,7 @@
 // See NOTICE.md for source attribution and intentional lifecycle changes.
 #include "platform/windows/minimize_animation/minimize_animation_ipc.h"
 #include "platform/windows/lume_window_ids.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <windows.h>
 #include "platform/windows/dock/dock_animation_targets.h"
 #include "dock_genie_packet.h"
@@ -856,7 +857,7 @@ void Render(Animation& a) {
         }
     }
     if (a.revealedTaskbar && a.previousForeground && IsWindow(a.previousForeground) &&
-        !IsIconic(a.previousForeground)) SetForegroundWindow(a.previousForeground);
+        !IsIconic(a.previousForeground)) lume::platform::windows::ForegroundLease::TakeForeground(a.previousForeground);
     // Reveal the real restore before Surface destroys the ghost, matching the
     // source engine's handoff order and avoiding a compositor-frame gap.
     a.RestoreWindow();
@@ -1035,7 +1036,7 @@ bool Start(HWND target,Kind kind,Origin origin=Origin::Command) {
                 }
                 next=GetWindow(next,GW_HWNDNEXT);
             }
-            a->revealedTaskbar=SetForegroundWindow(tray)!=FALSE;
+            a->revealedTaskbar=lume::platform::windows::ForegroundLease::TakeForeground(tray);
             a->deferred=a->revealedTaskbar;
         }
     }

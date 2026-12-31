@@ -78,10 +78,7 @@ public:
         if (ownerEnabled && IsWindow(owner_)) EnableWindow(owner_, TRUE);
         foreground.Release();
         if (IsWindow(hwnd_)) DestroyWindow(hwnd_);
-        if (IsWindow(owner_) && GetForegroundWindow() == owner_) {
-            SetActiveWindow(owner_);
-            SetFocus(owner_);
-        }
+        if (IsWindow(owner_) && GetForegroundWindow() == owner_) SetFocus(owner_);
         return true;
     }
 
