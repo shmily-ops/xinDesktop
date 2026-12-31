@@ -1,5 +1,6 @@
 #include "apps/settings-shell/settings_tray.h"
 #include "platform/windows/lume_resource.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <shellapi.h>
 
 namespace lume::remake {
@@ -46,9 +47,12 @@ void SettingsTray::HandleEvent(HWND owner, LPARAM event, const wchar_t* open, co
     SetMenuDefaultItem(menu, OpenCommand, FALSE);
     POINT point{};
     GetCursorPos(&point);
-    SetForegroundWindow(owner);
+    lume::platform::windows::ForegroundLease foreground;
+    foreground.Record(owner);
+    foreground.Activate();
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
         point.x, point.y, 0, owner, nullptr);
+    foreground.Release();
     DestroyMenu(menu);
     PostMessageW(owner, WM_NULL, 0, 0);
     if (command) PostMessageW(owner, WM_COMMAND, command, 0);

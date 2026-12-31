@@ -23,6 +23,7 @@
 #include "platform/windows/organizer/item_rename_dialog.h"
 #include "platform/windows/widget_ui/IceGlassMenu.h"
 #include "platform/windows/widget_ui/IceWidgetMenu.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "vendor/nlohmann/json.hpp"
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -1976,10 +1977,13 @@ struct DockSession::Impl {
         if (rename) AppendMenuW(root, MF_STRING, base + static_cast<UINT>(MenuAction::RenameItem),
                               dock_ui::Text(L"重命名\tF2", L"重新命名\tF2", L"Rename\tF2"));
         if (AppendDockShellMenu(root, menu.options, base)) {
-            SetForegroundWindow(menu.owner);
+            lume::platform::windows::ForegroundLease foreground;
+            foreground.Record(menu.owner);
+            foreground.Activate();
             renameMenuKey = false;
             const auto filter = rename ? SetWindowsHookExW(WH_MSGFILTER, RenameMenuFilter, nullptr, GetCurrentThreadId()) : nullptr;
             command = TrackPopupMenuEx(root, TPM_RETURNCMD | TPM_RIGHTBUTTON, menu.point.x, menu.point.y, menu.owner, nullptr);
+            foreground.Release();
             if (filter) UnhookWindowsHookEx(filter);
             if (renameMenuKey && rename) command = base + static_cast<UINT>(MenuAction::RenameItem);
             if (IsWindow(menu.owner)) PostMessageW(menu.owner, WM_NULL, 0, 0);

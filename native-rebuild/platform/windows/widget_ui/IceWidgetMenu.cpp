@@ -1687,8 +1687,11 @@ UINT ShowLaunchpadMenu(HWND owner, POINT position, const std::vector<IceWidgetMe
         lume::platform::windows::ShellMenuAppearance appearance(owner, position);
         const auto id = reinterpret_cast<UINT_PTR>(&appearance);
         if (SetWindowSubclass(owner, LaunchpadAddMenuProcedure, id, reinterpret_cast<DWORD_PTR>(&appearance))) {
-            SetForegroundWindow(owner);
+            lume::platform::windows::ForegroundLease foreground;
+            foreground.Record(owner);
+            foreground.Activate();
             command = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, position.x, position.y, owner, nullptr);
+            foreground.Release();
             if (IsWindow(owner)) {
                 RemoveWindowSubclass(owner, LaunchpadAddMenuProcedure, id);
                 PostMessageW(owner, WM_NULL, 0, 0);

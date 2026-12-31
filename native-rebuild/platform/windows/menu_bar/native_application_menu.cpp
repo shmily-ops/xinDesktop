@@ -1,4 +1,5 @@
 #include "platform/windows/menu_bar/native_application_menu.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <algorithm>
 #include <map>
 #include <utility>
@@ -141,7 +142,9 @@ bool Track(HWND menuOwner, HWND target, unsigned position, POINT anchor, bool di
     struct ActiveGuard { ~ActiveGuard() { active = nullptr; } } guard;
     active = &session;
     Send(target, WM_ENTERMENULOOP, TRUE, 0);
-    SetForegroundWindow(menuOwner);
+    lume::platform::windows::ForegroundLease foreground;
+    foreground.Record(menuOwner);
+    foreground.Activate();
     const auto command = TrackPopupMenuEx(clone.value, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN |
         TPM_RIGHTBUTTON, anchor.x, anchor.y, menuOwner, nullptr);
     const auto chosen = session.commands.find(command);
@@ -149,8 +152,8 @@ bool Track(HWND menuOwner, HWND target, unsigned position, POINT anchor, bool di
     Send(target, WM_MENUSELECT, MAKEWPARAM(0, 0xffff), 0);
     Send(target, WM_EXITMENULOOP, TRUE, 0);
     active = nullptr;
-    const auto foreground = GetForegroundWindow();
-    if (valid && (foreground == menuOwner || !foreground)) SetForegroundWindow(target);
+    foreground.Release();
+    if (valid && (GetForegroundWindow() == menuOwner || !GetForegroundWindow())) SetForegroundWindow(target);
     PostMessageW(menuOwner, WM_NULL, 0, 0);
     if (!dispatch || !valid || chosen == session.commands.end()) return true;
     const auto value = chosen->second;
