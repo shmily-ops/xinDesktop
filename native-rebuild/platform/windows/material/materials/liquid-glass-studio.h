@@ -36,7 +36,7 @@ namespace lume_materials {
 //   the engine draws that far.
 // - Pointer press deformation and the readability veil of the retired classic
 //   liquid shader are not implemented. The trailing pointer light drives a
-//   small two-lobe rim specular that is zero at rest; the 8-bit output uses
+//   small, narrow rim specular that is zero at rest; the 8-bit output uses
 //   the same interleaved-gradient quantisation dither as the frosted path.
 constexpr char kLiquidGlassStudioPixelShader[] = R"(Texture2D desktopTexture : register(t0);
 SamplerState linearClamp : register(s0);
@@ -388,17 +388,16 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float2 facing = normalLength > 0.000001 ? normal / normalLength : float2(0.0, 0.0);
 
     // Pointer point light: a finite source hovering just outside the rim in
-    // the cursor's direction. Calculated once so the same light drives the
-    // local refraction bend, the bevel glint and the inner-wall reflection.
-    // q and the light are built in the lens frame (y up); light geometry is in
-    // CSS px so thickness and standoff scale together.
+    // the cursor's direction. q and the light are built in the lens frame
+    // (y up); light geometry is in CSS px so thickness and standoff scale
+    // together. The same point light drives only the narrow bevel glint; the
+    // glass body keeps its sharp background and refractive rim untouched.
     float2 restLight = float2(-0.62, -0.85);
     float2 pointerLight = motion.zw;
     float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
     float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
     float pointerActive = 0.0;
     float pointerAttenuation = 0.0;
-    float2 lightDirection2D = float2(0.0, 0.0);
     float2 lightPosition = float2(0.0, 0.0);
     float lightHeight = thickness * 1.35;
     [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
@@ -410,7 +409,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       pointerActive = pointerActivity * centreFade;
       float2 pointerCss = pointerUp * (halfSize / dpi);
       float2 halfCss = halfSize / dpi;
-      lightDirection2D = pointerLength > 0.0001
+      float2 lightDirection2D = pointerLength > 0.0001
           ? pointerCss / max(length(pointerCss), 0.0001)
           : float2(0.0, 1.0);
       float2 absDirection = abs(lightDirection2D);
@@ -424,11 +423,9 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     }
 
     // Refraction: 1414.2 * distance CSS px at full strength, towards the inside.
+    // It stays purely radial from the rim: no highlight-driven background
+    // shift, so moving the pointer cannot make the lensed band wobble.
     float2 offsetUp = -gradient * (1414.213562 * glassControl.z * edgeFactor * dpi);
-    // The point light locally deepens the edge bend: the lit arc pulls its
-    // refracted background slightly towards the light, coupling the highlight
-    // to the lens instead of floating an independent glow on top.
-    offsetUp -= lightDirection2D * (thickness * 0.30 * dpi) * pointerActive * pointerAttenuation;
     // Dispersion around N = 0.98 / 1.00 / 1.02.
     float spread = 0.02 * glassControl.w;
     float blurMix = blurControl.y > 0.5 ? 1.0 : saturate(inside / thickness);
@@ -488,24 +485,11 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       float bevelMask = pow(bevelSide, 0.6);
       float pointerBase = pointerFresnel * nDotL * pointerAttenuation * bevelMask
           * pointerActive * glareControl.y;
-      // Two lobes from the same point light: a tight sparkle plus a wide,
-      // softer reflection halo.
-      float pointerCore = min(pow(nDotH, 12.0) * pointerBase * 36.0, 0.55);
-      float pointerHalo = min(pow(nDotH, 4.0) * pointerBase * 9.0, 0.20);
-      float pointerSpec = min(pointerCore + pointerHalo, 0.70);
+      // One narrow specular lobe from the point light. A high exponent keeps
+      // the glint a short, thin sparkle along the rounded rim instead of a
+      // wide glow bar; it adds no secondary inner-reflection line.
+      float pointerSpec = min(pow(nDotH, 44.0) * pointerBase * 24.0, 0.36);
       colour += float3(1.0, 0.99, 0.975) * pointerSpec;
-
-      // Inner-wall reflection: light that entered the bevel reflects off the
-      // inner face of the rim. It forms a narrow secondary arc just inside
-      // the outer glint, cooled slightly by the glass path, and follows the
-      // same point-light attenuation and 2D facing direction around corners.
-      float facingLight = saturate(dot(facing, lightDirection2D));
-      float innerRise = smoothstep(thickness * 0.68, thickness * 0.82, inside);
-      float innerFall = 1.0 - smoothstep(thickness * 0.90, thickness * 0.99, inside);
-      float innerBand = innerRise * innerFall;
-      float innerReflection = pow(facingLight, 5.0) * pointerAttenuation * innerBand
-          * pointerActive * glareControl.y * 0.55;
-      colour += float3(0.84, 0.93, 1.0) * innerReflection;
     }
   }
 
