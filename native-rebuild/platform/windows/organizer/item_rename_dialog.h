@@ -1,6 +1,7 @@
 #pragma once
 #include "platform/windows/organizer/item_rename.h"
 #include "platform/windows/widget_ui/foreground_lease.h"
+#include "platform/windows/widget_ui/window_layer_policy.h"
 #include <algorithm>
 #include <functional>
 #include <utility>
@@ -48,6 +49,10 @@ public:
         const auto window = CreateWindowExW(WS_EX_DLGMODALFRAME, cls.lpszClassName,
             dialog.Text(L"重命名", L"重新命名", L"Rename"), style, x, y, width, height, owner, nullptr, instance, &dialog);
         if (!window) return;
+        // Like the tray/application menus, this dialog is an explicitly invoked
+        // tool: it may open from a summoned Dock over a fullscreen app, so it is
+        // registered as ExplicitTool rather than being fullscreen-suppressed.
+        window_layer::Register(window, window_layer::Kind::ExplicitTool, owner);
         dialog.owner = owner;
         dialog.disableOwner = IsWindowEnabled(owner) != FALSE;
         dialog.foreground.RecordForeground(window);
