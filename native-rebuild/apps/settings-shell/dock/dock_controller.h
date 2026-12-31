@@ -55,6 +55,8 @@ public:
     bool AddPath(const std::string& path, bool launchpad);
     void SetSummonCapturing(bool capturing);
     bool SummonHotkeyRegistered() const;
+    void SetLaunchpadHotkeyCapturing(bool capturing);
+    bool LaunchpadHotkeyRegistered() const;
 
 private:
     bool Load();

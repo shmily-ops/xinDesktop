@@ -73,6 +73,7 @@ constexpr UINT_PTR MotionTimer = 0x7b9;
 constexpr ULONGLONG MotionHealthMs = 10000, MotionBackoffMs = 30000;
 constexpr UINT EdgeSummonDwellMs = 150;
 constexpr int SummonHotkeyId = 0x7b6;
+constexpr int LaunchpadHotkeyId = 0x7b7;
 // IceWidgetMenu command codes for the Dock menus.
 enum Command : UINT {
     Close = 1, CloseWindow = 24, NoMaterial = 7, Liquid = 8, Frosted = 9, Settings = 11,
@@ -245,6 +246,7 @@ struct DockSession::Impl {
     HWINEVENTHOOK hook = nullptr, minimizeHook = nullptr, foregroundHook = nullptr;
     HHOOK summonMouseHook = nullptr;
     bool summonCapturing = false, summoned = false, summonHotkeyRegistered = false;
+    bool launchpadHotkeyCapturing = false, launchpadHotkeyRegistered = false;
     DockSummonEdge summonEdge;
     std::optional<std::size_t> pendingEdgeSummon;
     ULONGLONG edgeSummonAt = 0;
@@ -701,6 +703,9 @@ struct DockSession::Impl {
             {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
             {"summonMode",dock::SummonModeName(prefs.summonMode)},
             {"summonHotkeyRegistered",summonHotkeyRegistered},
+            {"launchpadHotkeyEnabled",prefs.launchpadHotkeyEnabled},
+            {"launchpadHotkeyCode",prefs.launchpadHotkeyCode},
+            {"launchpadHotkeyRegistered",launchpadHotkeyRegistered},
             {"launchpadScale",prefs.launchpadScale},{"launchpadIconScale",prefs.launchpadIconScale},
             {"launchpadMaximized",prefs.launchpadMaximized},{"launchpadRemoved",prefs.removed.size()},
             {"position", prefs.position},
@@ -957,7 +962,26 @@ struct DockSession::Impl {
         POINT cursor{};
         summonEdge.Reset(GetCursorPos(&cursor) ? std::optional<POINT>{cursor} : std::nullopt, projected, prefs.edge);
     }
+    static UINT HotkeyModifiers(unsigned code) {
+        const unsigned encoded = code / 256;
+        UINT modifiers = MOD_NOREPEAT;
+        if (encoded & 1) modifiers |= MOD_ALT;
+        if (encoded & 2) modifiers |= MOD_CONTROL;
+        if (encoded & 4) modifiers |= MOD_SHIFT;
+        if (encoded & 8) modifiers |= MOD_WIN;
+        return modifiers;
+    }
+    void UpdateLaunchpadHotkey() {
+        if (launchpadHotkeyRegistered && helper) UnregisterHotKey(helper, LaunchpadHotkeyId);
+        launchpadHotkeyRegistered = false;
+        const auto code = prefs.launchpadHotkeyCode;
+        if (!helper || !ready || stopped || !prefs.enabled || !prefs.launchpadEnabled ||
+            !prefs.launchpadHotkeyEnabled || !code || launchpadHotkeyCapturing) return;
+        launchpadHotkeyRegistered =
+            RegisterHotKey(helper, LaunchpadHotkeyId, HotkeyModifiers(code), code % 256) != FALSE;
+    }
     void UpdateSummonTriggers(bool resetEdge = false) {
+        UpdateLaunchpadHotkey();
         if (summonHotkeyRegistered && helper) UnregisterHotKey(helper, SummonHotkeyId);
         summonHotkeyRegistered = false;
         const auto code = prefs.summonShortcutCode;
@@ -971,13 +995,13 @@ struct DockSession::Impl {
         if (!summoned) ReleaseSummonMouseHook();
         if (!helper || !ready || !prefs.enabled || !prefs.summonEnabled || !code || summonCapturing ||
             prefs.summonMode != dock::SummonMode::Shortcut) return;
-        const unsigned encoded = code / 256;
-        UINT modifiers = MOD_NOREPEAT;
-        if (encoded & 1) modifiers |= MOD_ALT;
-        if (encoded & 2) modifiers |= MOD_CONTROL;
-        if (encoded & 4) modifiers |= MOD_SHIFT;
-        if (encoded & 8) modifiers |= MOD_WIN;
-        summonHotkeyRegistered = RegisterHotKey(helper, SummonHotkeyId, modifiers, code % 256) != FALSE;
+        summonHotkeyRegistered =
+            RegisterHotKey(helper, SummonHotkeyId, HotkeyModifiers(code), code % 256) != FALSE;
+    }
+    void BeginLaunchpadHotkey() {
+        if (stopped || launchpadHotkeyCapturing || !prefs.enabled || !prefs.launchpadEnabled ||
+            !prefs.launchpadHotkeyEnabled || !prefs.launchpadHotkeyCode || !launchpadHotkeyRegistered) return;
+        ToggleLaunchpad();
     }
     void EndSummon() {
         CancelEdgeSummon();
@@ -1112,6 +1136,9 @@ struct DockSession::Impl {
         pendingRecycle.reset();
         if (summonHotkeyRegistered && helper) UnregisterHotKey(helper, SummonHotkeyId);
         summonHotkeyRegistered = false;
+        if (launchpadHotkeyRegistered && helper) UnregisterHotKey(helper, LaunchpadHotkeyId);
+        launchpadHotkeyRegistered = false;
+        launchpadHotkeyCapturing = false;
         EndSummon();
         ReleaseSummonMouseHook();
         CancelEdgeSummon();
@@ -1184,6 +1211,7 @@ struct DockSession::Impl {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (self && message == WM_HOTKEY && w == SummonHotkeyId) { self->BeginShortcutSummon(); return 0; }
+        if (self && message == WM_HOTKEY && w == LaunchpadHotkeyId) { self->BeginLaunchpadHotkey(); return 0; }
         if (self && message == EdgeSummonRequested) { self->BeginEdgeSummon(false); return 0; }
         if (self && message == WM_TIMER && w == EdgeSummonTimer) { self->BeginEdgeSummon(true); return 0; }
         if (self && message == SummonedDockDismissed) { self->EndSummon(); return 0; }
@@ -2682,8 +2710,11 @@ struct DockSession::Impl {
             }
             return State();
         }
-        if (command == PageCommand::DockSummonCaptureBegin || command == PageCommand::DockSummonCaptureEnd) {
+        if (command == PageCommand::DockSummonCaptureBegin || command == PageCommand::DockSummonCaptureEnd ||
+            command == PageCommand::DockLaunchpadHotkeyCaptureBegin ||
+            command == PageCommand::DockLaunchpadHotkeyCaptureEnd) {
             summonCapturing = command == PageCommand::DockSummonCaptureBegin;
+            launchpadHotkeyCapturing = command == PageCommand::DockLaunchpadHotkeyCaptureBegin;
             if (summonCapturing && prefs.summonMode == dock::SummonMode::Edge) EndSummon();
             UpdateSummonTriggers(true);
             return State();
@@ -2709,6 +2740,11 @@ struct DockSession::Impl {
         }
         if (command >= PageCommand::DockSummonShortcutFirst && command <= PageCommand::DockSummonShortcutLast) {
             next.summonShortcutCode = static_cast<unsigned>(numeric - static_cast<int>(PageCommand::DockSummonShortcutFirst));
+            next.summonShortcutDefaulted = true;
+            const bool saved = Apply(next); return State(saved, saved);
+        }
+        if (command >= PageCommand::DockLaunchpadHotkeyFirst && command <= PageCommand::DockLaunchpadHotkeyLast) {
+            next.launchpadHotkeyCode = static_cast<unsigned>(numeric - static_cast<int>(PageCommand::DockLaunchpadHotkeyFirst));
             const bool saved = Apply(next); return State(saved, saved);
         }
         if(command>=PageCommand::DockLaunchpadScaleFirst&&command<=PageCommand::DockLaunchpadScaleLast){
@@ -2782,6 +2818,8 @@ struct DockSession::Impl {
             case PageCommand::DockNotificationAreaOff: next.showNotificationArea = false; break;
             case PageCommand::DockSummonEnable: next.summonEnabled = true; break;
             case PageCommand::DockSummonDisable: next.summonEnabled = false; break;
+            case PageCommand::DockLaunchpadHotkeyEnable: next.launchpadHotkeyEnabled = true; break;
+            case PageCommand::DockLaunchpadHotkeyDisable: next.launchpadHotkeyEnabled = false; break;
             case PageCommand::DockSummonShortcutMode: next.summonMode = dock::SummonMode::Shortcut; break;
             case PageCommand::DockSummonEdgeMode: next.summonMode = dock::SummonMode::Edge; break;
             case PageCommand::DockPositionModeCenter: next.positionMode = dock::PositionCenter; break;
@@ -2835,6 +2873,11 @@ void DockSession::SetSummonCapturing(bool capturing) {
     impl_->UpdateSummonTriggers(true);
 }
 bool DockSession::SummonHotkeyRegistered() const { return impl_->summonHotkeyRegistered; }
+void DockSession::SetLaunchpadHotkeyCapturing(bool capturing) {
+    impl_->launchpadHotkeyCapturing = capturing;
+    impl_->UpdateLaunchpadHotkey();
+}
+bool DockSession::LaunchpadHotkeyRegistered() const { return impl_->launchpadHotkeyRegistered; }
 const std::string& DockSession::Error() const { return impl_->error; }
 const std::vector<DisplayMonitor>& DockSession::Monitors() const { return impl_->screens; }
 void DockSession::SetMaterialSelectionHandler(MaterialSelectionHandler handler) { impl_->materialSelection=std::move(handler); }

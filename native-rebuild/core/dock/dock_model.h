@@ -27,6 +27,7 @@ inline constexpr int MinIconSpacing = 4, MaxIconSpacing = 24, DefaultIconSpacing
 inline constexpr int MinLaunchpadScale=60,MaxLaunchpadScale=140,DefaultLaunchpadScale=100;
 inline constexpr int MinLaunchpadIconScale=50,MaxLaunchpadIconScale=120,DefaultLaunchpadIconScale=100;
 inline constexpr unsigned DefaultSummonShortcutCode=2093; // Win+Insert
+inline constexpr unsigned DefaultLaunchpadHotkeyCode=800; // Ctrl+Alt+Space
 inline constexpr int PositionCenter=0,PositionLeft=1,PositionRight=2;
 enum class Edge { Bottom, Top, Left, Right };
 enum class SummonMode { Shortcut, Edge };
@@ -74,12 +75,15 @@ struct Preferences {
     int animationDuration = DefaultAnimationDurationMs;
     bool showStartMenu = true;
     bool launchpadEnabled = true;
+    bool launchpadHotkeyEnabled = true;
+    unsigned launchpadHotkeyCode = DefaultLaunchpadHotkeyCode;
     Edge edge = Edge::Bottom;
     int screen = -1;
     std::string screenIdentity;
     bool summonEnabled = false;
     SummonMode summonMode = SummonMode::Shortcut;
     unsigned summonShortcutCode = DefaultSummonShortcutCode;
+    bool summonShortcutDefaulted = false; // legacy files get the default key once
     int iconScale = DefaultIconScale;
     int position = DefaultPosition;  // horizontal percentage of available desktop space
     int positionMode = PositionCenter; // center, left or right

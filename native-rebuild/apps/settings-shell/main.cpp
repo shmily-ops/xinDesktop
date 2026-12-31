@@ -1792,6 +1792,8 @@ private:
         if (applicationSettingsError_.empty() || applicationSettingsError_ == "cancelled") return {};
         if (applicationSettingsError_ == "autostart-conflict")
             return Tr(labels::StartupConflict);
+        if (applicationSettingsError_ == "autostart-other-installation")
+            return Tr(labels::StartupOtherInstallation);
         if (applicationSettingsError_ == "autostart-read")
             return Tr(labels::StartupReadFailed);
         if (applicationSettingsError_ == "autostart-rollback" || applicationSettingsError_ == "autostart-write")

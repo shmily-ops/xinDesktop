@@ -51,6 +51,8 @@ constexpr Text Launchpad{L"启动台", L"啟動台", L"Launchpad"};
 constexpr Text LaunchpadEnabled{L"启用启动台", L"啟用啟動台", L"Enable launchpad"};
 constexpr Text LaunchpadSize{L"启动台大小", L"啟動台大小", L"Launchpad size"};
 constexpr Text LaunchpadIcons{L"启动台图标大小", L"啟動台圖示大小", L"Launchpad icon size"};
+constexpr Text LaunchpadHotkey{L"启用全局快捷键", L"啟用全域快速鍵", L"Enable global shortcut"};
+constexpr Text LaunchpadShortcut{L"启动台快捷键", L"啟動台快速鍵", L"Launchpad shortcut"};
 constexpr Text OpenLaunchpad{L"打开启动台", L"開啟啟動台", L"Open launchpad"};
 constexpr Text Visibility{L"显示内容", L"顯示內容", L"Visible items"};
 constexpr Text Start{L"开始菜单", L"開始功能表", L"Start menu"};
@@ -75,6 +77,10 @@ constexpr Text ShortcutConflict{
     L"快捷键已被占用，请换一组。",
     L"快速鍵已被佔用，請選擇其他組合。",
     L"This shortcut is in use. Choose another."};
+constexpr Text LaunchpadShortcutConflict{
+    L"启动台快捷键已被占用，请换一组。",
+    L"啟動台快速鍵已被佔用，請選擇其他組合。",
+    L"The launchpad shortcut is in use. Choose another."};
 constexpr Text LoadError{
     L"Dock 配置读取失败，尚未覆盖原文件。",
     L"無法讀取 Dock 設定，原始檔案尚未覆寫。",
@@ -114,8 +120,13 @@ bool DockPage::Save(const Preferences& next) {
 }
 
 void DockPage::StopCapture() {
-    if (capturing_) dock_.SetSummonCapturing(false);
-    capturing_ = false;
+    if (capture_ != Capture::None) {
+        // Suspend both global shortcuts while recording either one, so the
+        // combination being pressed cannot trigger the Dock or Launchpad.
+        dock_.SetSummonCapturing(false);
+        dock_.SetLaunchpadHotkeyCapturing(false);
+    }
+    capture_ = Capture::None;
     invalidShortcut_ = false;
 }
 
@@ -125,7 +136,7 @@ void DockPage::Cancel(HWND hwnd) {
 }
 
 bool DockPage::Click(HWND hwnd, PageBounds bounds, float x, float y) {
-    if (capturing_) {
+    if (capture_ != Capture::None) {
         StopCapture();
         Refresh(language_);
     }
@@ -133,7 +144,7 @@ bool DockPage::Click(HWND hwnd, PageBounds bounds, float x, float y) {
 }
 
 bool DockPage::Key(HWND hwnd, PageBounds bounds, WPARAM key, float& scroll) {
-    if (!capturing_) return SettingsPage::Key(hwnd, bounds, key, scroll);
+    if (capture_ == Capture::None) return SettingsPage::Key(hwnd, bounds, key, scroll);
     if (key == VK_ESCAPE) {
         StopCapture();
         Refresh(language_);
@@ -152,7 +163,12 @@ bool DockPage::Key(HWND hwnd, PageBounds bounds, WPARAM key, float& scroll) {
         return true;
     }
     auto next = dock_.Snapshot();
-    next.summonShortcutCode = code;
+    if (capture_ == Capture::Summon) {
+        next.summonShortcutCode = code;
+        next.summonShortcutDefaulted = true;
+    } else {
+        next.launchpadHotkeyCode = code;
+    }
     const bool ok = dock_.Apply(next);
     StopCapture();
     Refresh(language_);
@@ -169,9 +185,12 @@ labels::Text DockPage::Error() const {
     if (error == "screen") return ScreenError;
     if (!error.empty()) return labels::SettingsSaveFailed;
     const auto& prefs = dock_.Snapshot();
-    if (!section_ && !capturing_ && prefs.enabled && prefs.summonEnabled &&
+    if (!section_ && !Capturing() && prefs.enabled && prefs.summonEnabled &&
         prefs.summonMode == dock::SummonMode::Shortcut && prefs.summonShortcutCode &&
         !dock_.SummonHotkeyRegistered()) return ShortcutConflict;
+    if (!section_ && !Capturing() && prefs.enabled && prefs.launchpadEnabled &&
+        prefs.launchpadHotkeyEnabled && prefs.launchpadHotkeyCode &&
+        !dock_.LaunchpadHotkeyRegistered()) return LaunchpadShortcutConflict;
     return rows_.Error();
 }
 
@@ -325,10 +344,33 @@ void DockPage::Build() {
 
     animation();
     rows_.Group(Launchpad, reset(&Preferences::launchpadEnabled, &Preferences::launchpadScale,
-        &Preferences::launchpadIconScale));
+        &Preferences::launchpadIconScale, &Preferences::launchpadHotkeyEnabled,
+        &Preferences::launchpadHotkeyCode));
     flag(LaunchpadEnabled, &Preferences::launchpadEnabled);
     if (p.launchpadEnabled) {
         slider(LaunchpadIcons, &Preferences::launchpadIconScale, 50, 120, Percent);
+        flag(LaunchpadHotkey, &Preferences::launchpadHotkeyEnabled);
+        if (p.launchpadHotkeyEnabled)
+            rows_.Choice(LaunchpadShortcut,
+                {capture_ == Capture::Launchpad ? tr(Press) : ShortcutName(p.launchpadHotkeyCode),
+                 tr(Record), tr(Clear)},
+                0, [this](int choice) {
+                    if (choice == 1) {
+                        StopCapture();
+                        capture_ = Capture::Launchpad;
+                        invalidShortcut_ = false;
+                        dock_.SetLaunchpadHotkeyCapturing(true);
+                        dock_.SetSummonCapturing(true);
+                        RebuildAfterCommit();
+                        return true;
+                    }
+                    if (choice == 2) {
+                        auto next = dock_.Snapshot();
+                        next.launchpadHotkeyCode = 0;
+                        return Save(next);
+                    }
+                    return true;
+                });
         rows_.Action(OpenLaunchpad, [this](int) { return dock_.ToggleLaunchpad(); });
     }
     rows_.Group(Visibility, reset(&Preferences::showStartMenu, &Preferences::showRunning,
@@ -353,11 +395,13 @@ void DockPage::Build() {
                 next.summonMode = choice == 1 ? dock::SummonMode::Edge : dock::SummonMode::Shortcut;
             }));
         if (p.summonMode == dock::SummonMode::Shortcut)
-            rows_.Choice(Shortcut, {capturing_ ? tr(Press) : ShortcutName(p.summonShortcutCode), tr(Record), tr(Clear)},
+            rows_.Choice(Shortcut, {capture_ == Capture::Summon ? tr(Press) : ShortcutName(p.summonShortcutCode), tr(Record), tr(Clear)},
                 0, [this](int choice) {
                     if (choice == 1) {
-                        capturing_ = true;
+                        StopCapture();
+                        capture_ = Capture::Summon;
                         invalidShortcut_ = false;
+                        dock_.SetLaunchpadHotkeyCapturing(true);
                         dock_.SetSummonCapturing(true);
                         RebuildAfterCommit();
                         return true;
@@ -365,6 +409,7 @@ void DockPage::Build() {
                     if (choice == 2) {
                         auto next = dock_.Snapshot();
                         next.summonShortcutCode = 0;
+                        next.summonShortcutDefaulted = true;
                         return Save(next);
                     }
                     return true;

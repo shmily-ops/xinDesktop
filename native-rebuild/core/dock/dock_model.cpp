@@ -184,6 +184,7 @@ bool Valid(const Preferences& value, const TextKey& pathKey) {
            value.launchpadIconScale>=MinLaunchpadIconScale&&value.launchpadIconScale<=MaxLaunchpadIconScale&&
            (value.summonMode == SummonMode::Shortcut || value.summonMode == SummonMode::Edge) &&
            ValidSummonShortcut(value.summonShortcutCode)&&
+           ValidSummonShortcut(value.launchpadHotkeyCode)&&
            ValidEdge(value.edge) && ValidPosition(value.position) && ValidPositionMode(value.positionMode) && ValidPositionOffset(value.positionOffset) &&
            ValidBottomOffset(value.bottomOffset) && ValidIconSpacing(value.iconSpacing) &&
            ValidLumePosition(value.lumePosition, value.pinned.size()) &&
@@ -206,6 +207,8 @@ bool Encode(const Preferences& value, std::string& output) {
                          {"animation",value.animation},{"animateRestore",value.animateRestore},{"animateLaunch",value.animateLaunch},
                          {"animateClose",value.animateClose},{"animationDuration",value.animationDuration},
                          {"screen", value.screen}, {"summonEnabled", value.summonEnabled}, {"summonShortcutCode", value.summonShortcutCode},
+                         {"summonShortcutDefaulted", value.summonShortcutDefaulted},
+                         {"launchpadHotkeyEnabled", value.launchpadHotkeyEnabled}, {"launchpadHotkeyCode", value.launchpadHotkeyCode},
                          {"iconScale", value.iconScale},
                          {"launchpadScale",value.launchpadScale},{"launchpadIconScale",value.launchpadIconScale},
                          {"launchpadMaximized", value.launchpadMaximized}, {"removed", value.removed},
@@ -253,6 +256,9 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         optional += json.contains("customTray") ? 1 : 0;
         optional += json.contains("statusIcons") ? 1 : 0;
         optional += json.contains("alwaysOnTop") ? 1 : 0;
+        optional += json.contains("summonShortcutDefaulted") ? 1 : 0;
+        optional += json.contains("launchpadHotkeyEnabled") ? 1 : 0;
+        optional += json.contains("launchpadHotkeyCode") ? 1 : 0;
         for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled", "summonShortcutCode", "iconScale", "position", "positionMode", "positionOffset", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
                                 "screen", "screenIdentity", "lumeVisible", "lumePosition", "reflectionRatio", "reflectionTransparency"})
             optional += json.contains(key) ? 1 : 0;
@@ -261,7 +267,7 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         Preferences value;
         value.enabled = json.at("enabled").get<bool>();
         value.frosted = json.at("frosted").get<bool>();
-        for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "alwaysOnTop", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled"})
+        for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "alwaysOnTop", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled", "summonShortcutDefaulted", "launchpadHotkeyEnabled"})
             if (json.contains(key) && !json.at(key).is_boolean()) return false;
         if (json.contains("transparent")) value.transparent = json.at("transparent").get<bool>();
         if (json.contains("acrylic")) value.acrylic = json.at("acrylic").get<bool>();
@@ -318,6 +324,22 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
             if (!json.at("summonShortcutCode").is_number_integer() || json.at("summonShortcutCode") < 0 ||
                 json.at("summonShortcutCode") > 4095) return false;
             value.summonShortcutCode = json.at("summonShortcutCode").get<unsigned>();
+        }
+        if (json.contains("launchpadHotkeyEnabled")) value.launchpadHotkeyEnabled = json.at("launchpadHotkeyEnabled").get<bool>();
+        if (json.contains("launchpadHotkeyCode")) {
+            if (!json.at("launchpadHotkeyCode").is_number_integer() || json.at("launchpadHotkeyCode") < 0 ||
+                json.at("launchpadHotkeyCode") > 4095 ||
+                !ValidSummonShortcut(json.at("launchpadHotkeyCode").get<unsigned>())) return false;
+            value.launchpadHotkeyCode = json.at("launchpadHotkeyCode").get<unsigned>();
+        }
+        if (json.contains("summonShortcutDefaulted")) value.summonShortcutDefaulted = json.at("summonShortcutDefaulted").get<bool>();
+        else {
+            // Older builds defaulted the enabled Dock summon to "no shortcut".
+            // Give those installs the documented default once, while keeping a
+            // later explicit clear (marker stored) cleared.
+            if (value.summonEnabled && value.summonMode == SummonMode::Shortcut && value.summonShortcutCode == 0)
+                value.summonShortcutCode = DefaultSummonShortcutCode;
+            value.summonShortcutDefaulted = true;
         }
         for (const auto& field : {std::pair{"positionMode", &value.positionMode},
                                   std::pair{"positionOffset", &value.positionOffset}}) {

@@ -209,6 +209,11 @@ StartupEntryKind ClassifyStartupEntry(const StartupEntry& entry, std::wstring_vi
         }
         if (SamePath(name, L"IceShell.exe") && arguments == L" --tray-only")
             return StartupEntryKind::OtherInstallation;
+        // Another Lume install (for example a downloaded build) owns the Lume
+        // startup value; report it as Lume's other installation, not as a
+        // foreign program. It still stays protected from silent takeover.
+        if (SamePath(name, L"LumeShell.exe") && arguments == L" --tray-only")
+            return StartupEntryKind::OtherInstallation;
     } catch (...) {}
     return StartupEntryKind::Foreign;
 }

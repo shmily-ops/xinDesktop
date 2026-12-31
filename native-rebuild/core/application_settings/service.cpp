@@ -25,8 +25,8 @@ void Service::ObserveStartup(const StartupEntry& entry) {
     const auto kind = ClassifyStartupEntry(entry, executable_);
     state_.preferences.autostart = kind == StartupEntryKind::Current || kind == StartupEntryKind::Legacy ||
                                   kind == StartupEntryKind::OtherInstallation;
-    startupRuntimeError_ = kind == StartupEntryKind::Foreign || kind == StartupEntryKind::OtherInstallation
-        ? "autostart-conflict" : "";
+    startupRuntimeError_ = kind == StartupEntryKind::Foreign ? "autostart-conflict" :
+        kind == StartupEntryKind::OtherInstallation ? "autostart-other-installation" : "";
     RefreshError();
 }
 bool Service::LoadPreferences() {
@@ -83,7 +83,8 @@ bool Service::Restore() {
     if (startupOk && restoreStartup_) {
         const auto kind = ClassifyStartupEntry(entry, executable_);
         if (kind == StartupEntryKind::Foreign || kind == StartupEntryKind::OtherInstallation) {
-            Fail("autostart-conflict");
+            Fail(kind == StartupEntryKind::OtherInstallation
+                ? "autostart-other-installation" : "autostart-conflict");
             startupOk = false;
         } else if (initializeAutostart_ || kind == StartupEntryKind::Legacy ||
                    (!autostartIntent_ && kind == StartupEntryKind::Current)) {
@@ -263,7 +264,8 @@ bool Service::ApplyAutostart(bool enabled, bool restoring, bool resetLanguage) {
     ObserveStartup(previous);
     const auto kind = ClassifyStartupEntry(previous, executable_);
     if (kind == StartupEntryKind::Foreign || kind == StartupEntryKind::OtherInstallation) {
-        Fail("autostart-conflict");
+        Fail(kind == StartupEntryKind::OtherInstallation
+            ? "autostart-other-installation" : "autostart-conflict");
         return false;
     }
     if (cancellation_ && cancellation_->cancelled) { Fail("cancelled"); return false; }

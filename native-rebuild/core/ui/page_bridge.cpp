@@ -97,6 +97,7 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|minimize|unhideDurationMs|",0,5000,PageCommand::MinimizeUnhideDurationFirst},
         {L"v1|radial|shortcut|",1,4095,PageCommand::RadialShortcutFirst},
         {L"v1|dock|summonShortcut|",0,4095,PageCommand::DockSummonShortcutFirst},
+        {L"v1|dock|launchpadHotkey|",0,4095,PageCommand::DockLaunchpadHotkeyFirst},
         {L"v1|dock|iconScale|",50,120,PageCommand::DockIconScaleFirst},
         {L"v1|organizer|iconScale|",50,120,PageCommand::OrganizerIconScaleFirst},
         {L"v1|clock|scale|",40,300,PageCommand::ClockScaleFirst},
@@ -159,6 +160,7 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         if(value<command.minimum||value>command.maximum)return PageCommand::Invalid;
         if(command.first==PageCommand::RadialShortcutFirst&&!ValidRadialShortcut(value))return PageCommand::Invalid;
         if(command.first==PageCommand::DockSummonShortcutFirst&&!dock::ValidSummonShortcut(static_cast<unsigned>(value)))return PageCommand::Invalid;
+        if(command.first==PageCommand::DockLaunchpadHotkeyFirst&&!dock::ValidSummonShortcut(static_cast<unsigned>(value)))return PageCommand::Invalid;
         if(command.first==PageCommand::IslandExpandedLayoutFirst){
             std::vector<dynamic_island::ExpandedWidget> layout;
             if(!dynamic_island::DecodeExpandedLayout(static_cast<unsigned>(value),layout))return PageCommand::Invalid;
@@ -494,6 +496,10 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|dock|summonMode|edge", PageCommand::DockSummonEdgeMode},
         {L"v1|dock|summonCapture|true", PageCommand::DockSummonCaptureBegin},
         {L"v1|dock|summonCapture|false", PageCommand::DockSummonCaptureEnd},
+        {L"v1|dock|launchpadHotkeyEnabled|true", PageCommand::DockLaunchpadHotkeyEnable},
+        {L"v1|dock|launchpadHotkeyEnabled|false", PageCommand::DockLaunchpadHotkeyDisable},
+        {L"v1|dock|launchpadHotkeyCapture|true", PageCommand::DockLaunchpadHotkeyCaptureBegin},
+        {L"v1|dock|launchpadHotkeyCapture|false", PageCommand::DockLaunchpadHotkeyCaptureEnd},
     };
     // Exact string_view equality also rejects embedded NUL and other controls.
     for (const auto& entry : commands) {

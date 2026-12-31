@@ -233,23 +233,24 @@ void VerifyLegacyStartupMigration() {
           caseInsensitive.service.SetAutostart(false) && !caseInsensitive.startup.value.exists,
           "同目录旧命令识别兼容 Windows 路径大小写");
     for (const auto* command : {L"\"D:\\lume\\lume.exe\" -tray-only",
-                                L"\"C:\\Old\\IceShell.exe\" --tray-only"}) {
+                                L"\"C:\\Old\\IceShell.exe\" --tray-only",
+                                L"\"C:\\Downloaded\\LumeShell.exe\" --tray-only"}) {
         Fixture otherInstallation;
         otherInstallation.file.value = {ReadStatus::Loaded, StoredPreferences("zh-CN", "pause", false)};
         otherInstallation.startup.value = EnabledStartupEntry(command);
         Check(otherInstallation.service.Load() && otherInstallation.service.State().preferences.autostart &&
-              otherInstallation.service.State().error == "autostart-conflict" &&
+              otherInstallation.service.State().error == "autostart-other-installation" &&
               !otherInstallation.service.Restore() && otherInstallation.startup.writes == 0 &&
               !otherInstallation.service.SetAutostart(false) && otherInstallation.startup.writes == 0 &&
               otherInstallation.service.State().preferences.autostart &&
-              otherInstallation.service.State().error == "autostart-conflict",
+              otherInstallation.service.State().error == "autostart-other-installation",
               "其他安装目录明确仍自启时显示开启与归属冲突，不能假关闭也不能擅自删除");
         Check(otherInstallation.service.SetLanguage("en") &&
-              otherInstallation.service.State().error == "autostart-conflict" &&
+              otherInstallation.service.State().error == "autostart-other-installation" &&
               !DecodePreferences(otherInstallation.file.value.bytes).preferences.autostart &&
               otherInstallation.service.BeginCheck(), "无关设置保存保留关闭意图与启动项冲突");
         otherInstallation.service.FinishCheck({{"current", CurrentVersion, 0}, {}});
-        Check(otherInstallation.service.State().error == "autostart-conflict",
+        Check(otherInstallation.service.State().error == "autostart-other-installation",
               "只读更新完成不能掩盖已确认的旧目录启动项冲突");
     }
 }

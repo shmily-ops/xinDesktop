@@ -49,7 +49,8 @@ const dock::Preferences& DockController::Defaults() {
         prefs.enabled = true;
         prefs.animation = true;
         prefs.summonEnabled = true;
-        prefs.summonShortcutCode = 0;
+        prefs.summonShortcutCode = dock::DefaultSummonShortcutCode;
+        prefs.summonShortcutDefaulted = true;
         return prefs;
     }();
     return defaults;
@@ -282,6 +283,9 @@ void DockController::SetSummonCapturing(bool capturing) {
 }
 bool DockController::SummonHotkeyRegistered() const {
     return session_ && session_->SummonHotkeyRegistered();
+}
+bool DockController::LaunchpadHotkeyRegistered() const {
+    return session_ && session_->LaunchpadHotkeyRegistered();
 }
 
 std::optional<shell::NowPlaying> DockController::NowPlaying() {

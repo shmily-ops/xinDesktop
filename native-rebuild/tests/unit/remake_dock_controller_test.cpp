@@ -222,11 +222,17 @@ void Scenario() {
         !fresh.transparent && !fresh.frosted && !fresh.acrylic && !fresh.reflection && fresh.iconSpacing == 10 &&
         fresh.iconScale == 100 && fresh.launchpadEnabled && fresh.launchpadScale == 100 && fresh.launchpadIconScale == 100 &&
         fresh.animation && fresh.animationDuration == 400 && fresh.animateRestore && fresh.animateLaunch && fresh.animateClose &&
-        fresh.summonEnabled && fresh.summonMode == dock::SummonMode::Shortcut && fresh.summonShortcutCode == 0 &&
+        fresh.summonEnabled && fresh.summonMode == dock::SummonMode::Shortcut &&
+        fresh.summonShortcutCode == dock::DefaultSummonShortcutCode && fresh.summonShortcutDefaulted &&
+        fresh.launchpadHotkeyEnabled && fresh.launchpadHotkeyCode == dock::DefaultLaunchpadHotkeyCode &&
         fresh.pinned.empty() && fresh.added.empty() && fresh.collections.empty(), "portable first-run Dock and launchpad settings");
     dock.Shutdown();
-    Check(initialize() && dock.Running() && dock.Snapshot().summonEnabled && !dock.Snapshot().summonShortcutCode &&
-        !dock.SummonHotkeyRegistered(), "the enabled summon setting with no key survives restart without claiming a hotkey");
+    Check(initialize() && dock.Running() && dock.Snapshot().summonEnabled &&
+        dock.Snapshot().summonShortcutCode == dock::DefaultSummonShortcutCode &&
+        dock.SummonHotkeyRegistered() && dock.Snapshot().launchpadHotkeyEnabled &&
+        dock.Snapshot().launchpadHotkeyCode == dock::DefaultLaunchpadHotkeyCode &&
+        dock.LaunchpadHotkeyRegistered(),
+        "the default summon and launchpad shortcuts survive restart and register");
     Check(dock.SetEnabled(false), "disable Dock for independent icon-menu checks");
     dock.Shutdown();
     displayReads = 0;
@@ -416,6 +422,14 @@ void Scenario() {
     Check(dock.ToggleLaunchpad(), "close the launchpad with the legacy preference");
     Check(PumpUntil([&] { return !IsWindowVisible(fullPad) && dockVisible(); }),
         "the Dock is available for another summon after the crossfade releases input");
+    const auto hotkeyHelper = FindWindowExW(HWND_MESSAGE, nullptr, L"LumeDockSession", nullptr);
+    Check(hotkeyHelper && dock.LaunchpadHotkeyRegistered(), "register the launchpad global shortcut");
+    SendMessageW(hotkeyHelper, WM_HOTKEY, 0x7b7, 0);
+    Pump(100);
+    Check(IsWindowVisible(fullPad), "the launchpad global shortcut opens the launchpad");
+    SendMessageW(hotkeyHelper, WM_HOTKEY, 0x7b7, 0);
+    Check(PumpUntil([&] { return !IsWindowVisible(fullPad) && dockVisible(); }),
+        "the launchpad global shortcut toggles the launchpad closed");
     auto summoned = compact;
     summoned.launchpadMaximized = true;
     summoned.summonMode = dock::SummonMode::Shortcut;

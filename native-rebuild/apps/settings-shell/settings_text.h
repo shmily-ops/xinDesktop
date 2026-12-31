@@ -347,6 +347,10 @@ inline constexpr std::string_view LoginReceived(std::string_view language) {
 }
 
 inline constexpr Text StartupConflict{L"开机启动项与其他程序冲突。", L"開機啟動項目與其他程式衝突。", L"Another app is using this startup entry."};
+inline constexpr Text StartupOtherInstallation{
+    L"开机启动项由另一份 Lume 设置（可能是下载的另一个版本）。请从当前安装目录启动后再修改，或在原目录关闭开机启动。",
+    L"開機啟動項目由另一份 Lume 設定（可能是下載的另一個版本）。請從目前安裝目錄啟動後再修改，或在原目錄關閉開機啟動。",
+    L"Another copy of Lume owns the startup entry (possibly a downloaded build). Start Lume from its installed folder to change it, or disable autostart there."};
 inline constexpr Text StartupReadFailed{L"无法读取开机启动状态。", L"無法讀取開機啟動狀態。", L"Couldn’t read the startup setting."};
 inline constexpr Text StartupDisabled{
     L"Windows 已禁用自启，请在任务管理器中重新启用。",

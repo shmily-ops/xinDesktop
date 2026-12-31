@@ -52,6 +52,8 @@ public:
     bool ResetAppearance();
     void SetSummonCapturing(bool capturing);
     bool SummonHotkeyRegistered() const;
+    void SetLaunchpadHotkeyCapturing(bool capturing);
+    bool LaunchpadHotkeyRegistered() const;
     const std::string& Error() const;
     const std::vector<platform::windows::DisplayMonitor>& Monitors() const;
     void SetMaterialSelectionHandler(MaterialSelectionHandler);
