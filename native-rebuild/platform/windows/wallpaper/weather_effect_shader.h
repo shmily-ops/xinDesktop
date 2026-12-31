@@ -7,11 +7,14 @@ namespace lume::platform::windows::wallpaper {
 // jittered depth layer, following the layered image-space approach used for
 // real-time rain (Tatarchuk, SIGGRAPH 2006) and the streak/trail language of
 // open-source rain-on-glass work (BigWings "Heartfelt", raindrop-fx).
-// Snow follows photographic snowfall footage: depth-sorted wind-aligned streak
-// layers (short motion-blurred capsules with a white head and fading tail) plus
-// a few sparse out-of-focus near-camera ovals. No crystals or hard discs.
-inline constexpr char WeatherEffectShaderSource[] = R"HLSL(
-cbuffer WeatherConstants : register(b0)
+// Snow follows photographic snowfall footage: wind-aligned capsule streaks,
+// heavy-tailed sizes, growing near-lens gaussian flakes, speed-linked motion
+// blur and local gust sheets. Rain reuses the wind, advected density fronts,
+// depth layering and motion-blur model with slender high-speed streaks and
+// translucent near-camera veils instead of round bokeh. No crystals, hard
+// discs, glass beads or particle buffers.
+inline constexpr char WeatherEffectShaderSource[] =
+R"HLSL(cbuffer WeatherConstants : register(b0)
 {
     float2 uResolution; // visible extent in DIPs
     float2 uPixel;      // DIP size of one physical pixel
@@ -84,14 +87,10 @@ float4 Over(float4 dst, float3 color, float alpha)
     return dst;
 }
 
-// ---------------------------------------------------------------------------
-// Snow
-// ---------------------------------------------------------------------------
-
 // Smooth dense/sparse fronts in the snow's own advected coordinates. Because
 // it is sampled per cell it travels with the flakes instead of popping at the
 // screen edge, giving drifting curtains and gaps like real snowfall.
-float SnowPatch(float2 home, float phase)
+float WeatherPatch(float2 home, float phase)
 {
     float v = 0.5
         + 0.29 * sin(home.x * 0.0063 + home.y * 0.0041 + phase)
@@ -108,23 +107,25 @@ struct SnowWindState
     float lateralDispUnit;// integral of lateral velocity, divided by fall speed
 };
 
-// Shared per-frame wind field, evaluated once in Snow() and reused by every
-// depth layer so adding closer bands costs no extra wind trigonometry.
-SnowWindState ComputeSnowWind(float t)
+// Shared per-frame wind field, evaluated once per pixel in Snow()/Rain()
+// and reused by every depth layer so adding closer bands costs no extra
+// wind trigonometry. windMul maps |uWind| to gust/sway strength; slow phase
+// wander keeps the rhythm from repeating like a short loop over long sessions.
+SnowWindState ComputeWeatherWind(float t, float windMul)
 {
     float w1 = 0.61;
     float w2 = 1.47;
-    float g1 = 0.20;
-    float g2 = 0.08;
-    float a1 = t * w1;
-    float a2 = t * w2 + 0.6;
+    float g1 = 0.20 * windMul;
+    float g2 = 0.08 * windMul;
+    float a1 = t * w1 + 0.35 * sin(t * 0.041 + 0.8);
+    float a2 = t * w2 + 0.6 + 0.25 * sin(t * 0.053 + 2.1);
 
     float w3 = 0.43;
     float w4 = 1.03;
-    float b1 = 0.32;
-    float b2 = 0.11;
-    float c1 = t * w3 + 1.1;
-    float c2 = t * w4 + 0.4;
+    float b1 = 0.32 * windMul;
+    float b2 = 0.11 * windMul;
+    float c1 = t * w3 + 1.1 + 0.30 * sin(t * 0.037 + 0.4);
+    float c2 = t * w4 + 0.4 + 0.20 * sin(t * 0.061 + 1.2);
 
     SnowWindState w;
     w.gust = 1.0 + g1 * sin(a1) + g2 * sin(a2);
@@ -134,54 +135,65 @@ SnowWindState ComputeSnowWind(float t)
     return w;
 }
 
+// ---------------------------------------------------------------------------
+// Snow
+// ---------------------------------------------------------------------------
+
 // One depth layer of photographic falling-snow streaks. The grid is aligned
 // with the mean wind direction, while the shared gust integral moves the
 // whole field sideways and breathes its fall speed. Each flake is a short
 // capsule sheared into the instantaneous wind axis: brighter rounded head,
 // softer trailing tail, slightly wavering sideways. Streaks stay crisp at
-// every depth; heavy defocus is reserved for the closest approach layer.
+// every depth; heavy defocus is reserved for the closest approach layers.
 void SnowStreakLayer(inout float4 acc, float2 p, float t,
                      float2 dir, float2 side,
                      float cellW, float cellH, float speed,
                      float widMin, float widMax, float lenMin, float lenMax,
                      float density, float peakAlpha, float swayMax, float seed,
-                     SnowWindState wind)
+                     SnowWindState wind, float windMul)
 {
     float s = max(0.35, uSpeed);
     float gust = wind.gust;
 
-    float2 grid = float2((dot(p, side) - speed * s * wind.lateralDispUnit) / cellW,
-                         (dot(p, dir) - speed * s * wind.fallDispUnit) / cellH);
+    float2 grid = float2((dot(p, side) - speed * wind.lateralDispUnit) / cellW,
+                         (dot(p, dir) - speed * wind.fallDispUnit) / cellH);
     float2 id = floor(grid);
     float2 f = frac(grid);
     float2 idSeed = id + float2(seed, seed * 0.731);
 
     float2 home = (id + 0.5) * float2(cellW, cellH);
-    float patch = SnowPatch(home, seed * 0.061);
+    float patch = WeatherPatch(home, seed * 0.061);
     float dens = density * clamp(uIntensity, 0.4, 1.6) * lerp(0.30, 1.70, patch);
     if (Hash12(idSeed + float2(5.3, 9.1)) >= dens) return;
 
     float2 rnd = Hash22(idSeed + float2(2.7, 6.1));
     float szRaw = Hash12(idSeed + float2(12.9, 3.7));
     float br = Hash12(idSeed + float2(23.4, 8.2));
-    float sz = szRaw * szRaw;
+    // Heavier-tailed size distribution: mostly tiny crystals with occasional
+    // larger aggregates instead of a uniform size spread within every band.
+    float sz = lerp(szRaw * szRaw, szRaw * szRaw * szRaw, 0.30);
 
     float width = lerp(widMin, widMax, sz);
-    float len = lerp(lenMin, lenMax, sz) * s * gust;
-    float halfW = width * 0.5;
-    float halfLen = len * 0.5;
-    float swayAmp = swayMax * lerp(0.30, 1.0, rnd.y);
-    float pad = uPixel.x * 1.1;
 
     // Wind shear plus gentle local eddies; neighbouring flakes drift at
     // slightly different angles instead of marching in lockstep.
-    float slope = wind.lateralVel / max(gust, 0.55);
     float swirl = sin(dot(home, float2(0.0037, 0.0029)) + seed * 1.7)
                 * sin(dot(home, float2(-0.0053, 0.0041)) + seed * 0.9);
-    slope += 0.11 * swirl;
+    float slope = wind.lateralVel / max(gust, 0.55) + 0.12 * windMul * swirl;
+    float speedMag = sqrt(1.0 + slope * slope);
+    float len = lerp(lenMin, lenMax, sz) * s * gust * speedMag;
+    float halfW = width * 0.5;
+    float halfLen = len * 0.5;
+    float swayAmp = swayMax * lerp(0.30, 1.0, rnd.y) * windMul;
+    float pad = uPixel.x * 1.1;
+
+    // Cell-local gust patch: neighbouring cells rise and ease slightly out of
+    // phase, so the field has travelling local gusts beyond the global breath.
+    float gustPhase = dot(home, float2(0.0031, 0.0043)) + seed * 0.37;
+    float gustAmp = lerp(1.0, 8.0, saturate((width - 0.45) / 6.5)) * windMul;
 
     float marginX = (halfW + swayAmp + abs(slope) * halfLen + pad) / cellW;
-    float marginY = (halfLen + pad) / cellH;
+    float marginY = (halfLen + gustAmp + pad) / cellH;
 
     float2 rnd2 = Hash22(idSeed + float2(14.1, 4.3));
     float2 center;
@@ -196,6 +208,7 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     local.x += sin(t * swayFreq + swayPhase) * swayAmp +
                0.35 * sin(t * swayFreq * 1.83 + swayPhase * 1.7) * swayAmp;
     local.x -= slope * local.y;
+    local.y -= gustAmp * sin(t * 0.73 + gustPhase);
 
     if (abs(local.x) > halfW + pad) return;
     if (abs(local.y) > halfLen + pad) return;
@@ -205,7 +218,8 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     float capHalf = max(halfLen - halfW, 0.0);
     float dy = max(abs(local.y) - capHalf, 0.0);
     float dist = sqrt(local.x * local.x + dy * dy) - halfW;
-    float u = saturate((local.y + halfLen) / max(len, 0.001));
+)HLSL"
+R"HLSL(    float u = saturate((local.y + halfLen) / max(len, 0.001));
 
     float aa = max(uPixel.x * 0.55, 0.12);
     float edge = aa * lerp(1.55, 1.0, u);
@@ -224,8 +238,7 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     float alpha = body * taper * cover * peakAlpha * bright * lerp(0.80, 1.0, sz);
     acc = Over(acc, color, alpha);
 }
-)HLSL"
-R"HLSL(
+
 // Flakes that visibly travel from far to near: born as tiny crisp specks
 // high in the cell, they accelerate downward, grow and soften as they near the
 // camera, then dissolve as out-of-focus bokeh before wrapping. Because the
@@ -234,25 +247,33 @@ R"HLSL(
 void SnowApproachLayer(inout float4 acc, float2 p, float t,
                        float2 dir, float2 side,
                        float cellW, float cellH, float speed,
-                       float density, float seed, SnowWindState wind)
+                       float density, float maxDia, float seed,
+                       SnowWindState wind, float windMul)
 {
     float s = max(0.35, uSpeed);
     float gust = wind.gust;
 
-    float2 grid = float2((dot(p, side) - speed * s * wind.lateralDispUnit) / cellW,
-                         (dot(p, dir) - speed * s * wind.fallDispUnit) / cellH);
+    float2 grid = float2((dot(p, side) - speed * wind.lateralDispUnit) / cellW,
+                         (dot(p, dir) - speed * wind.fallDispUnit) / cellH);
     float2 id = floor(grid);
     float2 f = frac(grid);
     float2 idSeed = id + float2(seed, seed * 0.619);
 
     float2 home = (id + 0.5) * float2(cellW, cellH);
-    float patch = SnowPatch(home, seed * 0.071);
+    float patch = WeatherPatch(home, seed * 0.071);
     float dens = density * clamp(uIntensity, 0.4, 1.6) * lerp(0.30, 1.70, patch);
     if (Hash12(idSeed + float2(5.7, 2.9)) >= dens) return;
 
     float phase = Hash12(idSeed + float2(8.3, 4.1));
-    float rate = lerp(0.17, 0.24, Hash12(idSeed + float2(15.9, 3.3)));
-    float u = frac(phase + t * rate);
+    // A small fraction of cells are heavy aggregates: they fall a little
+    // faster (higher terminal speed) than ordinary flakes in the same band.
+    float bulk = pow(Hash12(idSeed + float2(18.6, 7.3)), 2.0);
+    float sizeBias = lerp(0.93, 1.08, bulk);
+    float rate = lerp(0.17, 0.24, Hash12(idSeed + float2(15.9, 3.3)))
+               * sizeBias * lerp(0.94, 1.06, saturate((maxDia - 60.0) / 30.0));
+    // Slow phase wander breaks exact per-cell cycle repetition over minutes.
+    float slowPhase = 0.09 * sin(t * 0.043 + dot(home, float2(0.0023, 0.0019)) + seed);
+    float u = frac(phase + t * rate + slowPhase);
     float fade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.88, 1.0, u));
     if (fade <= 0.0) return;
 
@@ -261,35 +282,52 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
     // strongly as it closes on the camera. This is the normalized integral of
     // (0.35 + 6.0 * u^4), so near pass speed is ~2.6x its lifetime average.
     float u2 = u * u;
-    float u5 = u2 * u2 * u;
+    float u4 = u2 * u2;
+    float u5 = u4 * u;
     float path = (0.35 * u + 1.2 * u5) / 1.55;
+    float pathDeriv = (0.35 + 6.0 * u4) / 1.55;
     float br = Hash12(idSeed + float2(21.1, 9.7));
     float white = Hash12(idSeed + float2(17.9, 4.8));
 
     // Stays small for most of its journey, then balloons into a very close
     // near-lens smudge roughly twice the size of the old bokeh layer.
-    float dia = lerp(2.0, 84.0, grow);
+    float dia = lerp(2.0, maxDia, grow);
     float halfW = dia * 0.5;
-    float elong = lerp(1.02, 1.38, grow) * lerp(1.0, 1.12, clamp(s - 1.0, 0.0, 0.8));
-    elong *= lerp(0.92, 1.12, saturate((gust - 0.70) * 1.6));
-    float halfL = halfW * elong;
 
-    float slope = wind.lateralVel / max(gust, 0.55);
+    float yTop = -cellH * 0.5 + 14.0;
+    float yBot = cellH * 0.5 - 122.0;
+    float span = yBot - yTop;
+
+    // True instantaneous screen velocity in the (dir, side) frame. Base wind
+    // advection plus the accelerating local approach path; uSpeed is already
+    // folded into t = tAnim * s, so multiply back only for physical blur cues.
+    float vAlongA = speed * max(gust, 0.0) + span * rate * pathDeriv;
     float swirl = sin(dot(home, float2(0.0037, 0.0029)) + seed * 1.7)
                 * sin(dot(home, float2(-0.0053, 0.0041)) + seed * 0.9);
-    slope += 0.08 * swirl;
+    float effLateral = wind.lateralVel + 0.10 * windMul * swirl * max(gust, 0.55);
+    float velSlope = (speed * effLateral) / max(vAlongA, 1.0);
 
     float2 rnd = Hash22(idSeed + float2(14.1, 4.3));
     float pad = uPixel.x * 2.0;
-    // Keep room for the wider gaussian halo plus wind shear inside the cell.
-    float marginX = 66.0 + abs(slope) * 100.0 + pad;
-    float yTop = -cellH * 0.5 + 12.0;
-    float yBot = cellH * 0.5 - 100.0;
+    // Keep room for the wide gaussian halo plus wind shear inside the cell.
+    float marginX = 72.0 + abs(velSlope) * 112.0 + pad;
     float xC = lerp(-cellW * 0.5 + marginX, cellW * 0.5 - marginX, rnd.x);
     float yC = lerp(yTop, yBot, path);
 
     float2 local = float2((f.x - 0.5) * cellW - xC, (f.y - 0.5) * cellH - yC);
-    local.x -= slope * local.y;
+    // Local spatial gust: a slight buoyant surge travelling across cells.
+    local.y -= (1.5 + 5.0 * grow) * windMul
+             * sin(t * 0.61 + dot(home, float2(0.003, 0.004)) + seed);
+    local.x -= velSlope * local.y;
+
+    // Motion-blur stretch from actual speed (base wind + approach rush) and a
+    // fixed virtual shutter: crisp mid-distance flakes become rods instead of
+    // round dots, faster passes/sliders stretch them more, while large bokeh
+    // remains mostly round because its diameter grows faster than the smear.
+    float vSideA = speed * effLateral;
+    float vMagP = s * sqrt(vAlongA * vAlongA + vSideA * vSideA);
+    float elong = min(1.0 + vMagP * 0.075 / max(dia, 1.0), 3.4);
+    float halfL = halfW * elong;
 
     float2 q = local / float2(halfW, halfL);
     float rr = length(q);
@@ -313,33 +351,46 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
 
 float4 Snow(float2 p, float t)
 {
+    // Parameter semantics: uSpeed scales the whole animation clock (advection,
+    // gusts, flutter and approach growth together); uWind rotates the mean
+    // direction and scales gust/sway strength; density still follows uIntensity.
+    float s = max(0.35, uSpeed);
+    float tAnim = t * s;
+    float windMag = saturate(abs(uWind));
+    float windMul = lerp(0.85, 1.35, windMag);
+
     // Mean direction from the Senxue wallpaper: falling down and to the
     // right, about 23 degrees off vertical. Individual gusts swing around it.
     float2 dir = normalize(float2(0.42 + uWind * 0.55, 1.0));
     float2 side = float2(dir.y, -dir.x);
-    SnowWindState wind = ComputeSnowWind(t);
+    SnowWindState wind = ComputeWeatherWind(tAnim, windMul);
     float4 acc = float4(0.0, 0.0, 0.0, 0.0);
 
-    // Far -> near. Eight streak bands now span from subpixel distant dust to
-    // large soft near-lens smears, followed by growing bokeh flakes.
-    SnowStreakLayer(acc, p, t, dir, side,  11.0,   26.0,  34.0,
-                    0.45, 0.85, 1.0, 2.2, 0.95, 0.56, 0.35, 2.3, wind);
-    SnowStreakLayer(acc, p, t, dir, side,  15.0,   38.0,  52.0,
-                    0.75, 1.35, 1.6, 3.4, 0.92, 0.66, 0.55, 7.1, wind);
-    SnowStreakLayer(acc, p, t, dir, side,  24.0,   64.0,  76.0,
-                    1.00, 1.75, 2.8, 5.6, 0.88, 0.70, 0.85, 14.6, wind);
-    SnowStreakLayer(acc, p, t, dir, side,  38.0,  108.0, 105.0,
-                    1.45, 2.55, 4.4, 8.8, 0.80, 0.72, 1.25, 23.8, wind);
-    SnowStreakLayer(acc, p, t, dir, side,  64.0,  188.0, 140.0,
-                    2.05, 3.55, 6.4, 12.8, 0.68, 0.72, 1.80, 33.5, wind);
-    SnowStreakLayer(acc, p, t, dir, side, 115.0,  340.0, 178.0,
-                    2.90, 5.00, 9.0, 18.0, 0.54, 0.68, 2.40, 45.1, wind);
-    SnowStreakLayer(acc, p, t, dir, side, 240.0,  700.0, 228.0,
-                    4.60, 8.00, 13.5, 27.0, 0.40, 0.62, 3.20, 58.9, wind);
-    SnowStreakLayer(acc, p, t, dir, side, 420.0, 1200.0, 300.0,
-                    7.50, 13.0, 20.0, 40.0, 0.30, 0.50, 4.00, 71.3, wind);
-    SnowApproachLayer(acc, p, t, dir, side, 360.0, 720.0, 125.0, 1.55, 84.1, wind);
-    SnowApproachLayer(acc, p, t, dir, side, 430.0, 690.0, 118.0, 1.30, 39.7, wind);
+    // Far -> near. Eight streak bands span from subpixel distant dust to
+    // crisp large near-lens rods, followed by two growing approach pools.
+    SnowStreakLayer(acc, p, tAnim, dir, side,  11.0,   26.0,  34.0,
+                    0.45, 0.85, 1.0, 2.2, 0.95, 0.56, 0.35, 2.3, wind, windMul);
+    SnowStreakLayer(acc, p, tAnim, dir, side,  15.0,   38.0,  52.0,
+                    0.75, 1.35, 1.6, 3.4, 0.92, 0.66, 0.55, 7.1, wind, windMul);
+    SnowStreakLayer(acc, p, tAnim, dir, side,  24.0,   64.0,  76.0,
+                    1.00, 1.75, 2.8, 5.6, 0.88, 0.70, 0.85, 14.6, wind, windMul);
+    SnowStreakLayer(acc, p, tAnim, dir, side,  38.0,  108.0, 105.0,
+)HLSL"
+R"HLSL(                    1.45, 2.55, 4.4, 8.8, 0.80, 0.72, 1.25, 23.8, wind, windMul);
+    SnowStreakLayer(acc, p, tAnim, dir, side,  64.0,  188.0, 140.0,
+                    2.05, 3.55, 6.4, 12.8, 0.68, 0.72, 1.80, 33.5, wind, windMul);
+    SnowStreakLayer(acc, p, tAnim, dir, side, 115.0,  340.0, 178.0,
+                    2.90, 5.00, 9.0, 18.0, 0.54, 0.68, 2.40, 45.1, wind, windMul);
+    SnowStreakLayer(acc, p, tAnim, dir, side, 240.0,  700.0, 228.0,
+                    4.60, 8.00, 13.5, 27.0, 0.40, 0.62, 3.20, 58.9, wind, windMul);
+    SnowStreakLayer(acc, p, tAnim, dir, side, 420.0, 1200.0, 300.0,
+                    7.50, 13.0, 20.0, 40.0, 0.30, 0.50, 4.00, 71.3, wind, windMul);
+    // Hero close aggregates (rare, up to 90 DIP) and a more common medium
+    // approach pool (up to 62 DIP) give a heavier-tailed near-flake size mix.
+    SnowApproachLayer(acc, p, tAnim, dir, side, 390.0, 780.0, 125.0,
+                      1.55, 90.0, 84.1, wind, windMul);
+    SnowApproachLayer(acc, p, tAnim, dir, side, 420.0, 660.0, 118.0,
+                      1.65, 62.0, 39.7, wind, windMul);
     return acc;
 }
 
@@ -347,267 +398,221 @@ float4 Snow(float2 p, float t)
 // Rain
 // ---------------------------------------------------------------------------
 
-// One depth layer of falling streaks in a rain-aligned coordinate frame.
-// Each drop has a bright rounded head, a fading tail, a faint halo and
-// per-drop oscillation in brightness along its length; near layers are
-// rendered as defocused translucent veils instead of hard lines.
-void RainStreakLayer(inout float4 acc, float2 p, float t, float2 dir, float2 side,
+// Slender high-speed rain streaks. Same cell/advection machinery as the snow
+// bands, but the drops do not flutter: only a trace of turbulence survives.
+// Each drop is a thin capsule with a nearly transparent tail and a brighter
+// leading head; far layers build the diagonal rain curtain, near layers give
+// longer translucent streaks with a wider motion blur.
+void RainStreakLayer(inout float4 acc, float2 p, float t,
+                     float2 dir, float2 side,
                      float cellW, float cellH, float speed,
-                     float lenMin, float lenMax, float widMin, float widMax,
-                     float density, float peakAlpha, float soft, float seed)
+                     float widMin, float widMax, float lenMin, float lenMax,
+                     float density, float peakAlpha, float swayMax, float seed,
+                     SnowWindState wind, float windMul)
 {
-    float s = max(0.25, uSpeed);
-    float2 pf = float2(dot(p, side), dot(p, dir));
-    float2 q = float2(pf.x / cellW, (pf.y - speed * s * t) / cellH);
-    float2 id = floor(q);
-    float2 f = frac(q);
-    float2 idSeed = id + float2(seed, seed * 0.71);
+    float s = max(0.35, uSpeed);
+    float gust = wind.gust;
 
-    if (Hash12(idSeed + float2(9.1, 4.3)) >= density) return;
+    float2 grid = float2((dot(p, side) - speed * wind.lateralDispUnit) / cellW,
+                         (dot(p, dir) - speed * wind.fallDispUnit) / cellH);
+    float2 id = floor(grid);
+    float2 f = frac(grid);
+    float2 idSeed = id + float2(seed, seed * 0.731);
 
-    float2 rnd = Hash22(idSeed + float2(2.3, 7.7));
-    float sz = Hash12(idSeed + float2(14.6, 3.1));
-    float br = Hash12(idSeed + float2(21.3, 8.8));
+    float2 home = (id + 0.5) * float2(cellW, cellH);
+    // Shared sheet phase keeps rain curtains aligned across depth bands.
+    float patch = WeatherPatch(home, 0.45 + seed * 0.004);
+    float dens = density * clamp(uIntensity, 0.4, 1.6) * lerp(0.25, 1.75, patch);
+    if (Hash12(idSeed + float2(5.3, 9.1)) >= dens) return;
 
-    float len = min(lerp(lenMin, lenMax, sz), cellH * 0.70);
+    float2 rnd = Hash22(idSeed + float2(2.7, 6.1));
+    float szRaw = Hash12(idSeed + float2(12.9, 3.7));
+    float br = Hash12(idSeed + float2(23.4, 8.2));
+    float white = Hash12(idSeed + float2(17.9, 4.8));
+    // Heavy-tailed drop spectrum: mostly fine drizzle, rare thicker drops.
+    float sz = lerp(szRaw * szRaw, szRaw * szRaw * szRaw, 0.45);
+
+    float width = lerp(widMin, widMax, sz);
+
+    float swirl = sin(dot(home, float2(0.0037, 0.0029)) + seed * 1.7)
+                * sin(dot(home, float2(-0.0053, 0.0041)) + seed * 0.9);
+    float slope = wind.lateralVel / max(gust, 0.55) + 0.05 * windMul * swirl;
+    float speedMag = sqrt(1.0 + slope * slope);
+    float len = min(lerp(lenMin, lenMax, sz) * s * gust * speedMag, cellH * 0.72);
+    float halfW = width * 0.5;
     float halfLen = len * 0.5;
-    float halfNorm = halfLen / cellH;
-    float cy = 0.5 + (rnd.y - 0.5) * max(1.0 - 2.0 * halfNorm - 0.08, 0.0);
-    float cx = 0.5 + (rnd.x - 0.5) * 0.52;
-    float2 local = float2((f.x - cx) * cellW, (f.y - cy) * cellH);
-    float w = lerp(widMin, widMax, sz);
-    float ax = abs(local.x);
-    // Reject before evaluating length/profile work outside the streak column.
-    if (ax > w * 4.2 + 2.5) return;
-    float smoothS = clamp(local.y / max(halfLen, 0.001), -1.0, 1.0);
-    float u = saturate((smoothS + 1.0) * 0.5); // 0 = tail, 1 = head
-    float phase = br * 6.2831853;
-    float alpha;
 
-    if (soft > 0.5)
-    {
-        float sigma = w;
-        float profile = exp(-(ax * ax) / (2.0 * sigma * sigma));
-        float ends = smoothstep(-halfLen, -halfLen + len * 0.35, local.y) *
-                     (1.0 - smoothstep(halfLen - len * 0.18, halfLen, local.y));
-        float body = lerp(0.32, 1.0, u * u);
-        alpha = profile * ends * body * lerp(0.45, 1.0, br) * peakAlpha;
-    }
-    else
-    {
-        float aa = max(uPixel.x * 0.65, 0.25);
-        float outside = max(abs(local.y) - halfLen, 0.0);
-        float dist = sqrt(outside * outside + ax * ax);
-        float core = 1.0 - smoothstep(max(w - aa, 0.0), w + aa, dist);
+    // Rain does not oscillate like snow; only a small residual turbulence.
+    float swayAmp = swayMax * lerp(0.35, 1.0, rnd.y) * windMul;
+    float pad = uPixel.x * 1.1;
 
-        // Bright rounded head, long faded tail, light speckle from drop
-        // oscillation while falling.
-        float body = u * (0.35 + 0.65 * u);
-        float hn = (smoothS - 0.86) / 0.16;
-        float head = exp(-(hn * hn)) * 0.38;
-        float speck = 0.82 + 0.18 * sin(smoothS * 11.0 + phase) *
-                             sin(smoothS * 5.3 + phase * 1.7);
-        float glowSigma = w * 3.2 + aa * 1.5;
-        float glow = exp(-(dist * dist) / max(glowSigma * glowSigma, 0.01));
+    float gustPhase = dot(home, float2(0.0031, 0.0043)) + seed * 0.37;
+    float gustAmp = lerp(0.7, 4.5, saturate((width - 0.35) / 6.0)) * windMul;
 
-        float aCore = core * (body * 0.90 + head) * speck;
-)HLSL"
-R"HLSL(        float aGlow = glow * body * 0.12;
-        alpha = saturate(aCore + aGlow) * lerp(0.55, 1.0, br) * peakAlpha;
-    }
-    float3 rainColor = lerp(float3(0.64, 0.76, 0.92), float3(0.87, 0.93, 1.0), br);
-    acc = Over(acc, rainColor, alpha);
-}
+    float marginX = (halfW + swayAmp + abs(slope) * halfLen + pad) / cellW;
+    float marginY = (halfLen + gustAmp + pad) / cellH;
+    float2 rnd2 = Hash22(idSeed + float2(14.1, 4.3));
+    float2 center;
+    center.x = (marginX < 0.46) ? lerp(marginX, 1.0 - marginX, rnd.x) : 0.5;
+    center.y = (marginY < 0.46) ? lerp(marginY, 1.0 - marginY, rnd2.x) : 0.5;
 
-// Tiny beads of condensation clinging to the glass.
-void GlassBeadLayer(inout float4 acc, float2 p, float cellX, float cellY,
-                    float rMin, float rMax, float density, float seed)
-{
-    float2 q = p / float2(cellX, cellY);
-    float2 id = floor(q);
-    float2 f = frac(q);
-    float2 idSeed = id + float2(seed, seed * 0.57);
-    if (Hash12(idSeed + float2(5.1, 8.3)) >= density) return;
+    float2 local = float2((f.x - center.x) * cellW, (f.y - center.y) * cellH);
+    float swayPhase = rnd.y * 6.2831853;
+    float swayFreq = lerp(0.50, 1.20, rnd.x);
+    local.x += sin(t * swayFreq + swayPhase) * swayAmp;
+    local.x -= slope * local.y;
+    local.y -= 0.6 * gustAmp * sin(t * 0.73 + gustPhase);
 
-    float2 rnd = Hash22(idSeed + float2(1.9, 3.3));
-    float sz = Hash12(idSeed + float2(7.4, 2.6));
-    float2 center = 0.5 + (rnd - 0.5) * 0.62;
-    float radius = lerp(rMin, rMax, sz * sz);
-    float2 local = (f - center) * float2(cellX, cellY);
-    float rr = length(local) / radius;
-    if (rr > 1.35) return;
+    if (abs(local.x) > halfW + pad) return;
+    if (abs(local.y) > halfLen + pad) return;
 
-    float aa = max(uPixel.x / radius, 0.04) * 0.55;
-    float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, rr);
+    float capHalf = max(halfLen - halfW, 0.0);
+    float dy = max(abs(local.y) - capHalf, 0.0);
+    float dist = sqrt(local.x * local.x + dy * dy) - halfW;
+    float u = saturate((local.y + halfLen) / max(len, 0.001)); // 0 tail, 1 head
+
+    float aa = max(uPixel.x * 0.55, 0.12);
+    float edge = aa * lerp(1.35, 1.0, u);
+    float body = 1.0 - smoothstep(-edge, edge, dist);
     if (body <= 0.0) return;
 
-    float cover = saturate(radius / (uPixel.x * 0.9));
-    float2 n = local / radius;
-    // Subpixel beads read as a soft bright dot; larger beads resolve into a
-    // filled lens with a darker top meniscus, a bright lower crescent and a
-    // sharp specular glint. Avoid a hollow ring at small sizes.
-    float small = saturate((3.0 - radius) / 1.5);
-    float rim = smoothstep(0.50, 0.95, rr);
-    float topDark = rim * saturate(-n.y * 0.9);
-    float bottomLight = rim * smoothstep(0.02, 0.85, n.y);
-    float2 hl = n - float2(-0.26, -0.36);
-    float glint = exp(-dot(hl, hl) * 16.0);
-    float gaussian = exp(-rr * rr * 1.8);
+    // Long vanishing tail, brighter rounded lower head.
+    float taper = lerp(0.10, 1.0, smoothstep(0.0, 0.86, u));
+    float hn = (u - 0.92) / 0.11;
+    float head = 1.0 + 0.35 * exp(-hn * hn);
+    float cover = saturate(width / max(uPixel.x * 0.9, 0.05));
 
-    float lensDark = (body * 0.045 + topDark * 0.10) * (1.0 - small);
-    float lensLight = (body * 0.15 + bottomLight * 0.30 + glint * 0.50) * (1.0 - small);
-    float dotLight = gaussian * (0.38 + 0.16 * sz);
-    acc = Over(acc, float3(0.02, 0.04, 0.08), lensDark * cover);
-    acc = Over(acc, float3(0.86, 0.94, 1.0), (lensLight + dotLight * small) * cover);
+    float3 coolCol = lerp(float3(0.50, 0.61, 0.74), float3(0.73, 0.81, 0.90), br);
+    float3 warmCol = lerp(float3(0.62, 0.68, 0.74), float3(0.82, 0.84, 0.84), br);
+    float3 color = lerp(coolCol, warmCol, smoothstep(0.82, 0.97, white));
+    float bright = lerp(0.45, 1.0, br * br);
+    float alpha = body * taper * head * cover * peakAlpha * bright * lerp(0.78, 1.0, sz);
+    acc = Over(acc, color, alpha);
 }
 
-float DropPathX(float yNorm, float baseX, float phase)
+// Near-camera rain veil: starts as a tiny fast dash and expands into a long,
+// low-opacity, strongly motion-stretched gaussian smear. Unlike snow it never
+// becomes a round white bokeh ball: rain near the lens is a translucent veil.
+void RainApproachLayer(inout float4 acc, float2 p, float t,
+                       float2 dir, float2 side,
+                       float cellW, float cellH, float speed,
+                       float density, float maxWidth, float seed,
+                       SnowWindState wind, float windMul)
 {
-    float slideAt = saturate((yNorm - 0.12) / 0.76);
-    return baseX + sin(slideAt * 9.0 + phase) * 4.0 +
-           sin(slideAt * 21.0 + phase * 3.1) * 1.4;
-}
+    float s = max(0.35, uSpeed);
+    float gust = wind.gust;
 
-// Larger drops that stick, release, and slide down the glass leaving a wet
-// trail and occasional residual beads. No backdrop sampling: the lens reads
-// through a translucent filled body, refracted lower crescent and specular
-// highlights, avoiding the hollow-ring look of an outline-only drop.
-void GlassDropLayer(inout float4 acc, float2 p, float t)
-{
-    float k = saturate((uIntensity - 0.4) / 1.2);
-    float density = 0.24 * lerp(0.32, 1.0, k);
-    float2 cell = float2(178.0, 330.0);
-    float2 q = p / cell;
-    float2 id = floor(q);
-    float2 f = frac(q);
-    float2 idSeed = id + float2(57.3, 23.1);
-    if (Hash12(idSeed + float2(8.1, 5.9)) >= density) return;
+    float2 grid = float2((dot(p, side) - speed * wind.lateralDispUnit) / cellW,
+                         (dot(p, dir) - speed * wind.fallDispUnit) / cellH);
+    float2 id = floor(grid);
+    float2 f = frac(grid);
+    float2 idSeed = id + float2(seed, seed * 0.619);
 
-    float2 rnd = Hash22(idSeed + float2(3.7, 9.1));
-    float sz = Hash12(idSeed + float2(12.8, 2.4));
-    float br = Hash12(idSeed + float2(18.6, 7.2));
-    float phase = br * 6.2831853;
+    float2 home = (id + 0.5) * float2(cellW, cellH);
+    float patch = WeatherPatch(home, 0.45 + seed * 0.004);
+    float dens = density * clamp(uIntensity, 0.4, 1.6) * lerp(0.25, 1.75, patch);
+    if (Hash12(idSeed + float2(5.7, 2.9)) >= dens) return;
 
-    float radius = lerp(5.0, 9.6, sz);
-    float s = max(0.25, uSpeed);
-    float baseX = (0.5 + (rnd.x - 0.5) * 0.44) * cell.x;
-    float lx = f.x * cell.x;
-    float ly = f.y * cell.y;
-    if (abs(lx - baseX) > radius * 1.5 + 16.0) return;
+    float phase = Hash12(idSeed + float2(8.3, 4.1));
+    float bulk = pow(Hash12(idSeed + float2(18.6, 7.3)), 2.0);
+    float rate = lerp(0.19, 0.27, Hash12(idSeed + float2(15.9, 3.3)))
+               * lerp(0.93, 1.08, bulk);
+    float slowPhase = 0.09 * sin(t * 0.043 + dot(home, float2(0.0023, 0.0019)) + seed);
+    float u = frac(phase + t * rate + slowPhase);
+    float fade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.88, 1.0, u));
+    if (fade <= 0.0) return;
 
-    float period = lerp(7.5, 13.5, br) / max(0.35, s);
-    float cycle = frac(t / period + rnd.y);
+    float grow = pow(u, 1.55);
+    float u2 = u * u;
+    float u4 = u2 * u2;
+    float u5 = u4 * u;
+    float path = (0.35 * u + 1.2 * u5) / 1.55;
+    float pathDeriv = (0.35 + 6.0 * u4) / 1.55;
+    float br = Hash12(idSeed + float2(21.1, 9.7));
+    float white = Hash12(idSeed + float2(17.9, 4.8));
 
-    // Stick for just over half the cycle, then release and accelerate.
-    float slideT = smoothstep(0.52, 0.96, cycle);
-    float edgeFade = smoothstep(0.0, 0.05, cycle) * (1.0 - smoothstep(0.93, 1.0, cycle));
+    float width = lerp(1.0, maxWidth, grow);
+    float halfW = width * 0.5;
 
-    float yHead = lerp(0.12, 0.88, slideT) * cell.y;
-    float yNorm = ly / cell.y;
+    float yTop = -cellH * 0.5 + 14.0;
+    float yBot = cellH * 0.5 - 122.0;
+    float span = yBot - yTop;
 
-    // Smooth wet trail above the drop, following the same path function.
-    if (ly < yHead - radius * 0.2)
-    {
-        float pathX = DropPathX(yNorm, baseX, phase);
-        float dx = lx - pathX;
-        float behind = yHead - ly;
-        float sigma = radius * (0.26 + 0.14 * exp(-behind / (cell.y * 0.22)));
-        float trail = exp(-(dx * dx) / (2.0 * sigma * sigma));
-        trail *= exp(-behind / (cell.y * 0.38));
-        trail *= smoothstep(0.0, 14.0, behind) * smoothstep(0.0, 22.0, ly);
-
-        if (trail > 0.002)
-        {
-            float wet = trail * edgeFade;
-            acc = Over(acc, float3(0.04, 0.07, 0.11), wet * 0.045);
-            acc = Over(acc, float3(0.78, 0.88, 1.0), wet * (0.085 + 0.04 * br));
-        }
-
-        // Sparse leftover beads instead of a regularly segmented trail.
-        float spacing = 27.0;
-        float beadRow = floor(ly / spacing);
-        float beadRand = Hash12(float2(beadRow, id.x * 7.1 + id.y * 3.3));
-        if (beadRand < 0.55)
-        {
-            float beadY = (beadRow + 0.5) * spacing;
-            if (beadY > 12.0 && beadY < yHead - 8.0)
-            {
-                float beadR = lerp(1.05, 2.30, Hash12(float2(beadRow + 3.1, id.x * 1.9 + id.y * 0.7)));
-                float bx = DropPathX(beadY / cell.y, baseX, phase);
-                float2 bd = float2(lx - bx, ly - beadY);
-                float bdot = exp(-dot(bd, bd) / (beadR * beadR * 0.62));
-                float beadFade = exp(-(yHead - beadY) / (cell.y * 0.48)) * edgeFade;
-                acc = Over(acc, float3(0.02, 0.04, 0.08), bdot * 0.045 * beadFade);
-                acc = Over(acc, float3(0.88, 0.95, 1.0), bdot * 0.36 * beadFade);
-            }
-        }
-    }
-
-    // Drop head: rounded bottom, slightly tapered top merging into the trail.
-    float2 d = float2(lx - DropPathX(yHead / cell.y, baseX, phase), ly - yHead);
-    float ry = d.y < 0.0 ? radius * 1.45 : radius * 1.08;
-    float taper = d.y < 0.0 ? lerp(1.0, 0.62, saturate(-d.y / (radius * 1.45))) : 1.0;
-    float rr = length(float2(d.x / (radius * taper), d.y / ry));
-    float aaN = max(uPixel.x / radius, 0.04) * 0.8;
+    float vAlongA = speed * max(gust, 0.0) + span * rate * pathDeriv;
+    float swirl = sin(dot(home, float2(0.0037, 0.0029)) + seed * 1.7)
+                * sin(dot(home, float2(-0.0053, 0.0041)) + seed * 0.9);
 )HLSL"
-R"HLSL(    float body = 1.0 - smoothstep(1.0 - aaN, 1.0 + aaN, rr);
-    if (body > 0.0)
-    {
-        float2 dn = float2(d.x / (radius * taper), d.y / ry);
-        float rim = smoothstep(0.45, 0.93, rr) * body;
-        float upper = smoothstep(0.10, 0.95, -dn.y);
-        float lower = smoothstep(0.0, 0.88, dn.y);
-        float cover = edgeFade;
+R"HLSL(    float effLateral = wind.lateralVel + 0.05 * windMul * swirl * max(gust, 0.55);
+    float velSlope = (speed * effLateral) / max(vAlongA, 1.0);
 
-        // Filled translucent lens: absorbed body, dark upper meniscus and a
-        // broad bright refracting crescent at the bottom.
-        acc = Over(acc, float3(0.03, 0.06, 0.10), body * 0.055 * cover);
-        acc = Over(acc, float3(0.02, 0.04, 0.07), body * upper * (0.055 + rim * 0.09) * cover);
-        acc = Over(acc, float3(0.80, 0.90, 1.0),
-                   (body * 0.10 + body * lower * 0.12 + rim * lower * 0.24) * cover);
+    float2 rnd = Hash22(idSeed + float2(14.1, 4.3));
+    float pad = uPixel.x * 2.0;
+    float marginX = 48.0 + abs(velSlope) * 110.0 + pad;
+    float xC = lerp(-cellW * 0.5 + marginX, cellW * 0.5 - marginX, rnd.x);
+    float yC = lerp(yTop, yBot, path);
 
-        float2 hl = d - float2(-radius * 0.30, -radius * 0.42);
-        float hg = exp(-dot(hl, hl) / max(radius * radius * 0.05, 0.2));
-        acc = Over(acc, float3(0.96, 0.99, 1.0), hg * 0.66 * cover);
+    float2 local = float2((f.x - 0.5) * cellW - xC, (f.y - 0.5) * cellH - yC);
+    local.y -= (1.0 + 4.0 * grow) * windMul
+             * sin(t * 0.61 + dot(home, float2(0.003, 0.004)) + seed);
+    local.x -= velSlope * local.y;
 
-        float2 hl2 = d - float2(radius * 0.28, radius * 0.50);
-        float hg2 = exp(-dot(hl2, hl2) / max(radius * radius * 0.014, 0.15));
-        acc = Over(acc, float3(0.92, 0.97, 1.0), hg2 * 0.24 * cover);
-    }
+    // Physical motion blur: a fixed virtual shutter against the real screen
+    // speed. Near rain is fast, so its blur is much longer than its width.
+    float vSideA = speed * effLateral;
+    float vMagP = s * sqrt(vAlongA * vAlongA + vSideA * vSideA);
+    float elong = min(1.0 + vMagP * 0.095 / max(width, 1.0), 12.0);
+    float halfL = halfW * elong;
+
+    float2 q = local / float2(halfW, halfL);
+    float rr = length(q);
+    if (rr > 1.5) return;
+
+    float blur = smoothstep(0.20, 0.78, u);
+    float crisp = 1.0 - smoothstep(0.70, 1.02, rr);
+    float gaussian = exp(-rr * rr * lerp(4.5, 2.4, blur));
+    float body = lerp(crisp, gaussian, blur);
+
+    float peak = lerp(0.42, 0.13, smoothstep(0.12, 0.78, u)) * lerp(0.70, 1.0, br);
+    float alpha = body * peak * fade;
+
+    float3 coolCol = lerp(float3(0.54, 0.64, 0.76), float3(0.76, 0.82, 0.90), br);
+    float3 warmCol = lerp(float3(0.62, 0.68, 0.74), float3(0.82, 0.84, 0.85), br);
+    float3 color = lerp(coolCol, warmCol, smoothstep(0.84, 0.97, white));
+    color = lerp(color, float3(0.58, 0.66, 0.76), smoothstep(0.22, 0.80, u) * 0.55);
+    acc = Over(acc, color, alpha);
 }
 
 float4 Rain(float2 p, float t)
 {
-    float k = saturate((uIntensity - 0.4) / 1.2);
-    float d = lerp(0.32, 1.0, k);
-    float2 dir = normalize(float2(uWind * 0.50, 1.0));
+    float s = max(0.35, uSpeed);
+    float tAnim = t * s;
+    float windMag = saturate(abs(uWind));
+    float windMul = lerp(0.75, 1.40, windMag);
+
+    // Rain hangs closer to vertical in calm air than the reference snow and
+    // leans strongly with the wind control.
+    float2 dir = normalize(float2(0.18 + uWind * 0.65, 1.0));
     float2 side = float2(dir.y, -dir.x);
+    SnowWindState wind = ComputeWeatherWind(tAnim, windMul);
     float4 acc = float4(0.0, 0.0, 0.0, 0.0);
 
-    // Far drizzle -> mid sheets -> near streaks -> defocused near veil.
-    RainStreakLayer(acc, p, t, dir, side, 30.0, 64.0, 650.0,
-                    7.0, 16.0, 0.38, 0.68, 0.50 * d, 0.22, 0.0, 5.3);
-    RainStreakLayer(acc, p, t, dir, side, 56.0, 120.0, 900.0,
-                    16.0, 34.0, 0.50, 0.95, 0.46 * d, 0.30, 0.0, 14.1);
-    RainStreakLayer(acc, p, t, dir, side, 96.0, 205.0, 1200.0,
-                    30.0, 64.0, 0.70, 1.35, 0.40 * d, 0.36, 0.0, 29.7);
-    RainStreakLayer(acc, p, t, dir, side, 170.0, 340.0, 1650.0,
-                    54.0, 110.0, 1.00, 2.00, 0.30 * d, 0.30, 0.0, 43.9);
-    RainStreakLayer(acc, p, t, dir, side, 310.0, 450.0, 2100.0,
-                    110.0, 260.0, 3.50, 7.50, 0.22 * d, 0.085, 1.0, 61.2);
-
-    // Very light drifting rain sheets: narrow, tall, low-alpha noise curtains.
-    float s = max(0.25, uSpeed);
-    float2 q = float2(dot(p, side), dot(p, dir));
-    float2 uv = q * float2(0.0030, 0.00072) + float2(3.1, -t * s * 0.13);
-    float n = ValueNoise(uv) * 0.62 + ValueNoise(uv * float2(2.1, 2.7) + float2(11.7, t * s * 0.21)) * 0.38;
-    float veil = smoothstep(0.36, 0.80, n) * (0.010 + 0.026 * k);
-    acc = Over(acc, float3(0.78, 0.86, 1.0), veil);
-
-    // Foreground: condensation beads and sliding drops on the glass.
-    GlassBeadLayer(acc, p, 44.0, 50.0, 0.75, 2.35, 0.28 * d, 7.7);
-    GlassBeadLayer(acc, p, 118.0, 104.0, 2.20, 4.80, 0.09 * d, 19.3);
-    GlassDropLayer(acc, p, t);
+    // Fine drizzle veil -> mid rain rods -> sparse long near streaks.
+    RainStreakLayer(acc, p, tAnim, dir, side,  10.0,   28.0,  140.0,
+                    0.35, 0.65, 5.0, 11.0, 1.30, 0.28, 0.12, 4.1, wind, windMul);
+    RainStreakLayer(acc, p, tAnim, dir, side,  14.0,   42.0,  200.0,
+                    0.50, 0.85, 8.0, 16.0, 1.20, 0.32, 0.18, 9.7, wind, windMul);
+    RainStreakLayer(acc, p, tAnim, dir, side,  22.0,   68.0,  280.0,
+                    0.70, 1.20, 12.0, 24.0, 1.05, 0.36, 0.25, 17.3, wind, windMul);
+    RainStreakLayer(acc, p, tAnim, dir, side,  36.0,  110.0,  380.0,
+                    0.95, 1.70, 18.0, 36.0, 0.95, 0.38, 0.35, 26.9, wind, windMul);
+    RainStreakLayer(acc, p, tAnim, dir, side,  60.0,  190.0,  500.0,
+                    1.30, 2.30, 26.0, 54.0, 0.78, 0.36, 0.45, 38.1, wind, windMul);
+    RainStreakLayer(acc, p, tAnim, dir, side, 110.0,  340.0,  650.0,
+                    1.80, 3.20, 38.0, 80.0, 0.56, 0.32, 0.55, 51.7, wind, windMul);
+    RainStreakLayer(acc, p, tAnim, dir, side, 210.0,  650.0,  850.0,
+                    2.60, 4.80, 56.0, 130.0, 0.40, 0.28, 0.65, 66.3, wind, windMul);
+    RainApproachLayer(acc, p, tAnim, dir, side, 420.0, 700.0, 450.0,
+                      0.80, 20.0, 84.1, wind, windMul);
     return acc;
 }
 
