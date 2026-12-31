@@ -5,7 +5,6 @@
 #include "liquid-glass.h"
 #include "frosted-glass.h"
 #include "liquid-glass-studio.h"
-#include "ice-glass-v3.h"
 
 namespace lume_materials {
 
@@ -15,7 +14,6 @@ inline constexpr const MaterialDefinition* kMaterials[] = {
   &kLiquidGlassMaterial,
   &kFrostedGlassMaterial,
   &kLiquidGlassStudioMaterial,
-  &kIceGlassV3Material,
 };
 
 inline const MaterialDefinition& FindMaterial(const char* id) {
