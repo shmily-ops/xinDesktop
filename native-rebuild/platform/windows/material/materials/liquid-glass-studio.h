@@ -385,8 +385,50 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   } else {
     float2 normal = gradient * (1414.213562 / kReferenceHeight);
     float normalLength = length(normal);
+    float2 facing = normalLength > 0.000001 ? normal / normalLength : float2(0.0, 0.0);
+
+    // Pointer point light: a finite source hovering just outside the rim in
+    // the cursor's direction. Calculated once so the same light drives the
+    // local refraction bend, the bevel glint and the inner-wall reflection.
+    // q and the light are built in the lens frame (y up); light geometry is in
+    // CSS px so thickness and standoff scale together.
+    float2 restLight = float2(-0.62, -0.85);
+    float2 pointerLight = motion.zw;
+    float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
+    float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
+    float pointerActive = 0.0;
+    float pointerAttenuation = 0.0;
+    float2 lightDirection2D = float2(0.0, 0.0);
+    float2 lightPosition = float2(0.0, 0.0);
+    float lightHeight = thickness * 1.35;
+    [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
+      float2 pointerUp = float2(pointerLight.x, -pointerLight.y);
+      float pointerLength = length(pointerUp);
+      // Near the centre a light sits over the flat top rather than the rim.
+      // Fade the rim response there so crossing the centre cannot spin or jump.
+      float centreFade = smoothstep(0.08, 0.22, pointerLength);
+      pointerActive = pointerActivity * centreFade;
+      float2 pointerCss = pointerUp * (halfSize / dpi);
+      float2 halfCss = halfSize / dpi;
+      lightDirection2D = pointerLength > 0.0001
+          ? pointerCss / max(length(pointerCss), 0.0001)
+          : float2(0.0, 1.0);
+      float2 absDirection = abs(lightDirection2D);
+      float2 boxHit = halfCss / max(absDirection, float2(0.0001, 0.0001));
+      float rimDistance = min(boxHit.x, boxHit.y) + thickness * 0.6;
+      lightPosition = lightDirection2D * rimDistance;
+      float2 qCss = q / dpi;
+      float3 toLight = float3(lightPosition - qCss, lightHeight);
+      float lightDistance = max(length(toLight), 0.0001);
+      pointerAttenuation = (lightHeight * lightHeight) / max(lightDistance * lightDistance, 1.0);
+    }
+
     // Refraction: 1414.2 * distance CSS px at full strength, towards the inside.
     float2 offsetUp = -gradient * (1414.213562 * glassControl.z * edgeFactor * dpi);
+    // The point light locally deepens the edge bend: the lit arc pulls its
+    // refracted background slightly towards the light, coupling the highlight
+    // to the lens instead of floating an independent glow on top.
+    offsetUp -= lightDirection2D * (thickness * 0.30 * dpi) * pointerActive * pointerAttenuation;
     // Dispersion around N = 0.98 / 1.00 / 1.02.
     float spread = 0.02 * glassControl.w;
     float blurMix = blurControl.y > 0.5 ? 1.0 : saturate(inside / thickness);
@@ -413,7 +455,6 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float glareRim = max(1.0 + glareControl.w + distanceCss * glareSlope * glareSlope / 1500.0, 0.0);
     float geometry = saturate(glareRim * glareRim * glareRim * glareRim * glareRim);
 
-    float2 facing = normalLength > 0.000001 ? normal / normalLength : float2(0.0, 0.0);
     float angle = 0.0;
     if (dot(facing, facing) >= 0.000000000001) {
       angle = atan2(facing.y, facing.x);
@@ -426,62 +467,45 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float3 glare = glareTint(lerp(refracted, tint, tintControl.a * 0.5), angular * geometry);
     colour = lerp(colour, glare, angular * geometry * normalLength);
 
-    // Pointer-following specular: treat the pointer as a finite point light
-    // hovering just outside the rim in the cursor's direction. The rounded
-    // silhouette SDF gives each bevel fragment a real 3D normal (a quarter
-    // round from the vertical wall to the flat top); Blinn-Phong plus Fresnel
-    // and inverse-square falloff then makes the glint localise near the light
-    // and wrap around corners instead of lighting the whole straight edge.
-    // q is the lens frame in physical px (y up); the light is built in CSS px
-    // in the same frame so thickness and standoff scale together.
-    float2 restLight = float2(-0.62, -0.85);
-    float2 pointerLight = motion.zw;
-    float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
-    float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
-    [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
-      float2 pointerUp = float2(pointerLight.x, -pointerLight.y);
-      float pointerLength = length(pointerUp);
-      // Near the centre a light sits over the flat top rather than the rim.
-      // Fade the rim glint there so crossing the centre cannot spin or jump.
-      float centreFade = smoothstep(0.08, 0.22, pointerLength);
-      float pointerActive = pointerActivity * centreFade;
-      [branch] if (pointerActive > 0.001) {
-        float2 pointerCss = pointerUp * (halfSize / dpi);
-        float2 lightDirection2D = pointerLength > 0.0001
-            ? pointerCss / max(length(pointerCss), 0.0001)
-            : float2(0.0, 1.0);
-        float2 halfCss = halfSize / dpi;
-        float2 absDirection = abs(lightDirection2D);
-        float2 boxHit = halfCss / max(absDirection, float2(0.0001, 0.0001));
-        float rimDistance = min(boxHit.x, boxHit.y) + thickness * 0.6;
-        float2 lightPosition = lightDirection2D * rimDistance;
-        float lightHeight = thickness * 1.35;
-        float2 qCss = q / dpi;
-        float3 toLight = float3(lightPosition - qCss, lightHeight);
-        float lightDistance = max(length(toLight), 0.0001);
-        float3 lightVector = toLight / lightDistance;
-        float3 viewVector = float3(0.0, 0.0, 1.0);
-        float3 halfVector = normalize(lightVector + viewVector);
-        // Quarter-round bevel: side = 1 at the silhouette, 0 at the flat top.
-        float bevelSide = saturate(1.0 - inside / thickness);
-        float3 surfaceNormal = float3(facing * bevelSide,
-            sqrt(saturate(1.0 - bevelSide * bevelSide)));
-        float nDotL = saturate(dot(surfaceNormal, lightVector));
-        float nDotH = saturate(dot(surfaceNormal, halfVector));
-        float vDotH = saturate(dot(viewVector, halfVector));
-        float fresnel = 0.04 + 0.96 * pow(saturate(1.0 - vDotH), 5.0);
-        float attenuation = (lightHeight * lightHeight) / max(lightDistance * lightDistance, 1.0);
-        float bevelMask = pow(bevelSide, 0.6);
-        float pointerBase = fresnel * nDotL * attenuation * bevelMask
-            * pointerActive * glareControl.y;
-        // Two lobes from the same point light: a tight sparkle plus a wide,
-        // softer reflection halo. The wide lobe keeps the glass presence
-        // readable along the lit arc without lighting the whole straight edge.
-        float pointerCore = min(pow(nDotH, 12.0) * pointerBase * 36.0, 0.55);
-        float pointerHalo = min(pow(nDotH, 4.0) * pointerBase * 9.0, 0.20);
-        float pointerSpec = min(pointerCore + pointerHalo, 0.70);
-        colour += float3(1.0, 0.99, 0.975) * pointerSpec;
-      }
+    // Pointer light on the bevel: Blinn-Phong plus Fresnel and inverse-square
+    // falloff using the rounded silhouette SDF's real 3D quarter-round normal.
+    // The glint localises near the light and wraps around corners instead of
+    // lighting the whole straight edge.
+    [branch] if (pointerActive > 0.001 && glareControl.y > 0.0) {
+      float2 qCss = q / dpi;
+      float3 toLight = float3(lightPosition - qCss, lightHeight);
+      float3 lightVector = toLight / max(length(toLight), 0.0001);
+      float3 viewVector = float3(0.0, 0.0, 1.0);
+      float3 halfVector = normalize(lightVector + viewVector);
+      // Quarter-round bevel: side = 1 at the silhouette, 0 at the flat top.
+      float bevelSide = saturate(1.0 - inside / thickness);
+      float3 surfaceNormal = float3(facing * bevelSide,
+          sqrt(saturate(1.0 - bevelSide * bevelSide)));
+      float nDotL = saturate(dot(surfaceNormal, lightVector));
+      float nDotH = saturate(dot(surfaceNormal, halfVector));
+      float vDotH = saturate(dot(viewVector, halfVector));
+      float pointerFresnel = 0.04 + 0.96 * pow(saturate(1.0 - vDotH), 5.0);
+      float bevelMask = pow(bevelSide, 0.6);
+      float pointerBase = pointerFresnel * nDotL * pointerAttenuation * bevelMask
+          * pointerActive * glareControl.y;
+      // Two lobes from the same point light: a tight sparkle plus a wide,
+      // softer reflection halo.
+      float pointerCore = min(pow(nDotH, 12.0) * pointerBase * 36.0, 0.55);
+      float pointerHalo = min(pow(nDotH, 4.0) * pointerBase * 9.0, 0.20);
+      float pointerSpec = min(pointerCore + pointerHalo, 0.70);
+      colour += float3(1.0, 0.99, 0.975) * pointerSpec;
+
+      // Inner-wall reflection: light that entered the bevel reflects off the
+      // inner face of the rim. It forms a narrow secondary arc just inside
+      // the outer glint, cooled slightly by the glass path, and follows the
+      // same point-light attenuation and 2D facing direction around corners.
+      float facingLight = saturate(dot(facing, lightDirection2D));
+      float innerRise = smoothstep(thickness * 0.68, thickness * 0.82, inside);
+      float innerFall = 1.0 - smoothstep(thickness * 0.90, thickness * 0.99, inside);
+      float innerBand = innerRise * innerFall;
+      float innerReflection = pow(facingLight, 5.0) * pointerAttenuation * innerBand
+          * pointerActive * glareControl.y * 0.55;
+      colour += float3(0.84, 0.93, 1.0) * innerReflection;
     }
   }
 
