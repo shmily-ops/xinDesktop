@@ -8,7 +8,7 @@ namespace lume_materials {
 // Liquid glass: an HLSL port of the final render path of
 // iyinchao/liquid-glass-studio (MIT, Copyright (c) 2024 Charles Yin). Every
 // control of the studio's panel arrives in the constant buffer
-// (lume_studio_shape::ControlConstants, from IceStudioSettings); the defaults
+// (lume_studio_shape::ControlConstants, from LumeStudioSettings); the defaults
 // are the studio's. The LCH colour maths follows
 // Rachmanin0xFF/GLSL-Color-Functions, as the reference does.
 //
@@ -362,21 +362,24 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
 
   float inside = -distanceCss;
   float thickness = glassControl.x;
-  float edgeMask = inside >= thickness ? 0.0 : 1.0;
+  float ratio = 1.0 - inside / thickness;
+  float thetaI = asin(saturate(ratio * ratio));
+  float thetaT = asin(clamp(sin(thetaI) / glassControl.y, -1.0, 1.0));
+  float edgeFactor = inside >= thickness ? 0.0 : -tan(thetaT - thetaI);
 
   // Dark edge band: its width plus its soft edge and a two pixel guard.
   float edgeWidth = edgeControl.z;
   float edgeSoftness = max(edgeControl2.y, 0.5 / dpi);
   bool rimBand = edgeControl.y > 0.0 && edgeWidth > 0.0001 && abs(distanceCss) < edgeWidth + edgeSoftness + 2.0 / dpi;
   float2 gradient = float2(0.0, 0.0);
-  [branch] if (edgeMask > 0.0 || rimBand) {
+  [branch] if (edgeFactor > 0.0 || rimBand) {
     gradient = 0.5 * float2(
       shapeDistance(q + float2(1.0, 0.0), halfSize, radius, dpi) - shapeDistance(q - float2(1.0, 0.0), halfSize, radius, dpi),
       shapeDistance(q + float2(0.0, 1.0), halfSize, radius, dpi) - shapeDistance(q - float2(0.0, 1.0), halfSize, radius, dpi));
   }
   float3 tint = tintControl.rgb;
   float3 colour;
-  [branch] if (edgeMask <= 0.0) {
+  [branch] if (edgeFactor <= 0.0) {
     colour = shadedBackground(q, screenPoint, float2(0.0, 0.0), 1.0, halfSize, radius, dpi, fallback);
     colour = lerp(colour, tint, tintControl.a * 0.8);
   } else {
@@ -419,17 +422,10 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       pointerAttenuation = (lightHeight * lightHeight) / max(lightDistance * lightDistance, 1.0);
     }
 
-    // Refraction: a smooth lens falloff across the glass thickness instead of
-    // the original tan(thetaT - thetaI) spike. The old spike displaced the
-    // background by ~69 CSS px at the silhouette and dropped to ~32 px one
-    // pixel in, compressing dozens of pixels into a single row (visible comb
-    // streaking and loud chromatic specks). A smooth 55%-of-thickness shift
-    // keeps the derivative positive, so the rim bends the background cleanly.
-    float lensT = saturate(inside / thickness);
-    float lensFalloff = 1.0 - lensT * lensT * (3.0 - 2.0 * lensT);
-    float lensStrength = thickness * 0.55 * (glassControl.z / 0.05)
-        * saturate(glassControl.y * 0.7);
-    float2 offsetUp = -gradient * (lensStrength * dpi * lensFalloff);
+    // Refraction: 1414.2 * distance CSS px at full strength, towards the inside.
+    // It stays purely radial from the rim: no highlight-driven background
+    // shift, so moving the pointer cannot make the lensed band wobble.
+    float2 offsetUp = -gradient * (1414.213562 * glassControl.z * edgeFactor * dpi);
     // Dispersion around N = 0.98 / 1.00 / 1.02.
     float spread = 0.02 * glassControl.w;
     float blurMix = blurControl.y > 0.5 ? 1.0 : saturate(inside / thickness);
@@ -450,13 +446,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       lab.x = clamp(lab.x + 20.0 * fresnel * glareControl2.z, 0.0, 100.0);
       fresnelColour = labToSrgb(lab);
     }
-    // Key light from the upper left: the Fresnel rim is bright where it faces
-    // the light and stays as a faint contour on the shadow side. Without this
-    // the white rim was uniform around the whole card and read as a stroke.
-    float2 keyLight = normalize(float2(-0.55, 0.85));
-    float keyRim = 0.22 + 0.78 * saturate(0.5 + 0.5 * dot(facing, keyLight));
-    colour = lerp(colour, fresnelColour,
-        fresnel * glareControl2.z * 0.7 * normalLength * keyRim);
+    colour = lerp(colour, fresnelColour, fresnel * glareControl2.z * 0.7 * normalLength);
 
     float glareSlope = 500.0 / max(glareControl.z, 0.01);
     float glareRim = max(1.0 + glareControl.w + distanceCss * glareSlope * glareSlope / 1500.0, 0.0);
@@ -474,19 +464,31 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float3 glare = glareTint(lerp(refracted, tint, tintControl.a * 0.5), angular * geometry);
     colour = lerp(colour, glare, angular * geometry * normalLength);
 
-    // Pointer light: a grazing-angle specular strictly on the outer rim. The
-    // horizontal light direction localises the glint along straight edges and
-    // wraps it around corners; the radial band keeps it in the outer 35% of
-    // the thickness so it sits on the silhouette instead of floating inside.
+    // Pointer light on the bevel: Blinn-Phong plus Fresnel and inverse-square
+    // falloff using the rounded silhouette SDF's real 3D quarter-round normal.
+    // The glint localises near the light and wraps around corners instead of
+    // lighting the whole straight edge.
     [branch] if (pointerActive > 0.001 && glareControl.y > 0.0) {
       float2 qCss = q / dpi;
       float3 toLight = float3(lightPosition - qCss, lightHeight);
-      float2 light2D = toLight.xy / max(length(toLight.xy), 0.0001);
-      float facingLight = saturate(dot(facing, light2D));
-      float rimBandMask = saturate(1.0 - inside / (thickness * 0.35));
-      rimBandMask *= rimBandMask;
-      float pointerSpec = min(pow(facingLight, 8.0) * pointerAttenuation
-          * rimBandMask * pointerActive * glareControl.y, 0.70);
+      float3 lightVector = toLight / max(length(toLight), 0.0001);
+      float3 viewVector = float3(0.0, 0.0, 1.0);
+      float3 halfVector = normalize(lightVector + viewVector);
+      // Quarter-round bevel: side = 1 at the silhouette, 0 at the flat top.
+      float bevelSide = saturate(1.0 - inside / thickness);
+      float3 surfaceNormal = float3(facing * bevelSide,
+          sqrt(saturate(1.0 - bevelSide * bevelSide)));
+      float nDotL = saturate(dot(surfaceNormal, lightVector));
+      float nDotH = saturate(dot(surfaceNormal, halfVector));
+      float vDotH = saturate(dot(viewVector, halfVector));
+      float pointerFresnel = 0.04 + 0.96 * pow(saturate(1.0 - vDotH), 5.0);
+      float bevelMask = pow(bevelSide, 0.6);
+      float pointerBase = pointerFresnel * nDotL * pointerAttenuation * bevelMask
+          * pointerActive * glareControl.y;
+      // One narrow specular lobe from the point light. A high exponent keeps
+      // the glint a short, thin sparkle along the rounded rim instead of a
+      // wide glow bar; it adds no secondary inner-reflection line.
+      float pointerSpec = min(pow(nDotH, 44.0) * pointerBase * 24.0, 0.36);
       colour += float3(1.0, 0.99, 0.975) * pointerSpec;
     }
   }
