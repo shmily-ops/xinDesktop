@@ -450,6 +450,35 @@ void DockDesktopLayer::Place() {
         SetWindowPos(bar_, icons_, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
     }
     desktop_level::KeepOwnedGlassBelow(bar_);
+    // A Z-order insert can be refused or raced by Explorer while the desktop is
+    // raised. Verify the finished pair is not sitting above an application:
+    // if an ordinary app lies between the Dock and the desktop host, retry
+    // once directly above the host (below every application).
+    if (host && desktop_level::DesktopForeground(host)) {
+        DWORD shellPid = 0;
+        GetWindowThreadProcessId(GetShellWindow(), &shellPid);
+        bool appBelow = false;
+        for (HWND below = NextVisible(icons_); below && below != host; below = NextVisible(below)) {
+            if (desktop_level::InDesktopLayer(below) || OwnOverlay(below) ||
+                ShellDesktop(below, host, shellPid) || desktop_level::NotificationSink(below)) continue;
+            const auto ex = static_cast<DWORD>(GetWindowLongPtrW(below, GWL_EXSTYLE));
+            if (ex & (WS_EX_TOPMOST | WS_EX_TRANSPARENT)) continue;
+            DWORD cloaked = 0;
+            if (SUCCEEDED(DwmGetWindowAttribute(below, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) continue;
+            if (IsWindowVisible(below) && !IsIconic(below)) { appBelow = true; break; }
+        }
+        if (appBelow) {
+            {
+                desktop_level::PlacementScope placement(icons_);
+                desktop_level::RequestPlacement(icons_, host, Flags | SWP_SHOWWINDOW, host);
+            }
+            {
+                desktop_level::PlacementScope placement(bar_);
+                SetWindowPos(bar_, icons_, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
+            }
+            desktop_level::KeepOwnedGlassBelow(bar_);
+        }
+    }
 }
 bool DockDesktopLayer::Summon(bool allowFullscreen) {
     if (!icons_ || !bar_) return false;

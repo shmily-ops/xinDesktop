@@ -2348,7 +2348,13 @@ bool DockWindow::SummonTemporarily(bool allowFullscreen) {
         impl_->Paint();
         return false;
     }
-    if (impl_->Paint()) return true;
+    if (impl_->Paint()) {
+        // The material was reset before summoning over fullscreen; wake the
+        // worker's already-ready surface immediately so the glass joins the
+        // newly painted pair instead of waiting for another frame.
+        impl_->SyncGlassVisibility();
+        return true;
+    }
     impl_->desktopLayer.Restore();
     return false;
 }
