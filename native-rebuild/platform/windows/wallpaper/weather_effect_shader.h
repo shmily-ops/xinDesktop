@@ -100,45 +100,58 @@ float SnowPatch(float2 home, float phase)
     return saturate(v);
 }
 
-// One depth layer of photographic falling-snow streaks. The grid is aligned
-// with the mean wind direction, while per-layer gust integrals move the whole
-// field sideways and breathe its fall speed. Each flake is a short capsule
-// sheared into the instantaneous wind axis: brighter rounded head, softer
-// trailing tail, slightly wavering sideways.
-void SnowStreakLayer(inout float4 acc, float2 p, float t,
-                     float2 dir, float2 side,
-                     float cellW, float cellH, float speed,
-                     float widMin, float widMax, float lenMin, float lenMax,
-                     float density, float peakAlpha, float swayMax, float seed)
+struct SnowWindState
 {
-    float s = max(0.35, uSpeed);
-    float windPhase = seed * 0.025;
+    float gust;           // instantaneous multiplier on fall speed
+    float fallDispUnit;   // integral of gust, divided by fall speed
+    float lateralVel;     // cross-wind slope before division by gust
+    float lateralDispUnit;// integral of lateral velocity, divided by fall speed
+};
 
-    // Analytic gust integral: fall velocity is
-    // speed * s * (1 + g1 sin(w1 t) + g2 sin(w2 t)), so speed swells and eases
-    // continuously without any integration state on the CPU.
+// Shared per-frame wind field, evaluated once in Snow() and reused by every
+// depth layer so adding closer bands costs no extra wind trigonometry.
+SnowWindState ComputeSnowWind(float t)
+{
     float w1 = 0.61;
     float w2 = 1.47;
     float g1 = 0.20;
     float g2 = 0.08;
-    float a1 = t * w1 + windPhase;
-    float a2 = t * w2 + windPhase * 1.9 + 0.6;
-    float gust = 1.0 + g1 * sin(a1) + g2 * sin(a2);
-    float fallDisp = speed * s * (t - (g1 / w1) * cos(a1) - (g2 / w2) * cos(a2));
+    float a1 = t * w1;
+    float a2 = t * w2 + 0.6;
 
-    // Integrated cross-wind velocity: slow directional swings that grow with
-    // depth because nearer snow falls faster.
     float w3 = 0.43;
     float w4 = 1.03;
     float b1 = 0.32;
     float b2 = 0.11;
-    float c1 = t * w3 + windPhase * 1.3 + 1.1;
-    float c2 = t * w4 + windPhase * 2.3 + 0.4;
-    float lateralVel = b1 * sin(c1) + b2 * sin(c2);
-    float lateralDisp = speed * s * (-(b1 / w3) * cos(c1) - (b2 / w4) * cos(c2));
+    float c1 = t * w3 + 1.1;
+    float c2 = t * w4 + 0.4;
 
-    float2 grid = float2((dot(p, side) - lateralDisp) / cellW,
-                         (dot(p, dir) - fallDisp) / cellH);
+    SnowWindState w;
+    w.gust = 1.0 + g1 * sin(a1) + g2 * sin(a2);
+    w.fallDispUnit = t - (g1 / w1) * cos(a1) - (g2 / w2) * cos(a2);
+    w.lateralVel = b1 * sin(c1) + b2 * sin(c2);
+    w.lateralDispUnit = -(b1 / w3) * cos(c1) - (b2 / w4) * cos(c2);
+    return w;
+}
+
+// One depth layer of photographic falling-snow streaks. The grid is aligned
+// with the mean wind direction, while the shared gust integral moves the
+// whole field sideways and breathes its fall speed. Each flake is a short
+// capsule sheared into the instantaneous wind axis: brighter rounded head,
+// softer trailing tail, slightly wavering sideways. Close layers get a wider
+// soft edge so they read as lens-defocused foreground, not hard white rods.
+void SnowStreakLayer(inout float4 acc, float2 p, float t,
+                     float2 dir, float2 side,
+                     float cellW, float cellH, float speed,
+                     float widMin, float widMax, float lenMin, float lenMax,
+                     float density, float peakAlpha, float swayMax, float seed,
+                     SnowWindState wind)
+{
+    float s = max(0.35, uSpeed);
+    float gust = wind.gust;
+
+    float2 grid = float2((dot(p, side) - speed * s * wind.lateralDispUnit) / cellW,
+                         (dot(p, dir) - speed * s * wind.fallDispUnit) / cellH);
     float2 id = floor(grid);
     float2 f = frac(grid);
     float2 idSeed = id + float2(seed, seed * 0.731);
@@ -162,7 +175,7 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
 
     // Wind shear plus gentle local eddies; neighbouring flakes drift at
     // slightly different angles instead of marching in lockstep.
-    float slope = lateralVel / max(gust, 0.55);
+    float slope = wind.lateralVel / max(gust, 0.55);
     float swirl = sin(dot(home, float2(0.0037, 0.0029)) + seed * 1.7)
                 * sin(dot(home, float2(-0.0053, 0.0041)) + seed * 0.9);
     slope += 0.11 * swirl;
@@ -195,7 +208,8 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     float u = saturate((local.y + halfLen) / max(len, 0.001));
 
     float aa = max(uPixel.x * 0.55, 0.12);
-    float edge = aa * lerp(1.55, 1.0, u);
+    float softAmt = saturate((width - 2.2) / 7.0);
+    float edge = max(aa * lerp(1.55, 1.0, u), width * 0.34 * softAmt);
     float body = 1.0 - smoothstep(-edge, edge, dist);
     if (body <= 0.0) return;
 
@@ -219,31 +233,13 @@ R"HLSL(
 void SnowApproachLayer(inout float4 acc, float2 p, float t,
                        float2 dir, float2 side,
                        float cellW, float cellH, float speed,
-                       float density, float seed)
+                       float density, float seed, SnowWindState wind)
 {
     float s = max(0.35, uSpeed);
-    float windPhase = seed * 0.025;
+    float gust = wind.gust;
 
-    float w1 = 0.61;
-    float w2 = 1.47;
-    float g1 = 0.20;
-    float g2 = 0.08;
-    float a1 = t * w1 + windPhase;
-    float a2 = t * w2 + windPhase * 1.9 + 0.6;
-    float gust = 1.0 + g1 * sin(a1) + g2 * sin(a2);
-    float fallDisp = speed * s * (t - (g1 / w1) * cos(a1) - (g2 / w2) * cos(a2));
-
-    float w3 = 0.43;
-    float w4 = 1.03;
-    float b1 = 0.32;
-    float b2 = 0.11;
-    float c1 = t * w3 + windPhase * 1.3 + 1.1;
-    float c2 = t * w4 + windPhase * 2.3 + 0.4;
-    float lateralVel = b1 * sin(c1) + b2 * sin(c2);
-    float lateralDisp = speed * s * (-(b1 / w3) * cos(c1) - (b2 / w4) * cos(c2));
-
-    float2 grid = float2((dot(p, side) - lateralDisp) / cellW,
-                         (dot(p, dir) - fallDisp) / cellH);
+    float2 grid = float2((dot(p, side) - speed * s * wind.lateralDispUnit) / cellW,
+                         (dot(p, dir) - speed * s * wind.fallDispUnit) / cellH);
     float2 id = floor(grid);
     float2 f = frac(grid);
     float2 idSeed = id + float2(seed, seed * 0.619);
@@ -265,22 +261,22 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
     float white = Hash12(idSeed + float2(17.9, 4.8));
 
     // Apparent size grows from a couple of distant pixels to near-camera bokeh.
-    float dia = lerp(1.6, 27.0, grow);
+    float dia = lerp(1.6, 29.0, grow);
     float halfW = dia * 0.5;
     float elong = lerp(1.02, 1.42, grow) * lerp(1.0, 1.12, clamp(s - 1.0, 0.0, 0.8));
     elong *= lerp(0.92, 1.12, saturate((gust - 0.70) * 1.6));
     float halfL = halfW * elong;
 
-    float slope = lateralVel / max(gust, 0.55);
+    float slope = wind.lateralVel / max(gust, 0.55);
     float swirl = sin(dot(home, float2(0.0037, 0.0029)) + seed * 1.7)
                 * sin(dot(home, float2(-0.0053, 0.0041)) + seed * 0.9);
     slope += 0.08 * swirl;
 
     float2 rnd = Hash22(idSeed + float2(14.1, 4.3));
     float pad = uPixel.x * 2.0;
-    float marginX = 15.0 + abs(slope) * 23.0 + pad;
+    float marginX = 15.0 + abs(slope) * 24.0 + pad;
     float yTop = -cellH * 0.5 + 5.0;
-    float yBot = cellH * 0.5 - 24.0;
+    float yBot = cellH * 0.5 - 25.0;
     float xC = lerp(-cellW * 0.5 + marginX, cellW * 0.5 - marginX, rnd.x);
     float yC = lerp(yTop, yBot, path);
 
@@ -309,21 +305,28 @@ float4 Snow(float2 p, float t)
     // right, about 23 degrees off vertical. Individual gusts swing around it.
     float2 dir = normalize(float2(0.42 + uWind * 0.55, 1.0));
     float2 side = float2(dir.y, -dir.x);
+    SnowWindState wind = ComputeSnowWind(t);
     float4 acc = float4(0.0, 0.0, 0.0, 0.0);
 
-    // Far -> near. Counts are dominated by the fine distant streak layers;
-    // near layers are sparse and faster, matching a heavy snowfall shot on camera.
-    SnowStreakLayer(acc, p, t, dir, side,  15.0,  38.0,  56.0,
-                    0.80, 1.45, 1.8, 3.8, 1.06, 0.74, 0.6, 3.1);
-    SnowStreakLayer(acc, p, t, dir, side,  25.0,  68.0,  84.0,
-                    1.05, 1.95, 3.0, 6.2, 1.04, 0.76, 0.9, 11.7);
-    SnowStreakLayer(acc, p, t, dir, side,  44.0, 132.0, 122.0,
-                    1.60, 2.90, 4.8, 10.0, 0.96, 0.75, 1.5, 27.4);
-    SnowStreakLayer(acc, p, t, dir, side,  96.0, 280.0, 165.0,
-                    2.50, 4.60, 8.2, 16.0, 0.74, 0.74, 2.4, 41.3);
-    SnowStreakLayer(acc, p, t, dir, side, 280.0, 740.0, 220.0,
-                    4.20, 7.20, 12.0, 26.0, 0.52, 0.70, 3.0, 58.9);
-    SnowApproachLayer(acc, p, t, dir, side, 210.0, 230.0, 195.0, 0.70, 73.2);
+    // Far -> near. Eight streak bands now span from subpixel distant dust to
+    // large soft near-lens smears, followed by growing bokeh flakes.
+    SnowStreakLayer(acc, p, t, dir, side,  11.0,   26.0,  34.0,
+                    0.45, 0.85, 1.0, 2.2, 0.95, 0.56, 0.35, 2.3, wind);
+    SnowStreakLayer(acc, p, t, dir, side,  15.0,   38.0,  52.0,
+                    0.75, 1.35, 1.6, 3.4, 0.92, 0.66, 0.55, 7.1, wind);
+    SnowStreakLayer(acc, p, t, dir, side,  24.0,   64.0,  76.0,
+                    1.00, 1.75, 2.8, 5.6, 0.88, 0.70, 0.85, 14.6, wind);
+    SnowStreakLayer(acc, p, t, dir, side,  38.0,  108.0, 105.0,
+                    1.45, 2.55, 4.4, 8.8, 0.80, 0.72, 1.25, 23.8, wind);
+    SnowStreakLayer(acc, p, t, dir, side,  64.0,  188.0, 140.0,
+                    2.05, 3.55, 6.4, 12.8, 0.68, 0.72, 1.80, 33.5, wind);
+    SnowStreakLayer(acc, p, t, dir, side, 115.0,  340.0, 178.0,
+                    2.90, 5.00, 9.0, 18.0, 0.54, 0.68, 2.40, 45.1, wind);
+    SnowStreakLayer(acc, p, t, dir, side, 240.0,  700.0, 228.0,
+                    4.60, 8.00, 13.5, 27.0, 0.40, 0.62, 3.20, 58.9, wind);
+    SnowStreakLayer(acc, p, t, dir, side, 420.0, 1200.0, 300.0,
+                    8.50, 15.0, 22.0, 46.0, 0.34, 0.50, 4.50, 71.3, wind);
+    SnowApproachLayer(acc, p, t, dir, side, 210.0, 230.0, 195.0, 0.60, 84.1, wind);
     return acc;
 }
 
