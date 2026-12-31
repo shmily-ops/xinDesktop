@@ -35,9 +35,7 @@ namespace lume_materials {
 //   (lume_studio_shape::ShadowReach, 90 CSS px at the defaults, at most 160);
 //   the engine draws that far.
 // - Pointer press deformation and the readability veil of the retired classic
-//   liquid shader are not implemented. The trailing pointer light drives a
-//   small, narrow rim specular that is zero at rest; the 8-bit output uses
-//   the same interleaved-gradient quantisation dither as the frosted path.
+//   liquid shader are not implemented.
 constexpr char kLiquidGlassStudioPixelShader[] = R"(Texture2D desktopTexture : register(t0);
 SamplerState linearClamp : register(s0);
 cbuffer GlassConstants : register(b0) {
@@ -385,46 +383,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   } else {
     float2 normal = gradient * (1414.213562 / kReferenceHeight);
     float normalLength = length(normal);
-    float2 facing = normalLength > 0.000001 ? normal / normalLength : float2(0.0, 0.0);
-
-    // Pointer point light: a finite source hovering just outside the rim in
-    // the cursor's direction. q and the light are built in the lens frame
-    // (y up); light geometry is in CSS px so thickness and standoff scale
-    // together. The same point light drives only the narrow bevel glint; the
-    // glass body keeps its sharp background and refractive rim untouched.
-    float2 restLight = float2(-0.62, -0.85);
-    float2 pointerLight = motion.zw;
-    float pointerValid = step(0.0001, dot(pointerLight, pointerLight));
-    float pointerActivity = saturate(length(pointerLight - restLight) * 1.5) * pointerValid;
-    float pointerActive = 0.0;
-    float pointerAttenuation = 0.0;
-    float2 lightPosition = float2(0.0, 0.0);
-    float lightHeight = thickness * 1.35;
-    [branch] if (pointerActivity > 0.001 && glareControl.y > 0.0) {
-      float2 pointerUp = float2(pointerLight.x, -pointerLight.y);
-      float pointerLength = length(pointerUp);
-      // Near the centre a light sits over the flat top rather than the rim.
-      // Fade the rim response there so crossing the centre cannot spin or jump.
-      float centreFade = smoothstep(0.08, 0.22, pointerLength);
-      pointerActive = pointerActivity * centreFade;
-      float2 pointerCss = pointerUp * (halfSize / dpi);
-      float2 halfCss = halfSize / dpi;
-      float2 lightDirection2D = pointerLength > 0.0001
-          ? pointerCss / max(length(pointerCss), 0.0001)
-          : float2(0.0, 1.0);
-      float2 absDirection = abs(lightDirection2D);
-      float2 boxHit = halfCss / max(absDirection, float2(0.0001, 0.0001));
-      float rimDistance = min(boxHit.x, boxHit.y) + thickness * 0.6;
-      lightPosition = lightDirection2D * rimDistance;
-      float2 qCss = q / dpi;
-      float3 toLight = float3(lightPosition - qCss, lightHeight);
-      float lightDistance = max(length(toLight), 0.0001);
-      pointerAttenuation = (lightHeight * lightHeight) / max(lightDistance * lightDistance, 1.0);
-    }
-
     // Refraction: 1414.2 * distance CSS px at full strength, towards the inside.
-    // It stays purely radial from the rim: no highlight-driven background
-    // shift, so moving the pointer cannot make the lensed band wobble.
     float2 offsetUp = -gradient * (1414.213562 * glassControl.z * edgeFactor * dpi);
     // Dispersion around N = 0.98 / 1.00 / 1.02.
     float spread = 0.02 * glassControl.w;
@@ -452,6 +411,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float glareRim = max(1.0 + glareControl.w + distanceCss * glareSlope * glareSlope / 1500.0, 0.0);
     float geometry = saturate(glareRim * glareRim * glareRim * glareRim * glareRim);
 
+    float2 facing = normalLength > 0.000001 ? normal / normalLength : float2(0.0, 0.0);
     float angle = 0.0;
     if (dot(facing, facing) >= 0.000000000001) {
       angle = atan2(facing.y, facing.x);
@@ -463,34 +423,6 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     angular = saturate(pow(max(angular, 0.0), 0.1 + glareControl2.x * 2.0));
     float3 glare = glareTint(lerp(refracted, tint, tintControl.a * 0.5), angular * geometry);
     colour = lerp(colour, glare, angular * geometry * normalLength);
-
-    // Pointer light on the bevel: Blinn-Phong plus Fresnel and inverse-square
-    // falloff using the rounded silhouette SDF's real 3D quarter-round normal.
-    // The glint localises near the light and wraps around corners instead of
-    // lighting the whole straight edge.
-    [branch] if (pointerActive > 0.001 && glareControl.y > 0.0) {
-      float2 qCss = q / dpi;
-      float3 toLight = float3(lightPosition - qCss, lightHeight);
-      float3 lightVector = toLight / max(length(toLight), 0.0001);
-      float3 viewVector = float3(0.0, 0.0, 1.0);
-      float3 halfVector = normalize(lightVector + viewVector);
-      // Quarter-round bevel: side = 1 at the silhouette, 0 at the flat top.
-      float bevelSide = saturate(1.0 - inside / thickness);
-      float3 surfaceNormal = float3(facing * bevelSide,
-          sqrt(saturate(1.0 - bevelSide * bevelSide)));
-      float nDotL = saturate(dot(surfaceNormal, lightVector));
-      float nDotH = saturate(dot(surfaceNormal, halfVector));
-      float vDotH = saturate(dot(viewVector, halfVector));
-      float pointerFresnel = 0.04 + 0.96 * pow(saturate(1.0 - vDotH), 5.0);
-      float bevelMask = pow(bevelSide, 0.6);
-      float pointerBase = pointerFresnel * nDotL * pointerAttenuation * bevelMask
-          * pointerActive * glareControl.y;
-      // One narrow specular lobe from the point light. A high exponent keeps
-      // the glint a short, thin sparkle along the rounded rim instead of a
-      // wide glow bar; it adds no secondary inner-reflection line.
-      float pointerSpec = min(pow(nDotH, 44.0) * pointerBase * 24.0, 0.36);
-      colour += float3(1.0, 0.99, 0.975) * pointerSpec;
-    }
   }
 
   // Dark edge: darkest where the light leaves the rim, over range (and its
@@ -515,16 +447,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   colour = saturate(colour * (1.0 - saturate(darkEdge)));
 
   float alpha = coverage * saturate(direct.a);
-  float4 result = float4(colour * alpha, alpha) + outside * (1.0 - alpha);
-  // Interleaved gradient noise: stable sub-LSB quantisation dither for the
-  // 8-bit output, matching the frosted path. Large dark translucent glasses
-  // and soft shadows otherwise show bands across their gradient.
-  float2 pixel = floor(screenPoint);
-  float pattern = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
-  float3 threshold = frac(pattern + float3(0.0, 0.381966, 0.618034));
-  float3 dithered = floor(saturate(result.rgb) * 255.0 + threshold) / 255.0;
-  float ditheredAlpha = floor(saturate(result.a) * 255.0 + pattern) / 255.0;
-  return float4(min(dithered, ditheredAlpha), ditheredAlpha);
+  return float4(colour * alpha, alpha) + outside * (1.0 - alpha);
 }
 )";
 
