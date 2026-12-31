@@ -224,12 +224,13 @@ void SnowStreakLayer(inout float4 acc, float2 p, float t,
     float alpha = body * taper * cover * peakAlpha * bright * lerp(0.80, 1.0, sz);
     acc = Over(acc, color, alpha);
 }
-
 )HLSL"
 R"HLSL(
 // Flakes that visibly travel from far to near: born as tiny crisp specks
 // high in the cell, they accelerate downward, grow and soften as they near the
-// camera, then dissolve as out-of-focus bokeh before wrapping.
+// camera, then dissolve as out-of-focus bokeh before wrapping. Because the
+// camera sees equal physical speeds as larger angular speeds up close, the
+// approach path speeds up sharply during the final near-lens stretch.
 void SnowApproachLayer(inout float4 acc, float2 p, float t,
                        float2 dir, float2 side,
                        float cellW, float cellH, float speed,
@@ -250,13 +251,18 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
     if (Hash12(idSeed + float2(5.7, 2.9)) >= dens) return;
 
     float phase = Hash12(idSeed + float2(8.3, 4.1));
-    float rate = lerp(0.095, 0.155, Hash12(idSeed + float2(15.9, 3.3)));
+    float rate = lerp(0.17, 0.24, Hash12(idSeed + float2(15.9, 3.3)));
     float u = frac(phase + t * rate);
     float fade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.88, 1.0, u));
     if (fade <= 0.0) return;
 
     float grow = pow(u, 1.55);
-    float path = pow(u, 1.35);
+    // Speed profile along the approach path: slow far speck that accelerates
+    // strongly as it closes on the camera. This is the normalized integral of
+    // (0.35 + 6.0 * u^4), so near pass speed is ~2.6x its lifetime average.
+    float u2 = u * u;
+    float u5 = u2 * u2 * u;
+    float path = (0.35 * u + 1.2 * u5) / 1.55;
     float br = Hash12(idSeed + float2(21.1, 9.7));
     float white = Hash12(idSeed + float2(17.9, 4.8));
 
@@ -276,9 +282,9 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
     float2 rnd = Hash22(idSeed + float2(14.1, 4.3));
     float pad = uPixel.x * 2.0;
     // Keep room for the wider gaussian halo plus wind shear inside the cell.
-    float marginX = 60.0 + abs(slope) * 90.0 + pad;
-    float yTop = -cellH * 0.5 + 10.0;
-    float yBot = cellH * 0.5 - 92.0;
+    float marginX = 66.0 + abs(slope) * 100.0 + pad;
+    float yTop = -cellH * 0.5 + 12.0;
+    float yBot = cellH * 0.5 - 100.0;
     float xC = lerp(-cellW * 0.5 + marginX, cellW * 0.5 - marginX, rnd.x);
     float yC = lerp(yTop, yBot, path);
 
@@ -289,7 +295,7 @@ void SnowApproachLayer(inout float4 acc, float2 p, float t,
     float rr = length(q);
     if (rr > 1.5) return;
 
-    float blur = smoothstep(0.12, 0.72, u);
+    float blur = smoothstep(0.28, 0.78, u);
     float crisp = 1.0 - smoothstep(0.72, 1.02, rr);
     float gaussian = exp(-rr * rr * lerp(4.0, 2.2, blur));
     float body = lerp(crisp, gaussian, blur);
@@ -332,7 +338,8 @@ float4 Snow(float2 p, float t)
                     4.60, 8.00, 13.5, 27.0, 0.40, 0.62, 3.20, 58.9, wind);
     SnowStreakLayer(acc, p, t, dir, side, 420.0, 1200.0, 300.0,
                     7.50, 13.0, 20.0, 40.0, 0.30, 0.50, 4.00, 71.3, wind);
-    SnowApproachLayer(acc, p, t, dir, side, 360.0, 430.0, 195.0, 0.95, 84.1, wind);
+    SnowApproachLayer(acc, p, t, dir, side, 360.0, 720.0, 125.0, 1.55, 84.1, wind);
+    SnowApproachLayer(acc, p, t, dir, side, 430.0, 690.0, 118.0, 1.30, 39.7, wind);
     return acc;
 }
 
