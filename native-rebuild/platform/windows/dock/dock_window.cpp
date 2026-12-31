@@ -2024,6 +2024,13 @@ struct DockWindow::Impl {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (!self) return DefWindowProcW(hwnd, message, w, l);
+        if (message == WM_SETCURSOR) {
+            // A fullscreen game may have hidden its cursor or left a game
+            // cursor handle active. Whenever the pointer is over the Dock,
+            // show the normal system arrow (WS_EX_TRANSPARENT bar is not hit).
+            SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+            return TRUE;
+        }
         if (message == WM_NCHITTEST && self->hiddenByLaunchpad && (hwnd == self->icons || hwnd == self->bar))
             return HTTRANSPARENT;
         if (message == WM_NCDESTROY) { ForgetAcrylicWindow(hwnd); SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0); return DefWindowProcW(hwnd, message, w, l); }

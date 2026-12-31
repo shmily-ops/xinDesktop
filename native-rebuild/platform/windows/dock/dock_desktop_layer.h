@@ -43,6 +43,9 @@ private:
         bool requested = false;
         bool fullscreen = false;
         bool startedOnDesktop = false;
+        // Foreign foreground window temporarily displaced while a fullscreen
+        // summon is active. Focus is returned only if the Dock still owns it.
+        HWND returnForeground = nullptr;
     };
     void Request();
     void EndLowering();
