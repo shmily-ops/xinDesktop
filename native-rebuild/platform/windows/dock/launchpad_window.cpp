@@ -5,6 +5,7 @@
 #include "platform/windows/dock/dock_text.h"
 #include "platform/windows/dock/dock_popup_bounds.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/fullscreen_overlay.h"
 #include "platform/windows/dock/dock_sources.h"
@@ -321,6 +322,7 @@ struct LaunchpadWindow::Impl {
     HINSTANCE instance;
     LaunchpadPorts ports;
     HWND window = nullptr, search = nullptr;
+    ForegroundLease foregroundLease;
     WNDPROC searchProcedure = nullptr;
     HFONT font = nullptr;
     unsigned dpi = 96, searchDpi = 0;
@@ -1492,9 +1494,11 @@ struct LaunchpadWindow::Impl {
         if (resume) { BuildTimeline(false, ahead); Compose(); }
         window_layer::ConfigurePopupOverlay(window, Full());
         SetWindowPos(window, Full() ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // SW_SHOW can activate the window by itself when this process already
+        // owns the foreground, so snapshot the displaced app first.
+        foregroundLease.Record(window);
         ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
-        SetFocus(window);
+        foregroundLease.Activate();
         if (!reducedMotion && search) {
             // Show and activate the (still blank) live EDIT now, while the
             // first frame is held: showing it at rest cost two to three frames.
@@ -1596,6 +1600,7 @@ struct LaunchpadWindow::Impl {
         pressedControl = {};
         if (window && GetCapture() == window) ReleaseCapture();
         clock.Pause();
+        foregroundLease.Release();
         if (window) ShowWindow(window, SW_HIDE);
         SetFullscreenOverlay(window, nullptr);
         window_layer::ConfigurePopupOverlay(window, false);

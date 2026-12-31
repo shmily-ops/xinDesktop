@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/windows/widget_ui/foreground_lease.h"
 #include <windows.h>
 #include <array>
 #include <functional>
@@ -43,9 +44,9 @@ private:
         bool requested = false;
         bool fullscreen = false;
         bool startedOnDesktop = false;
-        // Foreign foreground window temporarily displaced while a fullscreen
-        // summon is active. Focus is returned only if the Dock still owns it.
-        HWND returnForeground = nullptr;
+        // Foreign foreground temporarily displaced while a fullscreen summon
+        // is active. Released only if the Dock still owns the foreground.
+        ForegroundLease foreground;
     };
     void Request();
     void EndLowering();

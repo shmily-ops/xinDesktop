@@ -129,40 +129,6 @@ void Demote(HWND window) {
         SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, Flags);
     }
 }
-// A fullscreen game can cache or hide its hardware cursor while it owns the
-// foreground. Before the Dock is shown over it, take foreground ownership the
-// same way DeskGlaze does for panels opened over a fullscreen game: the game
-// loses focus, Windows returns to normal cursor handling, and our own windows
-// answer WM_SETCURSOR explicitly. The previous foreground is restored only if
-// the Dock still owns focus when the summon ends.
-bool ForeignForeground(HWND window) {
-    DWORD pid = 0;
-    return window && window != GetDesktopWindow() && IsWindowVisible(window) && !IsIconic(window) &&
-           GetWindowThreadProcessId(window, &pid) && pid && pid != GetCurrentProcessId();
-}
-void TakeOwnForeground(HWND window) {
-    if (!window || !IsWindow(window)) return;
-    if (GetForegroundWindow() == window) {
-        SetFocus(window);
-        return;
-    }
-    SetForegroundWindow(window);
-    if (GetForegroundWindow() == window) {
-        SetFocus(window);
-        return;
-    }
-    const HWND front = GetForegroundWindow();
-    const DWORD self = GetCurrentThreadId();
-    const DWORD foreground = front ? GetWindowThreadProcessId(front, nullptr) : 0;
-    const bool attached = foreground && foreground != self && !IsHungAppWindow(front) &&
-                          AttachThreadInput(self, foreground, TRUE);
-    if (attached) {
-        SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-        SetForegroundWindow(window);
-        AttachThreadInput(self, foreground, FALSE);
-    }
-    if (GetForegroundWindow() == window) SetFocus(window);
-}
 }  // namespace
 
 void DockDesktopLayer::Start(HWND icons, HWND bar) {
@@ -274,17 +240,7 @@ bool DockDesktopLayer::PlaceSummoned() {
 void DockDesktopLayer::EndSummon(bool notify) {
     const bool wasRequested = summon_.requested;
     const bool hadBypass = summon_.fullscreen;
-    const HWND returnForeground = summon_.returnForeground;
-    if (returnForeground && IsWindow(returnForeground)) {
-        const HWND foreground = GetForegroundWindow();
-        // The user may have clicked another application while the Dock was
-        // summoned. Return focus only when the Dock still owns it.
-        if (foreground == icons_ || foreground == bar_) {
-            if (IsIconic(returnForeground)) ShowWindowAsync(returnForeground, SW_RESTORE);
-            else if (!IsWindowVisible(returnForeground)) ShowWindowAsync(returnForeground, SW_SHOWNOACTIVATE);
-            SetForegroundWindow(returnForeground);
-        }
-    }
+    summon_.foreground.Release();
     summon_ = {};
     if (hadBypass) {
         if (bar_) window_layer::SetFullscreenBypass(bar_, false);
@@ -308,9 +264,10 @@ void DockDesktopLayer::Place() {
     // Taking foreground for the summon can make a game minimize or hide itself
     // on focus loss; that is not a desktop exposure, so keep the summon until
     // the target actually disappears or the user dismisses it.
-    const bool summonTargetHidden = summon_.returnForeground &&
-        IsWindow(summon_.returnForeground) &&
-        (!IsWindowVisible(summon_.returnForeground) || IsIconic(summon_.returnForeground));
+    const HWND returnForeground = summon_.foreground.previous;
+    const bool summonTargetHidden = returnForeground &&
+        IsWindow(returnForeground) &&
+        (!IsWindowVisible(returnForeground) || IsIconic(returnForeground));
     if (summon_.requested && !summon_.startedOnDesktop && !summonTargetHidden &&
         desktop_level::SyncDesktopState(false))
         EndSummon(true);
@@ -546,14 +503,15 @@ bool DockDesktopLayer::Summon(bool allowFullscreen) {
     } else if (fullscreenTarget) {
         return false;
     }
-    const HWND foreground = GetForegroundWindow();
-    summon_ = {true, allowFullscreen, startedOnDesktop,
-               allowFullscreen && fullscreenTarget && ForeignForeground(foreground) ? foreground : nullptr};
+    summon_ = {true, allowFullscreen, startedOnDesktop};
+    // Take foreground ownership only for a fullscreen summon. On a normal
+    // desktop the Dock stays non-activating and does not disturb the app.
+    if (allowFullscreen && fullscreenTarget) summon_.foreground.Record(icons_);
     state_ = Presentation::Summoned;
     EndLowering();
     KillTimer(icons_, FallbackTimer);
     if (!PlaceSummoned()) { EndSummon(false); return false; }
-    if (summon_.returnForeground) TakeOwnForeground(icons_);
+    summon_.foreground.Activate();
     return true;
 }
 void DockDesktopLayer::Restore(bool place) {
