@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -94,7 +95,7 @@ struct WeatherEffectOverlay::Impl {
         ComPtr<IDXGISwapChain3> chain;
         ComPtr<IDCompositionTarget> target;
         ComPtr<IDCompositionVisual> visual;
-        ComPtr<ID3D11RenderTargetView> targets[2];
+        ComPtr<ID3D11RenderTargetView> targetView;
         HANDLE latency = nullptr;
         double fadeStart = 0;
     };
@@ -249,22 +250,41 @@ struct WeatherEffectOverlay::Impl {
     }
 
     bool CreateSurface(Graphics& graphics, const MonitorInfo& monitor, double fadeStart,
-                       std::unique_ptr<Surface>& output) {
+                       std::unique_ptr<Surface>& output, std::wstring& errorText) {
+        auto fail = [&](const wchar_t* stage, HRESULT code) {
+            wchar_t buffer[192]{};
+            swprintf_s(buffer, L"weather overlay: %s failed (0x%08lX)", stage,
+                       static_cast<unsigned long>(code));
+            errorText = buffer;
+        };
+        auto failWin32 = [&](const wchar_t* stage, DWORD code) {
+            wchar_t buffer[192]{};
+            swprintf_s(buffer, L"weather overlay: %s failed (win32=%lu)", stage,
+                       static_cast<unsigned long>(code));
+            errorText = buffer;
+        };
         auto surface = std::make_unique<Surface>();
         surface->owner = this;
         surface->bounds = monitor.bounds;
         surface->width = static_cast<int>(monitor.bounds.right - monitor.bounds.left);
         surface->height = static_cast<int>(monitor.bounds.bottom - monitor.bounds.top);
-        if (surface->width <= 0 || surface->height <= 0) return false;
+        if (surface->width <= 0 || surface->height <= 0) {
+            errorText = L"weather overlay: monitor bounds invalid";
+            return false;
+        }
 
         surface->window = CreateWindowExW(kOverlayExStyle, kOverlayClass, kOverlayTitle, WS_POPUP,
             monitor.bounds.left, monitor.bounds.top, surface->width, surface->height,
             nullptr, nullptr, instance, surface.get());
-        if (!surface->window) return false;
+        if (!surface->window) {
+            failWin32(L"create window", GetLastError());
+            return false;
+        }
         if (!SetPropW(surface->window, lume::window_ids::DesktopWidgetProp,
                       reinterpret_cast<HANDLE>(1)) ||
             !SetPropW(surface->window, lume::window_ids::DesktopBottomProp,
                       reinterpret_cast<HANDLE>(1))) {
+            failWin32(L"set window props", GetLastError());
             DestroyWindow(surface->window);
             return false;
         }
@@ -284,39 +304,83 @@ struct WeatherEffectOverlay::Impl {
         ComPtr<IDXGISwapChain1> chain1;
         HRESULT result = graphics.factory->CreateSwapChainForComposition(
             graphics.device.Get(), &description, nullptr, chain1.GetAddressOf());
-        if (SUCCEEDED(result)) result = chain1.As(&surface->chain);
-        if (SUCCEEDED(result)) result = surface->chain->SetMaximumFrameLatency(1);
         if (FAILED(result)) {
+            fail(L"swapchain creation", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        result = chain1.As(&surface->chain);
+        if (FAILED(result)) {
+            fail(L"swapchain query", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        result = surface->chain->SetMaximumFrameLatency(1);
+        if (FAILED(result)) {
+            fail(L"frame latency", result);
             DestroySurface(graphics, *surface);
             return false;
         }
         surface->latency = surface->chain->GetFrameLatencyWaitableObject();
-        for (UINT index = 0; index < 2; ++index) {
-            ComPtr<ID3D11Texture2D> buffer;
-            result = surface->chain->GetBuffer(index, IID_PPV_ARGS(buffer.GetAddressOf()));
-            if (SUCCEEDED(result))
-                result = graphics.device->CreateRenderTargetView(buffer.Get(), nullptr,
-                    surface->targets[index].GetAddressOf());
-            if (FAILED(result)) {
-                DestroySurface(graphics, *surface);
-                return false;
-            }
-        }
-        result = graphics.composition->CreateTargetForHwnd(surface->window, TRUE, surface->target.GetAddressOf());
-        if (SUCCEEDED(result)) result = graphics.composition->CreateVisual(surface->visual.GetAddressOf());
-        if (SUCCEEDED(result)) result = surface->visual->SetContent(surface->chain.Get());
-        if (SUCCEEDED(result)) result = surface->target->SetRoot(surface->visual.Get());
-        if (SUCCEEDED(result)) result = graphics.composition->Commit();
-        if (FAILED(result)) {
+        if (!surface->latency) {
+            failWin32(L"frame latency handle", GetLastError());
             DestroySurface(graphics, *surface);
             return false;
         }
-        // Mirrors the material engine's proven click-through setup: the layered
-        // style is applied after the composition tree exists so the content is
-        // untouched while hit testing skips the window across processes.
-        const LONG_PTR exStyle = GetWindowLongPtrW(surface->window, GWL_EXSTYLE);
-        SetWindowLongPtrW(surface->window, GWL_EXSTYLE, exStyle | WS_EX_LAYERED);
-        SetLayeredWindowAttributes(surface->window, 0, 255, LWA_ALPHA);
+        // D3D11's flip model rotates the view created for buffer 0 so it
+        // always points at the current back buffer. Buffer 1 cannot be bound
+        // as a render target directly (CreateRenderTargetView returns
+        // E_INVALIDARG), so one view for buffer 0 is all that is needed.
+        ComPtr<ID3D11Texture2D> buffer;
+        result = surface->chain->GetBuffer(0, IID_PPV_ARGS(buffer.GetAddressOf()));
+        if (FAILED(result)) {
+            fail(L"swapchain buffer", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        result = graphics.device->CreateRenderTargetView(buffer.Get(), nullptr,
+            surface->targetView.GetAddressOf());
+        if (FAILED(result)) {
+            fail(L"render target view", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        result = graphics.composition->CreateTargetForHwnd(
+            surface->window, TRUE, surface->target.GetAddressOf());
+        if (FAILED(result)) {
+            fail(L"composition target", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        result = graphics.composition->CreateVisual(surface->visual.GetAddressOf());
+        if (FAILED(result)) {
+            fail(L"composition visual", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        result = surface->visual->SetContent(surface->chain.Get());
+        if (FAILED(result)) {
+            fail(L"composition content", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        result = surface->target->SetRoot(surface->visual.Get());
+        if (FAILED(result)) {
+            fail(L"composition root", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        result = graphics.composition->Commit();
+        if (FAILED(result)) {
+            fail(L"composition commit", result);
+            DestroySurface(graphics, *surface);
+            return false;
+        }
+        // A composition-target window renders through DWM using
+        // WS_EX_NOREDIRECTIONBITMAP; adding WS_EX_LAYERED would divert it to
+        // the GDI layered path and interfere with DirectComposition content.
+        // Click-through comes from WS_EX_TRANSPARENT, matching the material
+        // engine's glass windows.
         desktop_level::Place(surface->window, true, false);
         surface->fadeStart = fadeStart;
         output = std::move(surface);
@@ -335,8 +399,7 @@ struct WeatherEffectOverlay::Impl {
         surface.chain.Reset();
         surface.target.Reset();
         surface.visual.Reset();
-        surface.targets[0].Reset();
-        surface.targets[1].Reset();
+        surface.targetView.Reset();
     }
 
     static void DestroyAll(Graphics& graphics, std::vector<std::unique_ptr<Surface>>& surfaces) {
@@ -415,10 +478,11 @@ struct WeatherEffectOverlay::Impl {
             });
             if (present) continue;
             std::unique_ptr<Surface> surface;
-            if (CreateSurface(graphics, monitor, NowMilliseconds(), surface)) {
+            std::wstring problem;
+            if (CreateSurface(graphics, monitor, NowMilliseconds(), surface, problem)) {
                 surfaces.push_back(std::move(surface));
             } else {
-                SetError(L"weather overlay: surface creation failed");
+                SetError(problem);
             }
         }
     }
@@ -429,9 +493,8 @@ struct WeatherEffectOverlay::Impl {
             const DWORD wait = WaitForSingleObject(surface.latency, 100);
             if (wait == WAIT_TIMEOUT) return true;
         }
-        const UINT index = std::min(surface.chain->GetCurrentBackBufferIndex(), 1u);
-        if (!surface.targets[index]) return false;
-        ID3D11RenderTargetView* target = surface.targets[index].Get();
+        if (!surface.targetView) return false;
+        ID3D11RenderTargetView* target = surface.targetView.Get();
         graphics.context->OMSetRenderTargets(1, &target, nullptr);
         D3D11_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(surface.width),
                                 static_cast<float>(surface.height), 0.0f, 1.0f};
