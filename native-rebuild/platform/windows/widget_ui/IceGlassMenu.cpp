@@ -1,4 +1,5 @@
 #include "platform/windows/widget_ui/IceGlassMenu.h"
+#include "platform/windows/material/acrylic_background.h"
 #include "platform/windows/material/glass_scope.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/widget_ui/layered_surface.h"
@@ -193,6 +194,7 @@ void Paint(MenuState& state) {
     if (!state.canvas.Begin(w, h, state.dpi)) return;
     const float radius = std::clamp(state.options.cornerRadius, 0.f, std::min(w, h) * .5f);
     const bool highContrast = state.highContrast;
+    const bool acrylicBody = state.options.acrylic && !state.options.solid && !highContrast;
     const bool glassBody = state.glass &&
         state.material.State() != WidgetMaterialState::TransparentFallback;
 
@@ -200,6 +202,13 @@ void Paint(MenuState& state) {
         state.canvas.Rounded({0.f, 0.f, w, h}, 0.f, SystemRgb(COLOR_MENU), 1.f);
         state.canvas.OutlineRounded({.5f, .5f, w - 1.f, h - 1.f}, 0.f,
                                     SystemRgb(COLOR_WINDOWFRAME), 1.f, 1.f);
+    } else if (acrylicBody) {
+        // Acrylic follows the Dock's own acrylic pane instead of collapsing to
+        // an opaque menu body.
+        PaintAcrylic(state.canvas, state.hwnd, glass_scope::Dock, {0.f, 0.f, w, h}, radius);
+        state.canvas.OutlineRounded({.5f, .5f, w - 1.f, h - 1.f}, std::max(1.f, radius - .5f),
+                                    0xFFFFFF, 1.f, .18f);
+        state.canvas.Line(radius, 1.f, w - radius, 1.f, 0xFFFFFF, .24f, 1.f);
     } else if (glassBody) {
         // The real blur/refraction comes from IceGlass behind this layered
         // content. The faint tint keeps the entire rounded body hit-testable
@@ -508,6 +517,11 @@ LRESULT CALLBACK MenuWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
             }
             return 0;
         }
+        if (message == LumeAcrylicChangedMessage) {
+            if (state->options.acrylic && !state->options.solid && !state->highContrast)
+                Paint(*state);
+            return 0;
+        }
         break;
     }
     return DefWindowProcW(window, message, wParam, lParam);
@@ -543,7 +557,7 @@ Result ShowInternal(HWND owner, POINT point, const Options& options, std::vector
     state.dpi = inheritedDpi ? inheritedDpi : DpiFor(owner);
     state.scale = static_cast<float>(state.dpi) / 96.f;
     state.highContrast = HighContrastOn();
-    state.glass = !options.solid && !state.highContrast;
+    state.glass = !options.solid && !options.acrylic && !state.highContrast;
 
     // Measure in DIPs at 96 DPI; the canvas scales when actually painted.
     WidgetCanvas measure;
@@ -623,6 +637,7 @@ Result ShowInternal(HWND owner, POINT point, const Options& options, std::vector
         DispatchMessageW(&message);
     }
     if (GetCapture() == state.hwnd) ReleaseCapture();
+    if (state.options.acrylic && state.hwnd) ForgetAcrylicWindow(state.hwnd);
     if (IsWindow(state.hwnd)) DestroyWindow(state.hwnd);
     state.material.Detach();
     if (quit) PostQuitMessage(static_cast<int>(message.wParam));

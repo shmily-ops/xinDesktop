@@ -2186,6 +2186,17 @@ struct DockSession::Impl {
         }
     }
 
+    void ApplyMenuMaterial(IceGlassMenu::Options& appearance) const {
+        appearance.frosted = prefs.frosted && !prefs.transparent && !prefs.acrylic;
+        appearance.acrylic = !prefs.transparent && prefs.acrylic;
+        appearance.solid = false;
+        // A transparent Dock has no glass of its own; context menus keep the
+        // default liquid glass body so their text stays readable.
+        if (prefs.transparent) appearance.frosted = false;
+        appearance.reducedMotion = !prefs.animation;
+        appearance.cornerRadius = 14.f;
+    }
+
     void DockAppMenu(const dock::Item& item, HWND owner, POINT point) {
         if (!IsWindow(owner)) return;
         using Menu = IceGlassMenu;
@@ -2215,10 +2226,7 @@ struct DockSession::Impl {
         Menu::Options appearance;
         appearance.title = title;
         appearance.icon = Icon(item);
-        appearance.frosted = prefs.frosted && !prefs.transparent && !prefs.acrylic;
-        appearance.solid = prefs.transparent || prefs.acrylic;
-        appearance.reducedMotion = !prefs.animation;
-        appearance.cornerRadius = 14.f;
+        ApplyMenuMaterial(appearance);
         if (running) {
             std::wstring subtitle = dock_ui::Text(L"运行中", L"執行中", L"Running");
             if (windowCount != 0) {
@@ -2337,6 +2345,59 @@ struct DockSession::Impl {
         ApplyDockAppMenuResult(item, result);
     }
 
+    void DockBackgroundMenu(HWND owner, POINT point) {
+        if (!IsWindow(owner)) return;
+        using Menu = IceGlassMenu;
+        using MenuIcon = IceGlassMenu::Icon;
+        Menu::Options appearance;
+        ApplyMenuMaterial(appearance);
+        std::vector<Menu::Item> entries;
+        auto add = [&](std::wstring label, int command, MenuIcon icon = MenuIcon::None) {
+            Menu::Item entry;
+            entry.label = std::move(label);
+            entry.command = command;
+            entry.icon = icon;
+            entries.push_back(std::move(entry));
+        };
+        auto separator = [&] {
+            if (entries.empty() || entries.back().separator) return;
+            Menu::Item entry;
+            entry.separator = true;
+            entries.push_back(std::move(entry));
+        };
+        add(dock_ui::Text(L"新建收纳", L"新增收納", L"New collection"),
+            static_cast<int>(NewCollectionCommand), MenuIcon::NewWindow);
+        Menu::Item material;
+        material.label = dock_ui::Text(L"材质设置", L"材質設定", L"Material settings");
+        material.icon = MenuIcon::Properties;
+        auto materialItem = [&](std::wstring label, int command, bool checked) {
+            Menu::Item entry;
+            entry.label = std::move(label);
+            entry.command = command;
+            entry.checked = checked;
+            material.children.push_back(std::move(entry));
+        };
+        materialItem(dock_ui::Text(L"透明", L"透明", L"Transparent"),
+                     static_cast<int>(NoMaterial), prefs.transparent);
+        materialItem(dock_ui::Text(L"液态玻璃", L"液態玻璃", L"Liquid glass"),
+                     static_cast<int>(Liquid), !prefs.frosted && !prefs.transparent && !prefs.acrylic);
+        materialItem(dock_ui::Text(L"磨砂玻璃", L"磨砂玻璃", L"Frosted glass"),
+                     static_cast<int>(Frosted), prefs.frosted && !prefs.transparent && !prefs.acrylic);
+        materialItem(dock_ui::Text(L"亚克力", L"壓克力", L"Acrylic"),
+                     static_cast<int>(IceWidgetMenu::AcrylicCommand), prefs.acrylic);
+        entries.push_back(std::move(material));
+        if (!prefs.showStartMenu)
+            add(dock_ui::Text(L"添加开始菜单", L"新增開始功能表", L"Add Start menu"),
+                static_cast<int>(IceWidgetMenu::AddStartMenu), MenuIcon::NewWindow);
+        separator();
+        add(dock_ui::Text(L"打开设置", L"開啟設定", L"Open settings"),
+            static_cast<int>(Settings), MenuIcon::Open);
+        add(dock_ui::Text(L"关闭 Dock", L"關閉 Dock", L"Close Dock"),
+            static_cast<int>(Close), MenuIcon::Close);
+        const auto result = Menu::Show(owner, point, appearance, std::move(entries));
+        if (result.command) ApplyDockMenuCommand(static_cast<UINT>(result.command), std::nullopt, point);
+    }
+
     void SubmitIconMenu(HWND owner, POINT point, const std::wstring& path, const dock::Item& item,
                         DockShellMenuOptions commands, const std::string& collection = {}) {
         if (++nextMenuToken == 0) ++nextMenuToken;
@@ -2366,11 +2427,7 @@ struct DockSession::Impl {
         }
         if (!item || item->kind == dock::Kind::Separator || item->kind == dock::Kind::Launchpad ||
             item->kind == dock::Kind::SystemTray || item->kind == dock::Kind::NotificationArea) {
-            const UINT command = Menu([&] {
-                return IceWidgetMenu::ShowDock(ActiveDock().Handle(), point, prefs.frosted, prefs.transparent,
-                                                prefs.showStartMenu, true, prefs.acrylic);
-            });
-            ApplyDockMenuCommand(command, std::nullopt, point);
+            DockBackgroundMenu(ActiveDock().Handle(), point);
             return;
         }
         const bool dockAppItem = item &&

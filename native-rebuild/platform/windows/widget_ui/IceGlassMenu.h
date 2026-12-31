@@ -37,6 +37,7 @@ public:
         std::shared_ptr<const WidgetBitmap> icon;
         bool frosted = false;
         bool solid = false;
+        bool acrylic = false;
         bool reducedMotion = false;
         float cornerRadius = 14.f;
     };
