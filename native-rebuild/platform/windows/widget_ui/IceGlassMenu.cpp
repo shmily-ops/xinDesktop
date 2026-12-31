@@ -194,6 +194,14 @@ void UpdateMaterial(MenuState& state) {
     else state.material.Update(parameters);
 }
 
+void Label(WidgetCanvas& canvas, const std::wstring& text, WidgetRect bounds, float size,
+           std::uint32_t rgb, float alpha, WidgetTextWeight weight,
+           WidgetTextAlign align = WidgetTextAlign::Left, float shadow = .55f) {
+    if (shadow > 0.f)
+        canvas.Text(text, {bounds.x + .7f, bounds.y + 1.0f, bounds.width, bounds.height}, size,
+                    0x03050A, alpha * shadow, weight, align);
+    canvas.Text(text, bounds, size, rgb, alpha, weight, align);
+}
 void Paint(MenuState& state) {
     if (!state.hwnd) return;
     const float w = state.width, h = state.height;
@@ -216,12 +224,13 @@ void Paint(MenuState& state) {
         state.canvas.Line(radius, 1.f, w - radius, 1.f, 0xFFFFFF, .24f, 1.f);
     } else if (glassBody) {
         // The real blur/refraction comes from IceGlass behind this layered
-        // content. The faint tint keeps the entire rounded body hit-testable
-        // and gives text a stable contrast floor over bright wallpapers.
-        state.canvas.Rounded({0.f, 0.f, w, h}, radius, 0x181A22, .10f);
+        // content. A stronger dark tint gives white text a stable contrast
+        // floor over bright snow/white wallpapers without flattening the
+        // glass into an opaque panel.
+        state.canvas.Rounded({0.f, 0.f, w, h}, radius, 0x0C0F16, .60f);
         state.canvas.OutlineRounded({.5f, .5f, w - 1.f, h - 1.f}, std::max(1.f, radius - .5f),
-                                    0xFFFFFF, 1.f, .18f);
-        state.canvas.Line(radius, 1.f, w - radius, 1.f, 0xFFFFFF, .24f, 1.f);
+                                    0xFFFFFF, 1.f, .20f);
+        state.canvas.Line(radius, 1.f, w - radius, 1.f, 0xFFFFFF, .28f, 1.f);
     } else {
         state.canvas.Rounded({0.f, 0.f, w, h}, radius, 0x181A22, .94f);
         state.canvas.OutlineRounded({.5f, .5f, w - 1.f, h - 1.f}, std::max(1.f, radius - .5f),
@@ -229,10 +238,11 @@ void Paint(MenuState& state) {
         state.canvas.Line(radius, 1.f, w - radius, 1.f, 0xFFFFFF, .16f, 1.f);
     }
 
-    const std::uint32_t foreground = highContrast ? SystemRgb(COLOR_MENUTEXT) : 0xF4F5F8;
-    const std::uint32_t secondary = highContrast ? SystemRgb(COLOR_MENUTEXT) : 0xA9AEBB;
-    const std::uint32_t danger = highContrast ? SystemRgb(COLOR_MENUTEXT) : 0xFF6B6B;
+    const std::uint32_t foreground = highContrast ? SystemRgb(COLOR_MENUTEXT) : 0xFFFFFF;
+    const std::uint32_t secondary = highContrast ? SystemRgb(COLOR_MENUTEXT) : 0xC9CEDB;
+    const std::uint32_t danger = highContrast ? SystemRgb(COLOR_MENUTEXT) : 0xFF7A7A;
     const std::uint32_t highlightText = highContrast ? SystemRgb(COLOR_HIGHLIGHTTEXT) : foreground;
+    const float shadow = highContrast ? 0.f : .55f;
 
     const float titleX = 42.f;
     if (!state.options.title.empty() || !state.options.subtitle.empty()) {
@@ -249,23 +259,23 @@ void Paint(MenuState& state) {
         }
         const float maxText = std::max(0.f, w - titleX - 12.f);
         if (!state.options.subtitle.empty()) {
-            state.canvas.Text(FitText(state.canvas, state.options.title, maxText, 13.5f,
-                                      WidgetTextWeight::Semibold),
-                              {titleX, 4.f + 5.f, maxText, 18.f}, 13.5f, foreground, 1.f,
-                              WidgetTextWeight::Semibold, WidgetTextAlign::Left);
-            state.canvas.Text(FitText(state.canvas, state.options.subtitle, maxText, 11.f,
-                                      WidgetTextWeight::Normal),
-                              {titleX, 4.f + 23.f, maxText, 14.f}, 11.f, secondary, .92f,
-                              WidgetTextWeight::Normal, WidgetTextAlign::Left);
+            const std::wstring title = FitText(state.canvas, state.options.title, maxText, 13.5f,
+                                               WidgetTextWeight::Semibold);
+            Label(state.canvas, title, {titleX, 4.f + 5.f, maxText, 18.f}, 13.5f, foreground, 1.f,
+                  WidgetTextWeight::Semibold, WidgetTextAlign::Left, shadow);
+            const std::wstring subtitle = FitText(state.canvas, state.options.subtitle, maxText, 11.f,
+                                                  WidgetTextWeight::Normal);
+            Label(state.canvas, subtitle, {titleX, 4.f + 23.f, maxText, 14.f}, 11.f, secondary, .96f,
+                  WidgetTextWeight::Normal, WidgetTextAlign::Left, shadow * .87f);
         } else {
-            state.canvas.Text(FitText(state.canvas, state.options.title, maxText, 13.5f,
-                                      WidgetTextWeight::Semibold),
-                              {titleX, 4.f, maxText, state.headerHeight}, 13.5f, foreground, 1.f,
-                              WidgetTextWeight::Semibold, WidgetTextAlign::Left);
+            const std::wstring title = FitText(state.canvas, state.options.title, maxText, 13.5f,
+                                               WidgetTextWeight::Semibold);
+            Label(state.canvas, title, {titleX, 4.f, maxText, state.headerHeight}, 13.5f, foreground, 1.f,
+                  WidgetTextWeight::Semibold, WidgetTextAlign::Left, shadow);
         }
         if (!state.items.empty()) {
             const float dividerY = 4.f + state.headerHeight + 4.5f;
-            state.canvas.Line(12.f, dividerY, w - 12.f, dividerY, 0xFFFFFF, .10f, 1.f);
+            state.canvas.Line(12.f, dividerY, w - 12.f, dividerY, 0xFFFFFF, .15f, 1.f);
         }
     }
 
@@ -274,7 +284,7 @@ void Paint(MenuState& state) {
         const auto& row = state.rows[i];
         if (item.separator) {
             state.canvas.Line(12.f, row.y + row.height * .5f, w - 12.f, row.y + row.height * .5f,
-                              0xFFFFFF, .10f, 1.f);
+                              0xFFFFFF, .15f, 1.f);
             continue;
         }
         const bool hot = state.hover == static_cast<int>(i) && item.enabled;
@@ -282,7 +292,7 @@ void Paint(MenuState& state) {
         if (hot) {
             const std::uint32_t pill = highContrast ? SystemRgb(COLOR_HIGHLIGHT) :
                 item.danger ? 0xFF453A : 0xFFFFFF;
-            const float pillAlpha = highContrast ? 1.f : item.danger ? .16f : down ? .12f : .08f;
+            const float pillAlpha = highContrast ? 1.f : item.danger ? .20f : down ? .20f : .14f;
             state.canvas.Rounded({4.f, row.y + 2.f, w - 8.f, 28.f}, 8.f, pill, pillAlpha);
         }
         const float alpha = item.enabled ? 1.f : .42f;
@@ -298,9 +308,9 @@ void Paint(MenuState& state) {
         }
         const bool children = !item.children.empty();
         const float maxLabel = std::max(0.f, w - 42.f - (children ? 22.f : 0.f) - 12.f);
-        state.canvas.Text(FitText(state.canvas, item.label, maxLabel, 13.f, WidgetTextWeight::Normal),
-                          {42.f, row.y, maxLabel, row.height}, 13.f, ink, alpha,
-                          WidgetTextWeight::Normal, WidgetTextAlign::Left);
+        const std::wstring label = FitText(state.canvas, item.label, maxLabel, 13.f, WidgetTextWeight::Normal);
+        Label(state.canvas, label, {42.f, row.y, maxLabel, row.height}, 13.f, ink, alpha,
+              WidgetTextWeight::Normal, WidgetTextAlign::Left, shadow);
         if (children) {
             const float cx = w - 20.f, cy = row.y + row.height * .5f;
             state.canvas.Polyline({cx - 1.5f, cy - 4.f, cx + 2.5f, cy, cx - 1.5f, cy + 4.f},
