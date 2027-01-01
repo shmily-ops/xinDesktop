@@ -182,16 +182,6 @@ class DesktopOutput {
     return false;
   }
 
-  void CopyRect(ID3D11Texture2D* source, const RECT& rect, UINT width, UINT height) {
-    RECT clamped{};
-    const RECT surface{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
-    if (!IntersectRect(&clamped, &rect, &surface) || IsRectEmpty(&clamped)) return;
-    D3D11_BOX box{static_cast<UINT>(clamped.left), static_cast<UINT>(clamped.top), 0,
-        static_cast<UINT>(clamped.right), static_cast<UINT>(clamped.bottom), 1};
-    graphics_->context->CopySubresourceRegion(texture_.Get(), 0,
-        static_cast<UINT>(clamped.left), static_cast<UINT>(clamped.top), 0, source, 0, &box);
-  }
-
   void Run() {
     ComPtr<IDXGIOutputDuplication> duplication;
     RECT bounds{};
@@ -285,25 +275,16 @@ class DesktopOutput {
               if (retained.Width != sourceDesc.Width || retained.Height != sourceDesc.Height) {
                 ok = false;
                 error = DXGI_ERROR_ACCESS_LOST;
-              } else if (needFullCopy || !haveFrame) {
+              } else if (needFullCopy || !haveFrame || frameInfo.LastPresentTime.QuadPart != 0) {
+                // Copy the whole output surface. Dirty/move rect metadata is in
+                // virtual-desktop coordinates and a partial copy can retain
+                // stale pixels when the frame format changes; a single GPU
+                // copy of the monitor surface is cheap compared to the glass
+                // composite and is the reliable base for later ROI work.
                 graphics_->context->CopyResource(texture_.Get(), source.Get());
                 copied = true;
                 needFullCopy = false;
                 haveFrame = true;
-              } else {
-                if (frameInfo.pDirtyRects && frameInfo.DirtyRectsCount) {
-                  for (UINT i = 0; i < frameInfo.DirtyRectsCount; ++i) {
-                    CopyRect(source.Get(), frameInfo.pDirtyRects[i], sourceDesc.Width, sourceDesc.Height);
-                    copied = true;
-                  }
-                }
-                if (frameInfo.pMoveRects && frameInfo.MoveRectsCount) {
-                  for (UINT i = 0; i < frameInfo.MoveRectsCount; ++i) {
-                    CopyRect(source.Get(), frameInfo.pMoveRects[i].DestRect,
-                        sourceDesc.Width, sourceDesc.Height);
-                    copied = true;
-                  }
-                }
               }
             }
           }
