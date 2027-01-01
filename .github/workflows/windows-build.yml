@@ -27,7 +27,24 @@ jobs:
             ${{ runner.os }}-cmake-
       - name: Compile native client and icon host
         shell: cmd
-        run: call Build.cmd
+        run: |
+          call Build.cmd > build-native.log 2>&1
+          if errorlevel 1 (
+            type build-native.log
+            exit /b 1
+          )
+          type build-native.log
+      - name: Report build errors as CI annotations
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath build-native.log) {
+            Select-String -LiteralPath build-native.log -Pattern 'error C\d+|error LNK\d+|fatal error|CMake Error|error:|FAILED:' |
+              Select-Object -Last 25 | ForEach-Object {
+                $message = ($_.Line -replace "`r", '' -replace "`n", '' -replace '%', '%25')
+                Write-Host "::error::$message"
+              }
+          }
       - name: Run CI-safe unit tests
         shell: cmd
         working-directory: native-rebuild
