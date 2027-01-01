@@ -48,6 +48,7 @@
 #include "glass-interaction.h"
 #include "studio-shape.h"
 #include "glass_constants.h"
+#include "glass-capture.h"
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -380,7 +381,6 @@ void SignalInitialization(GlassInstance* glass, bool succeeded) {
   NotifyStatus(glass);
 }
 
-#include "glass-capture.h"
 #include "glass-scene.h"
 
 lume_glass::CaptureRetirementQueue& WorkerRetirement() {
