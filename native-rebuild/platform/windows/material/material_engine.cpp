@@ -54,6 +54,7 @@
 #pragma comment(lib, "dcomp.lib")
 
 using Microsoft::WRL::ComPtr;
+namespace { void LogNative(const char* stage, HRESULT result = S_OK); }
 #include "glass-capture.h"
 
 namespace {
@@ -259,7 +260,7 @@ std::mutex g_mutex;
 std::unordered_map<uint32_t, std::unique_ptr<GlassInstance>> g_glasses;
 uint32_t g_nextId = 1;
 
-void LogNative(const char* stage, HRESULT result = S_OK) {
+void LogNative(const char* stage, HRESULT result) {
   // Persist initialization/failure stages, never per-frame timing or sample data.
   if (std::strncmp(stage,"T ",2)!=0 && std::strncmp(stage,"Frames=",7)!=0)
     lume::platform::windows::material_diagnostics::Write(stage,result);
