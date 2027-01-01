@@ -19,6 +19,8 @@ public:
     ~LyricsReader();
     LyricsReader(const LyricsReader&) = delete;
     LyricsReader& operator=(const LyricsReader&) = delete;
+    LyricsReader(LyricsReader&&) noexcept = default;
+    LyricsReader& operator=(LyricsReader&&) noexcept = default;
     dynamic_island::LyricCues Read(std::wstring_view title, std::wstring_view artist,
         double duration, std::string_view app);
 
