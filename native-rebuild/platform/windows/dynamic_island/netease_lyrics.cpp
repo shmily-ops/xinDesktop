@@ -25,8 +25,15 @@ using Json = nlohmann::json;
 constexpr std::size_t kMaxTextBytes = 8192;
 constexpr std::size_t kMaxResponseBytes = 512 * 1024;
 constexpr double kDurationToleranceSeconds = 3.0;
-constexpr ULONGLONG kRetryDelayMs = 30000;
-constexpr int kMaxAttempts = 3;
+// A track switch can race the client's history commit by a few hundred ms.
+// Retry densely for a short window instead of leaving the card blank for tens
+// of seconds; each delay follows the previous failed attempt.
+constexpr int kMaxAttempts = 4;
+constexpr ULONGLONG kRetryDelaysMs[] = {500, 1000, 2000};
+ULONGLONG RetryDelay(int failedAttempts) {
+    const std::size_t index = static_cast<std::size_t>(std::min(std::max(failedAttempts - 1, 0), 2));
+    return kRetryDelaysMs[index];
+}
 
 struct Internet {
     HINTERNET handle;
@@ -135,6 +142,23 @@ bool MatchArtistList(const Json& artists, std::wstring_view artist) {
     return key == joined || key.find(joined) != std::wstring::npos || joined.find(key) != std::wstring::npos;
 }
 
+std::wstring PercentEncode(std::string_view text) {
+    constexpr char digits[] = "0123456789ABCDEF";
+    std::wstring out;
+    out.reserve(text.size() * 3);
+    for (const unsigned char byte : text) {
+        if ((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') ||
+            (byte >= '0' && byte <= '9') || byte == '-' || byte == '_' || byte == '.' || byte == '~') {
+            out.push_back(static_cast<wchar_t>(byte));
+        } else {
+            out.push_back(L'%');
+            out.push_back(static_cast<wchar_t>(digits[byte >> 4]));
+            out.push_back(static_cast<wchar_t>(digits[byte & 0x0f]));
+        }
+    }
+    return out;
+}
+
 std::string HttpGet(const std::wstring& path) {
     Internet session{WinHttpOpen(L"Lume/1.2.0 (Lyrics)", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
@@ -230,6 +254,61 @@ LyricOutcome FetchLyric(const std::wstring& id) {
     return {LyricOutcome::Status::Found, std::string(lyric)};
 }
 
+struct IdLookup {
+    std::wstring id;
+    bool error = false;
+};
+
+// The public web search endpoint rate-limits aggressive clients (406); the PC
+// cloud search endpoint answers the same query. This bypasses the client's
+// history commit when the user has just switched tracks.
+IdLookup SearchSongId(std::wstring_view title, std::wstring_view artist, double duration) {
+    const auto titleUtf8 = Utf8FromWide(title);
+    const auto artistUtf8 = Utf8FromWide(artist);
+    if (titleUtf8.empty() || artistUtf8.empty()) return {};
+    const std::string query = titleUtf8 + " " + artistUtf8;
+    if (query.size() > 1024) return {};
+    const std::wstring path = L"/api/cloudsearch/pc?s=" + PercentEncode(query) + L"&type=1&limit=8";
+    const auto body = HttpGet(path);
+    if (body.empty()) return {{}, true};
+    const auto root = Json::parse(body, nullptr, false);
+    if (!root.is_object()) return {{}, true};
+    const auto* code = Field(root, "code");
+    if (!code || !code->is_number_integer()) return {{}, true};
+    if (code->get<int>() != 200) return {}; // Risk control is not worth retrying densely.
+    const auto* result = Field(root, "result");
+    const auto* songs = result ? Field(*result, "songs") : nullptr;
+    if (!songs || !songs->is_array()) return {};
+    const auto wantedTitle = TitleKey(title);
+    std::wstring best;
+    double bestDiff = 0;
+    for (const auto& song : *songs) {
+        if (!song.is_object()) continue;
+        const auto name = WideFromUtf8(JsonString(Field(song, "name")));
+        if (name.empty() || TitleKey(name) != wantedTitle) continue;
+        const auto* artists = Field(song, "ar");
+        if (!artists) artists = Field(song, "artists");
+        if (!artists || !MatchArtistList(*artists, artist)) continue;
+        std::wstring candidate = JsonId(Field(song, "id"));
+        if (candidate.empty()) continue;
+        double diff = 0;
+        if (duration > 0) {
+            const auto* length = Field(song, "dt");
+            if (!length) length = Field(song, "duration");
+            if (!length || !length->is_number()) continue;
+            const double seconds = length->get<double>() / 1000.0;
+            if (!(seconds > 0 && seconds <= music::kLyricsMaxSeconds)) continue;
+            diff = std::abs(seconds - duration);
+            if (diff > kDurationToleranceSeconds) continue;
+        }
+        if (best.empty() || diff < bestDiff) {
+            bestDiff = diff;
+            best = std::move(candidate);
+        }
+    }
+    return {std::move(best), false};
+}
+
 std::string CacheKey(std::wstring_view title, std::wstring_view artist, double duration) {
     const auto seconds = (duration > 0 && std::isfinite(duration)) ? std::llround(duration) : 0;
     std::wstring key = TitleKey(title) + L"\n" + ArtistKey(artist) + L"\n" +
@@ -243,19 +322,27 @@ dynamic_island::LyricCues EmptyCues() {
 
 struct FetchResult {
     bool retry = false;
+    bool retrySearch = false;
     dynamic_island::LyricCues cues;
 };
 
-FetchResult Fetch(std::wstring_view title, std::wstring_view artist, double duration, std::string_view app) {
-    if (!SamePlayerApp(app, "cloudmusic.exe")) return {false, EmptyCues()};
-    const auto id = HistorySongId(title, artist, duration);
-    if (id.empty()) return {true, {}};
+FetchResult Fetch(std::wstring_view title, std::wstring_view artist, double duration,
+    std::string_view app, bool allowSearch) {
+    if (!SamePlayerApp(app, "cloudmusic.exe")) return {false, false, EmptyCues()};
+    auto id = HistorySongId(title, artist, duration);
+    bool searchError = false;
+    if (id.empty() && allowSearch) {
+        auto found = SearchSongId(title, artist, duration);
+        id = std::move(found.id);
+        searchError = found.error;
+    }
+    if (id.empty()) return {true, searchError, {}};
     const auto lyric = FetchLyric(id);
-    if (lyric.status == LyricOutcome::Status::Error) return {true, {}};
-    if (lyric.status == LyricOutcome::Status::Empty || lyric.lrc.empty()) return {false, EmptyCues()};
+    if (lyric.status == LyricOutcome::Status::Error) return {true, true, {}};
+    if (lyric.status == LyricOutcome::Status::Empty || lyric.lrc.empty()) return {false, false, EmptyCues()};
     auto cues = LyricCuesFromLrc(lyric.lrc, duration);
-    if (!cues || cues->empty()) return {false, EmptyCues()};
-    return {false, std::move(cues)};
+    if (!cues || cues->empty()) return {false, false, EmptyCues()};
+    return {false, false, std::move(cues)};
 }
 
 }  // namespace
@@ -294,6 +381,7 @@ struct LyricsReader::Impl {
     struct Entry {
         bool ready = false;
         bool running = false;
+        bool search = true;
         int attempts = 0;
         ULONGLONG retryAt = 0;
         dynamic_island::LyricCues cues;
@@ -305,25 +393,27 @@ struct LyricsReader::Impl {
         std::wstring artist;
         double duration = 0;
         std::string app;
+        bool search = true;
 
         static void CALLBACK Run(PTP_CALLBACK_INSTANCE, void* context) {
             const std::unique_ptr<std::shared_ptr<Job>> holder(static_cast<std::shared_ptr<Job>*>(context));
             auto& job = **holder;
-            FetchResult result{true, {}};
+            FetchResult result{true, true, {}};
             try {
-                result = Fetch(job.title, job.artist, job.duration, job.app);
+                result = Fetch(job.title, job.artist, job.duration, job.app, job.search);
             } catch (...) {
-                result = {true, {}};
+                result = {true, true, {}};
             }
             std::lock_guard<std::mutex> lock(job.owner->mutex);
             job.entry->running = false;
             if (result.retry) {
+                job.entry->search = result.retrySearch;
                 job.entry->attempts++;
                 if (job.entry->attempts < kMaxAttempts) {
-                    job.entry->retryAt = GetTickCount64() + kRetryDelayMs;
+                    job.entry->retryAt = GetTickCount64() + RetryDelay(job.entry->attempts);
                     return;
                 }
-                result = {false, EmptyCues()};
+                result = {false, false, EmptyCues()};
             }
             job.entry->cues = std::move(result.cues);
             job.entry->ready = true;
@@ -347,6 +437,7 @@ dynamic_island::LyricCues LyricsReader::Read(std::wstring_view title, std::wstri
     if (key.empty()) return {};
     std::shared_ptr<Impl::Entry> entry;
     bool start = false;
+    bool search = true;
     {
         std::lock_guard<std::mutex> lock(impl_->mutex);
         auto& entries = impl_->entries;
@@ -366,7 +457,10 @@ dynamic_island::LyricCues LyricsReader::Read(std::wstring_view title, std::wstri
             if (entry->ready) return entry->cues;
             if (!entry->running && GetTickCount64() >= entry->retryAt) start = true;
         }
-        if (start) entry->running = true;
+        if (start) {
+            entry->running = true;
+            search = entry->search;
+        }
     }
     if (start) {
         auto job = std::make_shared<Impl::Job>();
@@ -376,12 +470,16 @@ dynamic_island::LyricCues LyricsReader::Read(std::wstring_view title, std::wstri
         job->artist = std::wstring(artist);
         job->duration = duration;
         job->app = std::string(app);
+        job->search = search;
         auto context = std::make_unique<std::shared_ptr<Impl::Job>>(job);
         if (TrySubmitThreadpoolCallback(Impl::Job::Run, context.get(), nullptr)) context.release();
         else {
             std::lock_guard<std::mutex> lock(impl_->mutex);
             entry->running = false;
-            entry->retryAt = GetTickCount64() + kRetryDelayMs;
+            entry->search = true;
+            entry->attempts++;
+            if (entry->attempts < kMaxAttempts) entry->retryAt = GetTickCount64() + RetryDelay(entry->attempts);
+            else { entry->cues = EmptyCues(); entry->ready = true; }
         }
     }
     return {};
