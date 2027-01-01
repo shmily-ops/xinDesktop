@@ -436,6 +436,7 @@ struct IslandWindow::Impl {
     HWINEVENTHOOK foregroundHook = nullptr;
     bool watchingOutside=false;
     bool menuOpen = false, animating = false;
+    bool glassSuspended = false;
     WidgetMaterialRuntime glass;
     IceMaterialParameters lastGlass{};
     EditWidget editWidget;
@@ -981,9 +982,23 @@ struct IslandWindow::Impl {
         }
         return true;
     }
+    // A settled tucked capsule keeps only its sliver bitmap. Its glass surface
+    // is parked like a hidden window without tearing down the warm scene.
+    bool Tucked() const {
+        return !expanded && !animating && tuck.target>=1 && tuck.x>=.99f;
+    }
+    void SetGlassSuspended(bool suspended) {
+        if (glassSuspended == suspended) return;
+        glassSuspended = suspended;
+        if (!hwnd) return;
+        if (suspended) SetPropW(hwnd, lume::window_ids::GlassSuspendedProp, reinterpret_cast<HANDLE>(1));
+        else RemovePropW(hwnd, lume::window_ids::GlassSuspendedProp);
+    }
     // Glass follows the capsule's live size, radius and fade.
     void SubmitGlass() {
         if (!Glass() || !visible || suppressed) { DetachGlass(); return; }
+        SetGlassSuspended(Tucked());
+        if (glassSuspended) return;
         const float scale = static_cast<float>(CanvasDpi()) / static_cast<float>(dpi);
         IceMaterialParameters p{};
         p.size = sizeof(p);
@@ -1033,6 +1048,7 @@ struct IslandWindow::Impl {
         SubmitMaterial(glass, p, lastGlass);
     }
     void DetachGlass() {
+        SetGlassSuspended(false);
         glass.Detach();
         lastGlass = {};
     }
@@ -1842,8 +1858,7 @@ struct IslandWindow::Impl {
         return true;
     }
     bool ContentShown() const {
-        const bool tucked=!expanded && !animating && tuck.target>=1 && tuck.x>=.99f;
-        return visible && !tucked && !suppressed && !window_layer::balancedIdle && window_layer::ContentVisible(hwnd);
+        return visible && !Tucked() && !suppressed && !window_layer::balancedIdle && window_layer::ContentVisible(hwnd);
     }
     bool WidgetsShown() const {
         return !copyFeedback && !notificationDetail && (expanded ? page==IslandPage::Music : !notice) && ContentShown();

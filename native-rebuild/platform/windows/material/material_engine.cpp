@@ -1134,6 +1134,20 @@ bool InitializeAndRun(GlassInstance* glass) {
     }
     if (ownerVisible) wasVisible = true;
     else if (wasVisible) break;
+    // A visible owner can still have no glass to draw (the island's tucked
+    // sliver). Keep resources warm, but park the lease so process-wide Trim
+    // is not blocked by a window whose glass is intentionally inactive.
+    if (GetPropW(glass->owner, lume::window_ids::GlassSuspendedProp)) {
+      if (IsWindowVisible(glass->surface)) ShowWindow(glass->surface, SW_HIDE);
+      activity.Park();
+      activity.TrimIfIdle();
+      const HANDLE wakeEvent = glass->wake->Handle();
+      MsgWaitForMultipleObjectsEx(1, &wakeEvent, kHiddenResumeWaitMs,
+          QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+      interactionTime = std::chrono::steady_clock::now();
+      syncPending = false;
+      continue;
+    }
     // Keep the last committed pixels and capture leases across ordinary
     // application coverage. Recreating WGC/our surface here made restoring
     // the desktop flash and repeatedly allocated capture-service buffers.
@@ -1789,6 +1803,7 @@ bool InitializeAndRun(GlassInstance* glass) {
       if (DockBehindLaunchpad(glass)) continue;
       if (glass->stop || !IsWindowVisible(glass->owner) || IsIconic(glass->owner) ||
           GetPropW(glass->owner, lume::window_ids::LayerSuppressedProp)) break;
+      if (GetPropW(glass->owner, lume::window_ids::GlassSuspendedProp)) continue;
       const HWND frameAnchor = SurfaceInsertAfter(glass->owner, activeCanvas->window);
       lume::platform::windows::desktop_peek::SyncFromOwner(frameCanvas->window, glass->owner);
       constexpr UINT flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
@@ -1848,6 +1863,7 @@ bool InitializeAndRun(GlassInstance* glass) {
       LogNative(line);
     }
     if (!glass->stop && glass->frameReady && !DockBehindLaunchpad(glass) &&
+        !GetPropW(glass->owner,lume::window_ids::GlassSuspendedProp) &&
         IsWindowVisible(glass->owner) && !IsIconic(glass->owner) &&
         !GetPropW(glass->owner,lume::window_ids::LayerSuppressedProp)) {
       lume::platform::windows::desktop_peek::SyncFromOwner(glass->surface, glass->owner);
@@ -2054,6 +2070,7 @@ void Run(GlassInstance* raw) {
       NotifyStatus(raw);
       while(!raw->stop && IsWindow(raw->owner) && (!IsWindowVisible(raw->owner)||IsIconic(raw->owner)||
           GetPropW(raw->owner,lume::window_ids::LayerSuppressedProp)||
+          GetPropW(raw->owner,lume::window_ids::GlassSuspendedProp)||
           GetPropW(raw->owner,lume::window_ids::ContentOccludedProp)))
         WaitForSingleObject(raw->wake->Handle(),kHiddenResumeWaitMs);
       if(!IsWindow(raw->owner))raw->stop=true;

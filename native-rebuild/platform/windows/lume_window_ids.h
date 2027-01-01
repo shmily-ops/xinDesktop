@@ -46,6 +46,10 @@ inline constexpr wchar_t LayerSuppressedProp[] = L"LumeLayerSuppressed";
 inline constexpr wchar_t LayerRoleProp[] = L"LumeLayerRole";
 // Fully covered desktop content; independent of layer suppression/visibility.
 inline constexpr wchar_t ContentOccludedProp[] = L"LumeContentOccluded";
+// An owner that keeps its window visible but has no glass to render (a tucked
+// island sliver). The material worker parks its lease and hides its surface
+// without destroying the warm scene.
+inline constexpr wchar_t GlassSuspendedProp[] = L"LumeGlassSuspended";
 // A nonzero DWORD tick set only on the background player during a seek.
 // The second marker must match the first, and only accompanies an iconic HWND.
 inline constexpr wchar_t QuietMediaSeekProp[] = L"Lume.QuietMediaSeek.v1";
