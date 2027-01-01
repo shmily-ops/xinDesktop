@@ -488,6 +488,7 @@ function Invoke-HotkeyTest {
     # --- 2. Fullscreen overlay: Win+Insert takes/returns foreground --------
     $probe = [IntPtr]::Zero
     $summonedOverFullscreen = $false
+    $desktopShownOverFullscreen = $false
     try {
         $probe = [IceFocusVerifyNative]::CreateFullscreenProbe()
         if ($probe -eq [IntPtr]::Zero) {
@@ -531,10 +532,77 @@ function Invoke-HotkeyTest {
                     Add-Check 'Fullscreen Win+Insert dismiss: Dock hidden again' `
                         ((-not $dockReturn.AnyVisible) -and $dockReturn.AllSuppressed) `
                         ("visible={0}, suppressed={1}/{2}" -f $dockReturn.VisibleCount, @($dockReturn.All | Where-Object { $_.Suppressed }).Count, $dockReturn.TotalCount)
+
+                    # Win+D from the fullscreen app must revive the desktop family
+                    # without a hidden IceShell window holding foreground.
+                    Write-ReportLine ("[test] fullscreen Win+D round-trip") DarkGray
+                    [IceFocusVerifyNative]::SendWinChord($VK_D, $false)
+                    $desktopShownOverFullscreen = $true
+                    Start-Sleep -Milliseconds 950
+                    $dockFD1 = Get-DockState @([IceFocusVerifyNative]::AllWindows())
+                    $fgFD1 = [IceFocusVerifyNative]::Info([IceFocusVerifyNative]::GetForegroundWindow())
+                    Add-Check 'Fullscreen Win+D: Dock visible on desktop' $dockFD1.AllVisible `
+                        ("icons visible={0}, bars visible={1}" -f @($dockFD1.Icons | Where-Object { $_.Visible }).Count, @($dockFD1.Bars | Where-Object { $_.Visible }).Count)
+                    $fgFD1BadIce = ($icePids -contains [int]$fgFD1.Pid) -and ((-not $fgFD1.Visible) -or $fgFD1.Iconic -or $fgFD1.Suppressed)
+                    Add-Check 'Fullscreen Win+D: no hidden IceShell foreground' (-not $fgFD1BadIce) (Format-Window $fgFD1)
+
+                    [IceFocusVerifyNative]::SendWinChord($VK_D, $false)
+                    $desktopShownOverFullscreen = $false
+                    Start-Sleep -Milliseconds 950
+                    $dockFD2 = Get-DockState @([IceFocusVerifyNative]::AllWindows())
+                    $fgFD2 = [IceFocusVerifyNative]::Info([IceFocusVerifyNative]::GetForegroundWindow())
+                    Add-Check 'Fullscreen Win+D round-trip: Dock hidden again' `
+                        ((-not $dockFD2.AnyVisible) -and $dockFD2.AllSuppressed) `
+                        ("visible={0}, suppressed={1}/{2}" -f $dockFD2.VisibleCount, @($dockFD2.All | Where-Object { $_.Suppressed }).Count, $dockFD2.TotalCount)
+                    Add-Check 'Fullscreen Win+D round-trip: fullscreen app foreground restored' `
+                        ($fgFD2.Hwnd -eq $probe.ToInt64()) `
+                        ("expected={0} actual={1}" -f $probe.ToInt64(), (Format-Window $fgFD2))
+
+                    # Summon the Dock over the fullscreen app, then press Win+D.
+                    # This is the overlap/flash path: the summoned Dock must hand
+                    # over to the desktop cleanly and hide again on return.
+                    Write-ReportLine ("[test] fullscreen Win+Insert summon -> Win+D") DarkGray
+                    [IceFocusVerifyNative]::SendWinChord($VK_INSERT, $true)
+                    Start-Sleep -Milliseconds 800
+                    $summonedOverFullscreen = $true
+                    $dockMX0 = Get-DockState @([IceFocusVerifyNative]::AllWindows())
+                    Add-Check 'Summon then Win+D: Dock visible before Win+D' $dockMX0.AllVisible `
+                        ("icons visible={0}, bars visible={1}" -f @($dockMX0.Icons | Where-Object { $_.Visible }).Count, @($dockMX0.Bars | Where-Object { $_.Visible }).Count)
+                    [IceFocusVerifyNative]::SendWinChord($VK_D, $false)
+                    $desktopShownOverFullscreen = $true
+                    Start-Sleep -Milliseconds 950
+                    $dockMX1 = Get-DockState @([IceFocusVerifyNative]::AllWindows())
+                    $fgMX1 = [IceFocusVerifyNative]::Info([IceFocusVerifyNative]::GetForegroundWindow())
+                    Add-Check 'Summon then Win+D: Dock visible on desktop' $dockMX1.AllVisible `
+                        ("icons visible={0}, bars visible={1}, topmost={2}" -f @($dockMX1.Icons | Where-Object { $_.Visible }).Count, @($dockMX1.Bars | Where-Object { $_.Visible }).Count, $dockMX1.VisibleTopmost)
+                    Add-Check 'Summon then Win+D: no visible+suppressed Dock' ($dockMX1.VisibleSuppressed.Count -eq 0) `
+                        ("visible+suppressed={0}" -f $dockMX1.VisibleSuppressed.Count)
+                    $fgMX1BadIce = ($icePids -contains [int]$fgMX1.Pid) -and ((-not $fgMX1.Visible) -or $fgMX1.Iconic -or $fgMX1.Suppressed)
+                    Add-Check 'Summon then Win+D: no hidden IceShell foreground' (-not $fgMX1BadIce) (Format-Window $fgMX1)
+                    [IceFocusVerifyNative]::SendWinChord($VK_D, $false)
+                    $desktopShownOverFullscreen = $false
+                    Start-Sleep -Milliseconds 950
+                    $dockMX2 = Get-DockState @([IceFocusVerifyNative]::AllWindows())
+                    $fgMX2 = [IceFocusVerifyNative]::Info([IceFocusVerifyNative]::GetForegroundWindow())
+                    Add-Check 'Summon then Win+D second press: Dock stays visible and non-topmost' `
+                        ($dockMX2.AllVisible -and (-not $dockMX2.VisibleTopmost) -and $dockMX2.VisibleSuppressed.Count -eq 0) `
+                        ("visible={0}, topmost={1}, visible+suppressed={2}" -f $dockMX2.VisibleCount, $dockMX2.VisibleTopmost, $dockMX2.VisibleSuppressed.Count)
+                    $fgMX2BadIce = ($icePids -contains [int]$fgMX2.Pid) -and ((-not $fgMX2.Visible) -or $fgMX2.Iconic -or $fgMX2.Suppressed)
+                    Add-Check 'Summon then Win+D second press: no hidden IceShell foreground' (-not $fgMX2BadIce) (Format-Window $fgMX2)
+                    # After the second Win+D Windows returns to the normal desktop/app
+                    # stack; the synthetic toolwindow probe is not an ordinary restore
+                    # target, so do not assert that it is foreground again.
+                    $summonedOverFullscreen = $false
                 }
             }
         }
     } finally {
+        if ($desktopShownOverFullscreen) {
+            try {
+                [IceFocusVerifyNative]::SendWinChord($VK_D, $false)
+                Start-Sleep -Milliseconds 700
+            } catch {}
+        }
         if ($summonedOverFullscreen) {
             try {
                 [IceFocusVerifyNative]::SendWinChord($VK_INSERT, $true)
