@@ -507,12 +507,14 @@ public:
         SourcesBelow(owner, surface, lens, visibleSources, true);
         return RenderDesktopFrame(lens, device, context);
       }
+      if (desktop == DesktopState::Starting) {
+        // Do not expose the old WGC backdrop while the desktop provider warms
+        // up: that is exactly the stale-window path this provider replaces.
+        pendingScene = true;
+        ++deferredScenes;
+        return false;
+      }
       if (desktopActive) {
-        if (desktop == DesktopState::Starting) {
-          pendingScene = true;
-          ++deferredScenes;
-          return false;
-        }
         desktopActive = false;
         previousSources.clear();
         pendingScene = true;

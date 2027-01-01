@@ -62,10 +62,8 @@ inline void Refresh(bool force) {
     if (pid != scan.pid) return TRUE;
     if (Exempt(window)) return TRUE;
     DWORD affinity = 0;
-    if (GetWindowDisplayAffinity(window, &affinity) && affinity == WDA_EXCLUDEFROMCAPTURE) {
-      scan.state->excluded.insert(window);
+    if (GetWindowDisplayAffinity(window, &affinity) && affinity == WDA_EXCLUDEFROMCAPTURE)
       return TRUE;
-    }
     if (SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE))
       scan.state->excluded.insert(window);
     return TRUE;
