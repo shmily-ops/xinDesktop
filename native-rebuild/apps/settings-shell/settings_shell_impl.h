@@ -1811,6 +1811,6 @@ private:
     bool maximizedFitPending_ = false;
     bool searchFocused_ = false;
     bool languagePopupOpen_ = false;
-}
+};
 
 }  // namespace lume::remake::settings_shell_detail

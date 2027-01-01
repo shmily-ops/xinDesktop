@@ -2111,6 +2111,6 @@ struct DockSession::Impl {
         StopDocks();
         DestroyHelper();
     }
-}
+};
 
 }  // namespace lume::shell

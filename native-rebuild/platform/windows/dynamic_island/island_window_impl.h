@@ -2789,6 +2789,6 @@ struct IslandWindow::Impl {
         }
         return DefWindowProcW(hwnd, message, w, l);
     }
-}
+};
 
 }  // namespace lume::platform::windows
