@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/windows/atomic_file.h"
 #include <windows.h>
 #include <array>
 #include <cstdio>
@@ -54,7 +55,7 @@ inline void Report(const char* what, double start, double refreshMs, const std::
             const auto extension = previous.rfind(L".log");
             if (extension != std::wstring::npos) previous.replace(extension, 4, L".1.log");
             else previous += L".1";
-            if (!MoveFileExW(logPath.c_str(), previous.c_str(), MOVEFILE_REPLACE_EXISTING)) return;
+            if (!atomic_file::Replace(logPath, previous)) return;
         }
     }
     FILE* file = _wfopen(logPath.c_str(), L"ab");

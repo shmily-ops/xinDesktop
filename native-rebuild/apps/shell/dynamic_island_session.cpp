@@ -1,4 +1,5 @@
 #include "apps/shell/dynamic_island_session.h"
+#include "core/settings/atomic_file.h"
 #include "platform/windows/dynamic_island/off_work_voice_captions.h"
 #include "apps/shell/island_notification_preferences.h"
 #include "apps/shell/island_tools_preferences.h"
@@ -315,9 +316,7 @@ struct DynamicIslandSession::Impl {
             if (!row.taskId.empty()) entries.back()["taskId"] = row.taskId;
         }
         const auto bytes = nlohmann::json{{"version", 1}, {"entries", std::move(entries)}}.dump();
-        const auto temporary = path + ".tmp";
-        if (bytes.size() <= MaxHistoryBytes && files.Write(temporary, bytes) && files.Rename(temporary, path)) return true;
-        files.Remove(temporary);
+        if (bytes.size() <= MaxHistoryBytes && ::lume::settings::AtomicReplace(files, path, bytes)) return true;
         diag::Log("island-notifications", "reminder history save failed");
         return false;
     }
@@ -630,10 +629,7 @@ struct DynamicIslandSession::Impl {
         if(next.scalePercent!=defaults.scalePercent)json["scalePercent"]=next.scalePercent;
         if(next.expandedSize!=defaults.expandedSize)json["expandedSize"]=SizeName(next.expandedSize);
         if(next.lightOutline!=defaults.lightOutline)json["lightOutline"]=next.lightOutline;
-        const auto text=json.dump();
-        const auto temporary=path+".tmp";
-        if(files.Write(temporary,text)&&files.Rename(temporary,path))return true;
-        files.Remove(temporary);return false;
+        return ::lume::settings::AtomicReplace(files, path, json.dump());
     }
     bool CommitDisplay(const IslandDisplay& next) {
         if(stopped)return false;

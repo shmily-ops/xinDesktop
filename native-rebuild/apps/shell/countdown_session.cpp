@@ -1,4 +1,5 @@
 #include "apps/shell/countdown_session.h"
+#include "core/settings/atomic_file.h"
 #include "apps/shell/picker_graphics.h"
 #include "apps/shell/widget_shell.h"
 #include "platform/windows/countdown/countdown_view.h"
@@ -45,9 +46,7 @@ bool Save(settings::IFileStore& files,const std::string& path,const Stored& stor
         {"date",stored.event.date},{"yearly",stored.event.yearly},{"countUp",stored.event.countUp},{"style",stored.look.style},{"color",stored.look.color},
         {"alpha",stored.look.alpha},{"accent",stored.look.accent},{"accentAlpha",stored.look.accentAlpha},
         {"grid",stored.look.grid},{"customColor",stored.look.customColor},{"customAccent",stored.look.customAccent}};
-    const auto pending=path+".tmp";
-    if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
-    files.Remove(pending);return false;
+    return settings::AtomicReplace(files, path, json.dump());
 }
 calendar::Date LocalToday(){SYSTEMTIME now{};GetLocalTime(&now);return {now.wYear,now.wMonth,now.wDay};}
 std::wstring Wide(const std::string& text){

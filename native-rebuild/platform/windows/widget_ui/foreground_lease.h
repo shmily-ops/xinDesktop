@@ -7,6 +7,10 @@ namespace lume::platform::windows {
 // our panel. Release() returns focus only while our panel still owns it, so a
 // user who switched elsewhere never gets focus stolen back.
 struct ForegroundLease final {
+    // RAII: leaving scope always hands focus back when this lease still owns
+    // it, so an early return cannot strand foreground ownership. Release() and
+    // Reset() are idempotent, so existing explicit calls remain harmless.
+    ~ForegroundLease() { Release(); }
     HWND owner = nullptr;
     HWND previous = nullptr;
 

@@ -1,4 +1,5 @@
 #include "apps/shell/performance_session.h"
+#include "core/settings/atomic_file.h"
 #include "apps/shell/widget_session_common.h"
 #include "apps/shell/picker_graphics.h"
 #include "core/widget/widget_preferences_store.h"
@@ -45,9 +46,7 @@ PerformanceLook LoadLook(settings::IFileStore& files,const std::string& path,boo
 bool SaveLook(settings::IFileStore& files,const std::string& path,const PerformanceLook& look){
     if(path.empty())return true;
     const nlohmann::json json{{"version",1},{"style",look.style},{"color",look.color},{"alpha",look.alpha}};
-    const auto pending=path+".tmp";
-    if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
-    files.Remove(pending);return false;
+    return settings::AtomicReplace(files, path, json.dump());
 }
 }
 struct PerformanceSession::Impl{

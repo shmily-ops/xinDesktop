@@ -1,4 +1,5 @@
 #include "apps/settings-shell/material/material_settings.h"
+#include "core/settings/atomic_file.h"
 #include "apps/shell/glass_settings_codec.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/material/widget_material_runtime.h"
@@ -53,16 +54,12 @@ bool ReadProfile(const std::string& path, IceStudioSettings& profile, Corners& c
 
 bool StoreProfile(const std::string& path, const IceStudioSettings& profile, const Corners& corners) {
     LocalSettingsFileStore files;
-    const auto tmp = path + ".tmp";
     codec::Json doc{{"version", 1}, {"profile", codec::Encode(profile)}};
     if (!corners.empty()) {
         auto& stored = doc["corners"] = codec::Json::object();
         for (const auto& entry : corners) stored[glass_scope::KeyOf(entry.first)] = entry.second;
     }
-    if (!files.Write(tmp, doc.dump(2))) return false;
-    if (files.Rename(tmp, path)) return true;
-    files.Remove(tmp);
-    return false;
+    return ::lume::settings::AtomicReplace(files, path, doc.dump(2));
 }
 }  // namespace
 

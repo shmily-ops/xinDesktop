@@ -1,4 +1,5 @@
 #include "apps/settings-shell/ui/guided_tour.h"
+#include "core/settings/atomic_file.h"
 #include "apps/settings-shell/ui/guide_modules.h"
 #include "platform/windows/local_settings_file_store.h"
 
@@ -29,9 +30,7 @@ void GuidedTour::Initialize(std::string marker) {
 void GuidedTour::MarkSeen() {
     if (!pending_) return;
     platform::windows::LocalSettingsFileStore files;
-    const auto tmp = marker_ + ".tmp";
-    if (files.Write(tmp,"1") && files.Rename(tmp,marker_)) pending_ = false;
-    else files.Remove(tmp);
+    if (::lume::settings::AtomicReplace(files, marker_, "1")) pending_ = false;
 }
 
 void GuidedTour::Enter(View view, std::size_t index, bool animate) {

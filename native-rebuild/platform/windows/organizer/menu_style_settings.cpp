@@ -1,4 +1,5 @@
 #include "platform/windows/organizer/menu_style_settings.h"
+#include "core/settings/atomic_file.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "vendor/nlohmann/json.hpp"
 #include <cstdint>
@@ -62,15 +63,11 @@ bool WriteMenuStyle(const std::string& absoluteFilePath, const MenuStyleOptions&
              {"blur", stored.blur}, {"opacity", stored.opacity},
              {"endTaskAccent", stored.endTaskAccent}, {"streamline", stored.streamline}};
     LocalSettingsFileStore files;
-    const auto temporary = absoluteFilePath + ".tmp";
     try {
-        if (!files.Write(temporary, doc.dump(2))) return false;
+        return ::lume::settings::AtomicReplace(files, absoluteFilePath, doc.dump(2));
     } catch (...) {
         return false;
     }
-    if (files.Rename(temporary, absoluteFilePath)) return true;
-    files.Remove(temporary);
-    return false;
 }
 
 bool MenuStyleSettings::Initialize(const std::string& absoluteFilePath) {

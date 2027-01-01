@@ -56,8 +56,50 @@ public:
       }
       return shader.CopyTo(out);
     }
+
+    // Every GlassScene holds one activity lease on this shared device. A lease
+    // is active while its surface may render and parked while the owner is
+    // hidden, suppressed, occluded, or covered by Launchpad. Trim only after
+    // every lease has been parked for a full quiet period, so a single hidden
+    // panel can never evict driver caches used by a visible sibling. A wake
+    // clears the latch; the next quiet period trims again, rate limited so a
+    // Dock that toggles visibility cannot force repeated cache rebuilds.
+    static constexpr ULONGLONG IdleTrimDelayMs = 10000;
+    static constexpr ULONGLONG IdleTrimMinIntervalMs = 60000;
+    void BeginActivity() noexcept {
+      std::lock_guard<std::mutex> lock(idleMutex_);
+      if (activeLeases_++ == 0) idleSince_ = 0;
+      idleTrimmed_ = false;
+    }
+    void EndActivity() noexcept {
+      std::lock_guard<std::mutex> lock(idleMutex_);
+      if (activeLeases_ > 0 && --activeLeases_ == 0) idleSince_ = GetTickCount64();
+    }
+    void TrimIfIdle() noexcept {
+      // Keep the activity lock across Flush/Trim: a woken worker cannot begin
+      // a frame until the driver cache release has finished.
+      std::lock_guard<std::mutex> lock(idleMutex_);
+      const auto now = GetTickCount64();
+      if (activeLeases_ != 0 || idleSince_ == 0 || idleTrimmed_) return;
+      if (now - idleSince_ < IdleTrimDelayMs) return;
+      if (lastIdleTrim_ != 0 && now - lastIdleTrim_ < IdleTrimMinIntervalMs) return;
+      idleTrimmed_ = true;
+      lastIdleTrim_ = now;
+      ReleaseDriverMemory(*this);
+    }
+    static void ReleaseDriverMemory(Graphics& graphics) noexcept {
+      std::lock_guard<std::mutex> lock(graphics.contextMutex);
+      graphics.context->Flush();
+      Microsoft::WRL::ComPtr<IDXGIDevice3> trim;
+      if (SUCCEEDED(graphics.device.As(&trim))) trim->Trim();
+    }
    private:
     std::mutex programMutex_;
+    std::mutex idleMutex_;
+    unsigned activeLeases_ = 0;
+    ULONGLONG idleSince_ = 0;
+    ULONGLONG lastIdleTrim_ = 0;
+    bool idleTrimmed_ = false;
     ComPtr<ID3D11VertexShader> vertexProgram_;
     ComPtr<ID3D11PixelShader> pixelPrograms_[ProgramCount];
   };
@@ -151,12 +193,7 @@ private:
       // Prune now returns before Close, so its former render-side Flush/Trim
       // cannot release these textures yet. Do it after their real COM release,
       // without holding this lock across any WGC lifecycle call.
-      {
-        std::lock_guard lock(graphics->contextMutex);
-        graphics->context->Flush();
-        ComPtr<IDXGIDevice3> trim;
-        if(SUCCEEDED(graphics->device.As(&trim)))trim->Trim();
-      }
+      Graphics::ReleaseDriverMemory(*graphics);
       graphics.reset();
     }
     char finished[320]{};

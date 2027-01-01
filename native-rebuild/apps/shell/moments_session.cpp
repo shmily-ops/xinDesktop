@@ -1,4 +1,5 @@
 #include "apps/shell/moments_session.h"
+#include "core/settings/atomic_file.h"
 #include "apps/shell/widget_shell.h"
 #include "platform/windows/moments/moments_player.h"
 #include "platform/windows/widget_ui/IceWidgetMenu.h"
@@ -66,9 +67,7 @@ bool Save(settings::IFileStore& files,const std::string& path,const Stored& stor
     auto items=nlohmann::json::array();
     for(const auto& item:stored.items)items.push_back(Utf8(item));
     const nlohmann::json json{{"version",1},{"style",stored.style},{"interval",stored.interval},{"shuffle",stored.shuffle},{"items",std::move(items)}};
-    const auto pending=path+".tmp";
-    if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
-    files.Remove(pending);return false;
+    return settings::AtomicReplace(files, path, json.dump());
 }
 // A JSON string literal of UTF-16 text.
 std::wstring Quoted(const std::wstring& text){

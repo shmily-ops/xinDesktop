@@ -176,6 +176,39 @@ struct OutputCapture {
   RECT bounds = {};
 };
 
+// One live scene's vote on whether the shared graphics device may trim its
+// driver caches. Construction starts active; only the parked wait branches
+// below relinquish the vote, and stepping past them resumes it.
+class GlassActivityLease {
+ public:
+  explicit GlassActivityLease(std::shared_ptr<GlassCaptureRegistry::Graphics> graphics)
+      : graphics_(std::move(graphics)) {
+    if (graphics_) {
+      graphics_->BeginActivity();
+      active_ = true;
+    }
+  }
+  ~GlassActivityLease() { Park(); }
+  GlassActivityLease(const GlassActivityLease&) = delete;
+  GlassActivityLease& operator=(const GlassActivityLease&) = delete;
+  void Resume() noexcept {
+    if (active_ || !graphics_) return;
+    graphics_->BeginActivity();
+    active_ = true;
+  }
+  void Park() noexcept {
+    if (!active_ || !graphics_) return;
+    graphics_->EndActivity();
+    active_ = false;
+  }
+  void TrimIfIdle() noexcept {
+    if (!active_ && graphics_) graphics_->TrimIfIdle();
+  }
+ private:
+  std::shared_ptr<GlassCaptureRegistry::Graphics> graphics_;
+  bool active_ = false;
+};
+
 using lume::platform::windows::material::GlassConstants;
 
 // Liquid glass draws every outline: rounded rectangle, island and annulus.
@@ -871,6 +904,7 @@ bool InitializeAndRun(GlassInstance* glass) {
   catch (const winrt::hresult_error& error) {
     LogNative("D3D11CreateDevice", error.code()); SignalInitialization(glass, false); return false;
   }
+  GlassActivityLease activity(graphics);
   LogNative("D3D11CreateDevice");
   ComPtr<ID3D11Device> device = graphics->device;
   ComPtr<ID3D11DeviceContext> context = graphics->context;
@@ -1083,6 +1117,8 @@ bool InitializeAndRun(GlassInstance* glass) {
     // launchpad owns this monitor. A restack message wakes us on return.
     if (DockBehindLaunchpad(glass)) {
       if (IsWindowVisible(glass->surface)) ShowWindow(glass->surface, SW_HIDE);
+      activity.Park();
+      activity.TrimIfIdle();
       MsgWaitForMultipleObjectsEx(0,nullptr,kHiddenResumeWaitMs,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
       interactionTime=std::chrono::steady_clock::now();syncPending=false;continue;
     }
@@ -1094,6 +1130,8 @@ bool InitializeAndRun(GlassInstance* glass) {
     // Ignore capture-frame wakes while covered: no scene/dequeue/Present work
     // is useful until the foreground observer uncovers this desktop pane.
     if(GetPropW(glass->owner,lume::window_ids::ContentOccludedProp)) {
+      activity.Park();
+      activity.TrimIfIdle();
       MsgWaitForMultipleObjectsEx(0,nullptr,kHiddenResumeWaitMs,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
       interactionTime=std::chrono::steady_clock::now();syncPending=false;continue;
     }
@@ -1108,12 +1146,15 @@ bool InitializeAndRun(GlassInstance* glass) {
         (glass->frameReady || GetTickCount64() >= hiddenWarmupUntil) &&
         glass->revision.load() == renderedRevision) {
       const HANDLE wakeEvent = glass->wake->Handle();
+      activity.Park();
+      activity.TrimIfIdle();
       MsgWaitForMultipleObjectsEx(1, &wakeEvent, kHiddenResumeWaitMs,
           QS_ALLINPUT, MWMO_INPUTAVAILABLE);
       interactionTime = std::chrono::steady_clock::now();
       syncPending = false;
       continue;
     }
+    activity.Resume();
     // Resolve the display clock before using it to predict a timeline frame.
     // Same-monitor refresh-rate/HDR changes do not necessarily change HMONITOR.
     const auto monitor=MonitorFromWindow(glass->owner,MONITOR_DEFAULTTONEAREST);

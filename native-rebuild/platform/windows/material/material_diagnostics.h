@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/windows/atomic_file.h"
 #include <windows.h>
 #include <algorithm>
 #include <cstdio>
@@ -32,7 +33,7 @@ inline void Write(std::string_view stage,HRESULT result,std::string_view details
         const std::filesystem::path file(path);
         if(std::filesystem::file_size(file,ignored)>1024*1024&&!ignored) {
             const auto previous=file.parent_path()/L"material.1.log";
-            if(!MoveFileExW(file.c_str(),previous.c_str(),MOVEFILE_REPLACE_EXISTING))return;
+            if(!atomic_file::Replace(file,previous))return;
         }
         SYSTEMTIME time{};GetLocalTime(&time);
         char line[768]{};

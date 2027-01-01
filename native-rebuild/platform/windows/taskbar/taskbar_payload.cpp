@@ -1,4 +1,5 @@
 #include "platform/windows/taskbar/taskbar_payload.h"
+#include "platform/windows/atomic_file.h"
 #include <windows.h>
 #include <bcrypt.h>
 #include <array>
@@ -92,8 +93,7 @@ bool StageFile(const std::filesystem::path& source, const std::filesystem::path&
     if (error || !NoReparse(target.parent_path())) return false;
     const auto temporary = std::filesystem::path(target.wstring() + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp");
     if (!NoReparse(temporary) || !CopyFileW(source.c_str(), temporary.c_str(), FALSE)) return false;
-    const bool ok = HashMatches(temporary, hash) &&
-        MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    const bool ok = HashMatches(temporary, hash) && atomic_file::Replace(temporary, target);
     if (!ok) DeleteFileW(temporary.c_str());
     return ok;
 }

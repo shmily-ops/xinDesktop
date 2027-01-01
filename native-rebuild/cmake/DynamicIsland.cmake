@@ -11,6 +11,7 @@ add_library(lume-dynamic-island STATIC
   platform/windows/dynamic_island/notification_audio.cpp
   platform/windows/dynamic_island/island_desktop_cards.cpp
   platform/windows/dynamic_island/island_window.cpp
+  platform/windows/dynamic_island/island_window_pages.cpp
   platform/windows/dynamic_island/island_tools_data.cpp
   platform/windows/dynamic_island/compact_widgets.cpp
   platform/windows/dynamic_island/island_preview.cpp
@@ -22,7 +23,7 @@ add_library(lume-dynamic-island STATIC
 target_sources(lume-dynamic-island INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/dynamic_island/island_assets.rc")
 target_include_directories(lume-dynamic-island PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(lume-dynamic-island PRIVATE ${CMAKE_BINARY_DIR})
-add_dependencies(lume-dynamic-island lume-material-dll)
+add_dependencies(lume-dynamic-island lume-material)
 target_compile_definitions(lume-dynamic-island PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-dynamic-island PUBLIC lume-widget-core lume-widget-platform
   lume-widget-ui lume-widget-material lume-performance-runtime lume-performance-view lume-file-shelf

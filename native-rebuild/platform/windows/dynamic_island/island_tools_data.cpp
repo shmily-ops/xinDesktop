@@ -1,4 +1,5 @@
 #include "platform/windows/dynamic_island/island_tools_data.h"
+#include "platform/windows/atomic_file.h"
 #include "platform/windows/text_util.h"
 #include "vendor/nlohmann/json.hpp"
 #include <shellapi.h>
@@ -123,11 +124,7 @@ bool WriteProtected(const std::filesystem::path& file,const unsigned char* data,
     if(!CryptProtectData(&source,L"Lume island tools",nullptr,nullptr,nullptr,CRYPTPROTECT_UI_FORBIDDEN,&encrypted))return false;
     struct Release{BYTE* p;~Release(){LocalFree(p);}}release{encrypted.pbData};
     std::error_code error;std::filesystem::create_directories(file.parent_path(),error);if(error)return false;
-    const auto temporary=file.wstring()+L"."+std::to_wstring(GetCurrentProcessId())+L".tmp";
-    HANDLE handle=CreateFileW(temporary.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(handle==INVALID_HANDLE_VALUE)return false;
-    DWORD written=0;const bool ok=WriteFile(handle,encrypted.pbData,encrypted.cbData,&written,nullptr)&&written==encrypted.cbData&&FlushFileBuffers(handle);CloseHandle(handle);
-    if(ok&&MoveFileExW(temporary.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return true;
-    DeleteFileW(temporary.c_str());return false;
+    return atomic_file::Write(file,std::string_view(reinterpret_cast<const char*>(encrypted.pbData),encrypted.cbData))==atomic_file::Result::Ok;
 }
 // Hands the decrypted bytes to use(data,size) and wipes them afterwards.
 template<class Use> bool ReadProtected(const std::filesystem::path& file,std::size_t limit,Use&& use){
@@ -346,8 +343,11 @@ struct IslandToolsData::Storage {
                 row["imageBytes"]=clip->imageBytes;row["imageHash"]=clip->imageHash;row["imageWidth"]=clip->imageWidth;row["imageHeight"]=clip->imageHeight;
                 row["thumbWidth"]=thumb.width;row["thumbHeight"]=thumb.height;row["thumb"]=json::binary(std::vector<std::uint8_t>(pixels,pixels+thumb.pixels.size()*4));
             }
-            for(const auto& path:clip->files)row["files"].push_back(text::Utf8(path));value["history"].push_back(std::move(row));}
-        for(const auto& path:snapshot.files)value["files"].push_back(text::Utf8(path));
+            // Paths are persisted data: an unconvertible path aborts the save
+            // instead of silently losing a file entry.
+            for(const auto& path:clip->files){const auto utf8=text::TryUtf8(path);if(!utf8)return;row["files"].push_back(std::move(*utf8));}
+            value["history"].push_back(std::move(row));}
+        for(const auto& path:snapshot.files){const auto utf8=text::TryUtf8(path);if(!utf8)return;value["files"].push_back(std::move(*utf8));}
         const auto bytes=json::to_cbor(value);if(bytes.size()>DiskLimit)return;
         WriteProtected(file,bytes.data(),bytes.size());
     }
@@ -378,9 +378,11 @@ struct IslandToolsData::Storage {
                 clip.firstCopy=row.value("firstCopy",std::uint64_t{});
                 clip.lastUse=row.value("lastUse",std::uint64_t{});
                 clip.uses=row.value("uses",std::uint64_t{});
-                clip.text=text::Wide(row.at("text").get<std::string>());if(clip.text.size()>IslandTextLimit)continue;
+                const auto clipText=text::TryWide(row.at("text").get<std::string>());
+                if(!clipText)continue;
+                clip.text=std::move(*clipText);if(clip.text.size()>IslandTextLimit)continue;
                 clip.effect=row.value("effect",DWORD(DROPEFFECT_COPY));if(clip.effect!=DROPEFFECT_MOVE)clip.effect=DROPEFFECT_COPY;
-                for(const auto& path:row.at("files")){if(clip.files.size()>=200)break;clip.files.push_back(text::Wide(path.get<std::string>()));}
+                for(const auto& path:row.at("files")){if(clip.files.size()>=200)break;auto wide=text::TryWide(path.get<std::string>());if(wide)clip.files.push_back(std::move(*wide));}
                 const int type=row.at("imageType").get<int>();if(type<0||type>2)continue;clip.imageType=static_cast<IslandClip::ImageType>(type);
                 if(row.at("image").is_binary())clip.image=row.at("image").get_binary();
                 if(clip.kind==IslandClip::Kind::Text&&clip.text.empty())continue;
@@ -388,8 +390,8 @@ struct IslandToolsData::Storage {
                 if(clip.kind==IslandClip::Kind::Image&&(clip.image.empty()?!Restore(row,clip):clip.image.size()>MaxImage||!Thumbnail(clip)))continue;
                 if(Weight(clip)>HistoryBudget-budget)break;budget+=Weight(clip);tools.history.push_back(std::make_shared<const IslandClip>(std::move(clip)));
             }
-            for(const auto& path:value["files"]){if(tools.files.size()>=32)break;const auto wide=text::Wide(path.get<std::string>());
-                if(!wide.empty()&&wide.size()<=32760&&GetFileAttributesW(wide.c_str())!=INVALID_FILE_ATTRIBUTES&&std::find(tools.files.begin(),tools.files.end(),wide)==tools.files.end())tools.files.push_back(wide);}
+            for(const auto& path:value["files"]){if(tools.files.size()>=32)break;const auto wide=text::TryWide(path.get<std::string>());if(!wide)continue;
+                if(!wide->empty()&&wide->size()<=32760&&GetFileAttributesW(wide->c_str())!=INVALID_FILE_ATTRIBUTES&&std::find(tools.files.begin(),tools.files.end(),*wide)==tools.files.end())tools.files.push_back(std::move(*wide));}
         }catch(...){tools.history.clear();tools.files.clear();}
     }
 };

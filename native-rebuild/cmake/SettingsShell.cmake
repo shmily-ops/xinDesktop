@@ -101,6 +101,7 @@ target_link_libraries(lume-user-storage PRIVATE lume-widget-platform advapi32)
 lume_enable_native_warnings(lume-user-storage)
 
 add_executable(LumeSettingsShell WIN32 apps/settings-shell/main.cpp
+  apps/settings-shell/settings_shell_pages.cpp
   apps/settings-shell/settings_notice.cpp
   apps/settings-shell/upgrade_profile.cpp
   apps/settings-shell/upgrade_startup.cpp

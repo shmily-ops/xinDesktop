@@ -1,4 +1,5 @@
 #include "apps/shell/island_notification_preferences.h"
+#include "core/settings/atomic_file.h"
 #include "vendor/nlohmann/json.hpp"
 #include <array>
 #include <utility>
@@ -125,11 +126,10 @@ void IslandNotificationPreferences::Load() {
 bool IslandNotificationPreferences::Commit(const Preferences& next) {
     if (path_.empty()) { error_ = "save"; return false; }
     const auto data = Json{{"version", 1}, {"preferences", Encode(next)}}.dump();
-    const auto temporary = path_ + ".tmp";
-    if (data.size() <= MaxFileBytes && files_.Write(temporary, data) && files_.Rename(temporary, path_)) {
+    if (data.size() <= MaxFileBytes && ::lume::settings::AtomicReplace(files_, path_, data)) {
         preferences_ = next; loaded_ = "loaded"; error_.clear(); return true;
     }
-    files_.Remove(temporary); error_ = "save"; return false;
+    error_ = "save"; return false;
 }
 std::wstring IslandNotificationPreferences::State(bool applied, bool saved) const {
     return WideAscii(Json{{"version", 1}, {"type", "island-notifications-state"},

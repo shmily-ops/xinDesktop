@@ -1,4 +1,5 @@
 #include "apps/shell/island_tools_preferences.h"
+#include "core/settings/atomic_file.h"
 #include "vendor/nlohmann/json.hpp"
 
 namespace lume::shell {
@@ -62,11 +63,10 @@ void IslandToolsPreferences::Load() {
 bool IslandToolsPreferences::Commit(const IslandToolsSettings& next) {
     if (!next.history.Valid() || next.clipboardLimit < 1 || next.clipboardLimit > 1000) { error_ = "invalid"; return false; }
     if (path_.empty()) { error_ = "save"; return false; }
-    const auto temporary = path_ + ".tmp";
     const auto data = Json{{"version", 1}, {"preferences", Encode(next)}}.dump();
-    if (files_.Write(temporary, data) && files_.Rename(temporary, path_)) {
+    if (::lume::settings::AtomicReplace(files_, path_, data)) {
         preferences_ = next; error_.clear(); return true;
     }
-    files_.Remove(temporary); error_ = "save"; return false;
+    error_ = "save"; return false;
 }
 }

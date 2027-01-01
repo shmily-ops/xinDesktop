@@ -1,4 +1,5 @@
 #include "platform/windows/application_settings/application_settings_ports.h"
+#include "platform/windows/atomic_file.h"
 #include <windows.h>
 #include <array>
 #include <atomic>
@@ -57,28 +58,7 @@ public:
         std::error_code error;
         std::filesystem::create_directories(path_.parent_path(), error);
         if (error) return false;
-        static std::atomic<unsigned long long> serial{0};
-        std::filesystem::path temporary;
-        HANDLE handle = INVALID_HANDLE_VALUE;
-        for (unsigned attempt = 0; attempt < 16; ++attempt) {
-            temporary = path_;
-            temporary += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                         std::to_wstring(GetTickCount64()) + L"-" + std::to_wstring(++serial);
-            handle = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                                 FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (handle != INVALID_HANDLE_VALUE) break;
-            if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS) return false;
-        }
-        if (handle == INVALID_HANDLE_VALUE) return false;
-        FileHandle file(handle);
-        DWORD written = 0;
-        const bool flushed = WriteFile(file.value, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
-                             written == bytes.size() && FlushFileBuffers(file.value);
-        file.Close();
-        const bool replaced = flushed && MoveFileExW(temporary.c_str(), path_.c_str(),
-                                                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-        if (!replaced) DeleteFileW(temporary.c_str());
-        return replaced;
+        return atomic_file::Write(path_, bytes) == atomic_file::Result::Ok;
     }
 private:
     std::filesystem::path path_;

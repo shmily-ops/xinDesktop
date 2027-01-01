@@ -1,4 +1,5 @@
 #include "apps/shell/pomodoro_session.h"
+#include "core/settings/atomic_file.h"
 #include "apps/shell/picker_graphics.h"
 #include "apps/shell/widget_shell.h"
 #include "platform/windows/material/glass_scope.h"
@@ -57,9 +58,7 @@ bool Save(settings::IFileStore& files,const std::string& path,const Stored& stor
         {"longBreak",stored.settings.longBreakMinutes},{"rounds",stored.settings.rounds},{"autoStart",stored.settings.autoStart},
         {"sound",stored.settings.sound},{"style",stored.look.style},{"color",stored.look.color},{"alpha",stored.look.alpha},
         {"completed",stored.completed},{"day",stored.day}};
-    const auto pending=path+".tmp";
-    if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
-    files.Remove(pending);return false;
+    return settings::AtomicReplace(files, path, json.dump());
 }
 const std::vector<std::wstring> kStyleNames{L"样式一",L"样式二"};
 }

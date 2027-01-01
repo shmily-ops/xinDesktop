@@ -1,4 +1,5 @@
 #include "platform/windows/weather/weather_backend.h"
+#include "platform/windows/atomic_file.h"
 #include "platform/windows/silent_privacy.h"
 #include "platform/windows/weather/weather_http.h"
 #include "platform/windows/weather/weather_timezone.h"
@@ -370,20 +371,7 @@ WeatherCachePort LocalWeatherCache(std::filesystem::path directory) {
             std::filesystem::create_directories(directory, error);
             if (error) return false;
             const auto target = directory / Filename(kind);
-            static std::atomic<unsigned> sequence{0};
-            const auto temporary = target.wstring() + L".tmp-" + std::to_wstring(GetCurrentProcessId()) +
-                L"-" + std::to_wstring(++sequence);
-            const auto handle = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr,
-                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (handle == INVALID_HANDLE_VALUE) return false;
-            DWORD written = 0;
-            bool success = WriteFile(handle, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) &&
-                written == text.size() && FlushFileBuffers(handle);
-            if (!CloseHandle(handle)) success = false;
-            if (success) success = MoveFileExW(temporary.c_str(), target.c_str(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
-            if (!success) DeleteFileW(temporary.c_str());
-            return success;
+            return atomic_file::Write(target, text) == atomic_file::Result::Ok;
         }
     };
 }

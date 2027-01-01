@@ -1,4 +1,5 @@
 #include "apps/settings-shell/wallpaper/wallpaper_playlist.h"
+#include "core/settings/atomic_file.h"
 #include "apps/settings-shell/wallpaper/wallpaper_controller.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
 #include "platform/windows/local_settings_file_store.h"
@@ -82,10 +83,7 @@ bool Write(const std::string& path, const WallpaperPlaylistSettings& next) {
     std::error_code error;
     fs::create_directories(fs::u8path(path).parent_path(), error);
     if (error) return false;
-    const std::string tmp = path + ".tmp";
-    if (files.Write(tmp, data) && files.Rename(tmp, path)) return true;
-    files.Remove(tmp);
-    return false;
+    return ::lume::settings::AtomicReplace(files, path, data);
 }
 
 bool LocalItem(const WallpaperItem& item) {
