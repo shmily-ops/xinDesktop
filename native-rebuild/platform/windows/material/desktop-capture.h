@@ -22,7 +22,7 @@
 #define WDA_EXCLUDEFROMCAPTURE 0x00000011
 #endif
 
-namespace lume_glass::desktop_exclusion {
+namespace desktop_exclusion {
 
 struct State {
   std::mutex mutex;
@@ -95,7 +95,7 @@ inline void RemoveClient() {
   state.lastRefresh = 0;
 }
 
-}  // namespace lume_glass::desktop_exclusion
+}  // namespace desktop_exclusion
 
 class DesktopCaptureService;
 
@@ -109,7 +109,7 @@ class DesktopOutput {
     wakeCv_.notify_all();
     if (worker_.joinable()) worker_.join();
     if (clientAdded_.load(std::memory_order_acquire))
-      lume_glass::desktop_exclusion::RemoveClient();
+      desktop_exclusion::RemoveClient();
   }
 
   DesktopOutput(const DesktopOutput&) = delete;
@@ -118,7 +118,7 @@ class DesktopOutput {
   void Start() {
     bounds_ = {};
     lastRequested_.store(GetTickCount64(), std::memory_order_release);
-    lume_glass::desktop_exclusion::AddClient();
+    desktop_exclusion::AddClient();
     clientAdded_.store(true, std::memory_order_release);
     worker_ = std::thread([this] { Run(); });
   }
@@ -195,6 +195,7 @@ class DesktopOutput {
   void Run() {
     ComPtr<IDXGIOutputDuplication> duplication;
     RECT bounds{};
+    bool boundsPublished = false;
     bool haveFrame = false;
     bool needFullCopy = true;
     ULONGLONG lastExclusion = 0;
@@ -225,10 +226,13 @@ class DesktopOutput {
           return;
         }
         needFullCopy = true;
-        bounds_ = bounds;
+        if (!boundsPublished) {
+          bounds_ = bounds;
+          boundsPublished = true;
+        }
       }
       if (now - lastExclusion >= 250) {
-        lume_glass::desktop_exclusion::Refresh(false);
+        desktop_exclusion::Refresh(false);
         lastExclusion = now;
       }
       DXGI_OUTDUPL_FRAME_INFO frameInfo{};
@@ -254,7 +258,7 @@ class DesktopOutput {
             ok = false;
             error = HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
           } else {
-            std::lock_guard<std::mutex> lock(graphics_->contextMutex);
+            std::lock_guard<lume::material::ContextMutex> lock(graphics_->contextMutex);
             if (!texture_) {
               D3D11_TEXTURE2D_DESC desc{};
               desc.Width = sourceDesc.Width;
