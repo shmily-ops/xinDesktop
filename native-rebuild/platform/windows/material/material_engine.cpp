@@ -2020,15 +2020,6 @@ struct MaterialApartment {
     winrt::uninit_apartment();
   }
 };
-bool InitializeCaptureCleanupApartment() noexcept {
-  try {
-    // One cleanup thread lasts until process exit, including when a system
-    // capture Close never returns. Keep its apartment counted and initialized.
-    static thread_local auto* apartment = new MaterialApartment;
-    (void)apartment;
-    return true;
-  } catch (...) { return false; }
-}
 void Run(GlassInstance* raw) {
   lume::platform::windows::NameCurrentThread(L"Lume.GlassWorker");
   try {
@@ -2062,6 +2053,16 @@ void Run(GlassInstance* raw) {
   SetEvent(raw->workerExited.get());
 }
 } // namespace
+
+bool InitializeCaptureCleanupApartment() noexcept {
+  try {
+    // One cleanup thread lasts until process exit, including when a system
+    // capture Close never returns. Keep its apartment counted and initialized.
+    static thread_local auto* apartment = new MaterialApartment;
+    (void)apartment;
+    return true;
+  } catch (...) { return false; }
+}
 
 extern "C" __declspec(dllexport) IceMaterialHandle __cdecl IceMaterialAttach(const IceMaterialParameters* p) {
   try {
