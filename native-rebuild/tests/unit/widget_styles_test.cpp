@@ -1,4 +1,5 @@
 #include "apps/shell/music_desktop_session.h"
+#include "platform/windows/dynamic_island/netease_lyrics.h"
 #include "core/calendar/calendar_preferences_codec.h"
 #include "core/calendar/time_progress.h"
 #include "core/weather/weather_preferences.h"
@@ -261,7 +262,35 @@ void MusicPlayback(){
         Check(controls.Configure(prefs),"switch music style");
         Check(!Frame(controls,prefs.width,prefs.height).pixels.empty(),"all music styles render");
     }
+    prefs.style=1;prefs.width=400;prefs.height=190;
+    Check(controls.Configure(prefs)&&controls.Show(),"show standard music card");
+    auto lyricSample=Sample();lyricSample.current->artwork=Cover;
+    controls.Update(lyricSample,L"滚动歌词第一行");
+    Pump(500);
+    const auto firstLine=Frame(controls,400,190);
+    controls.Update(lyricSample,L"滚动歌词第二行");
+    Pump(120);
+    const auto rolling=Frame(controls,400,190);
+    Check(rolling.pixels!=firstLine.pixels,"lyric line change rolls into view");
+    Pump(500);
+    const auto settled=Frame(controls,400,190);
+    Check(settled.pixels!=rolling.pixels,"lyric roll settles on the new line");
+    Pump(200);
+    Check(settled.pixels==Frame(controls,400,190).pixels,"settled music card holds still");
+    controls.Hide();
     controls.Shutdown();Check(!controls.Show(),"shutdown cannot restart playback UI");
+}
+
+void LyricCuesConvert(){
+    const auto cues=win::LyricCuesFromLrc("[00:01.00]First line\n[00:04.50]Second line\n[00:09.00]\n",20);
+    Check(cues&&cues->size()==2,"lrc converts timed display lines");
+    Check(std::abs((*cues)[0].start-1)<1e-6&&std::abs((*cues)[0].end-4.5)<1e-6,"lrc line timing");
+    Check((*cues)[0].text==L"First line"&&(*cues)[1].text==L"Second line","lrc text decodes");
+    Check(std::abs((*cues)[1].end-20)<1e-6,"last lrc line ends at track duration");
+    const auto open=win::LyricCuesFromLrc("[00:00.00]No duration",0);
+    Check(open&&open->size()==1&&std::abs((*open)[0].end-8)<1e-6,"lrc line without duration uses a bounded fallback");
+    Check(win::LyricCuesFromLrc("",20)->empty(),"empty lyrics yield no cues");
+    Check(win::LyricCuesFromLrc("[no timestamp]junk",20)->empty(),"untimed lyrics yield no cues");
 }
 }
 int wmain(int argc,wchar_t** argv){
@@ -284,7 +313,7 @@ int wmain(int argc,wchar_t** argv){
     if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 2;
     win::window_layer::contextReader=[]{return win::window_layer::Context{};};
     int result=0;
-    try{ClockStyles();CalendarProgress();Rainfall();MusicPersistence();MusicPlayback();}
+    try{ClockStyles();CalendarProgress();Rainfall();MusicPersistence();MusicPlayback();LyricCuesConvert();}
     catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';result=1;}
     win::window_layer::contextReader={};CoUninitialize();
     if(!result)std::cout<<"PASS: new widget persistence, old calendar migration, leap dates, rainfall, native vinyl controls and animation lifecycle\n";

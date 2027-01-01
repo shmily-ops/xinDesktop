@@ -5,6 +5,7 @@
 #include "platform/windows/dynamic_island/player_position.h"
 #include "platform/windows/dynamic_island/netease_transport.h"
 #include "platform/windows/dynamic_island/netease_artwork.h"
+#include "platform/windows/dynamic_island/netease_lyrics.h"
 #include <windows.h>
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
@@ -230,6 +231,7 @@ struct Reader {
     NeteaseTransport netease;
     ThumbnailReader thumbnail;
     NeteaseArtworkReader neteaseArtwork;
+    LyricsReader lyrics;
     std::string artworkId, artwork;
     std::optional<Source> selected;
     struct PendingSeek {
@@ -567,6 +569,16 @@ struct SystemMediaSession::Impl : std::enable_shared_from_this<SystemMediaSessio
                 try { Dispatch(reader, request); } catch (...) {} // refresh against the actual player below
             }
             try { reader.Refresh(rescan); } catch (...) { reader.selected.reset(); }
+            try {
+                if (reader.selected) {
+                    auto& media = reader.selected->media;
+                    if (media.available && !media.title.empty() && !media.artist.empty()) {
+                        if (auto cues = reader.lyrics.Read(media.title, media.artist, media.duration, media.app)) {
+                            if (media.positionKnown && !media.percentage) media.lyrics = std::move(cues);
+                        }
+                    }
+                }
+            } catch (...) {}
             std::lock_guard lock(mutex);
             const auto* next = reader.selected ? &reader.selected->media : nullptr;
             bool repaint = static_cast<bool>(latest) != (next != nullptr);
@@ -576,7 +588,7 @@ struct SystemMediaSession::Impl : std::enable_shared_from_this<SystemMediaSessio
                     latest->title != next->title || latest->artist != next->artist ||
                     latest->duration != next->duration || latest->canSeek != next->canSeek ||
                     latest->canNext != next->canNext || latest->canPrevious != next->canPrevious ||
-                    latest->canToggle != next->canToggle ||
+                    latest->canToggle != next->canToggle || latest->lyrics != next->lyrics ||
                     std::abs(latest->position - next->position) > 2;
             }
             // Read the first clock and pending cover again promptly on a

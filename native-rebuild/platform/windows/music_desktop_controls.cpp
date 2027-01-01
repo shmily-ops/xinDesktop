@@ -74,7 +74,7 @@ void Check(HRESULT hr) { if (FAILED(hr)) throw hr; }
 
 struct Layout {
     WidgetRect artwork, title, artist, lyric, elapsed, remaining, seek, buttons[3];
-    float titleSize, artistSize, timeSize;
+    float titleSize, artistSize, timeSize, lyricSize;
 };
 
 Layout Arrange(float w, float h, int style = 1) {
@@ -85,10 +85,10 @@ Layout Arrange(float w, float h, int style = 1) {
         auto r=[&](float x,float y,float width,float height){return WidgetRect{ox+x*k,oy+y*k,width*k,height*k};};
         if(style==2)return {r(34,33,122,122),r(17,158,156,18),r(17,176,156,12),
             {},r(46,14,98,16),{},r(46,14,98,16),
-            {r(50,82,30,30),r(80,82,30,30),r(110,82,30,30)},11*k,9*k,11*k};
+            {r(50,82,30,30),r(80,82,30,30),r(110,82,30,30)},11*k,9*k,11*k,9*k};
         return {r(16,23,148,148),r(184,40,198,25),r(184,67,198,20),r(184,94,198,20),
             {},{}, {},
-            {r(190,123,38,38),r(244,119,44,44),r(304,123,38,38)},16*k,11*k,10*k};
+            {r(190,123,38,38),r(244,119,44,44),r(304,123,38,38)},16*k,11*k,10*k,11*k};
     }
     const int tier = w >= 560 && h >= 280 ? 2 : w >= 400 && h >= 220 ? 1 : 0;
     const float px[] = {18, 26, 36}, py[] = {14, 22, 30}, pb[] = {10, 16, 24};
@@ -96,16 +96,19 @@ Layout Arrange(float w, float h, int style = 1) {
     const float row[] = {24, 28, 32}, button[] = {40, 48, 64}, spacing[] = {28, 38, 54};
     const float metaGap[] = {12, 16, 20};
     const float titleSize[] = {16, 20, 25}, artistSize[] = {13, 15, 19}, timeSize[] = {11, 12, 14};
+    const float lyricSize[] = {11, 12, 13};
     const float x = px[tier], y = py[tier], b = button[tier], content = w - 2*x;
     const float by = h - pb[tier] - b, sy = by - gap[tier] - row[tier];
     const float cy = y + (sy - gap[tier] - y - cover[tier]) / 2;
     const float tx = x + cover[tier] + metaGap[tier], tw = w - x - tx - 16;
+    const float lyricTop = cy + cover[tier] + 2;
+    const float lyricHeight = std::max(12.f, std::min(18.f, sy - lyricTop - 2));
     const float timeWidth = tier == 2 ? 64.f : 54.f;
     Layout result{{x, cy, cover[tier], cover[tier]}, {tx, cy, tw, cover[tier]/2},
-        {tx, cy+cover[tier]/2, tw, cover[tier]/2}, {},
+        {tx, cy+cover[tier]/2, tw, cover[tier]/2}, {tx, lyricTop, tw, lyricHeight},
         {x, sy, timeWidth, row[tier]}, {w-x-timeWidth, sy, timeWidth, row[tier]},
         {x+timeWidth+9, sy, content-2*timeWidth-18, row[tier]}, {},
-        titleSize[tier], artistSize[tier], timeSize[tier]};
+        titleSize[tier], artistSize[tier], timeSize[tier], lyricSize[tier]};
     for (int i = 0; i < 3; ++i)
         result.buttons[i] = {w/2-b/2+(i-1)*(b+spacing[tier]), by, b, b};
     return result;
@@ -625,6 +628,37 @@ struct MusicDesktopControls::Impl {
         vinylTick=now;
         vinyl.Advance(dt);
     }
+    // A lyric line change eases the previous line out upward and the new line
+    // in, matching the island's single-line roll without adding a frame loop.
+    static constexpr ULONGLONG LyricRollMs = 420;
+    bool LyricRolling() const {
+        return lyricRollAt != 0 && GetTickCount64() - lyricRollAt < LyricRollMs;
+    }
+    float LyricRoll() const {
+        if (!lyricRollAt) return 1.f;
+        const auto now = GetTickCount64();
+        if (now >= lyricRollAt + LyricRollMs) return 1.f;
+        const float t = static_cast<float>(now - lyricRollAt) / static_cast<float>(LyricRollMs);
+        const float inv = 1.f - t;
+        return 1.f - inv * inv * inv;
+    }
+    void DrawRollingLyric(WidgetCanvas& canvas, WidgetRect rect, float size, float alpha, WidgetTextAlign align) {
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const float roll = LyricRoll();
+        if (roll < 1.f && !lyricPrev.empty()) {
+            const float rise = rect.height + 4;
+            const WidgetRect clip{rect.x - 1, rect.y - 2, rect.width + 2, rect.height + 4};
+            if (canvas.PushClip(clip)) {
+                Ellipsis(canvas, lyricPrev, {rect.x, rect.y - rise * roll, rect.width, rect.height},
+                    size, alpha * (1.f - roll), false, align);
+                Ellipsis(canvas, state.lyric, {rect.x, rect.y + rise * (1.f - roll), rect.width, rect.height},
+                    size, alpha * roll, false, align);
+                canvas.PopClip();
+            }
+            return;
+        }
+        Ellipsis(canvas, state.lyric, rect, size, alpha, false, align);
+    }
     void UpdateVinylTimer() {
         if(!window)return;
         // A track change or play/pause starts the tonearm swing, spin-up or
@@ -633,7 +667,8 @@ struct MusicDesktopControls::Impl {
         vinyl.SetSeated(seated);
         // Vinyl motion belongs to Ice, like the Dock genie and island springs:
         // it must not be gated by the Windows "animation effects" preference.
-        const bool active=!stopped&&prefs.style>=2&&window->ContentVisible()&&vinyl.Animating();
+        const bool active=!stopped&&window->ContentVisible()&&
+            ((prefs.style>=2&&vinyl.Animating())||LyricRolling());
         if(active&&!vinylTimer) {
             vinylTick=GetTickCount64();
             vinylTimer=SetTimer(window->Handle(),VinylTimer,33,nullptr)!=0;
@@ -737,7 +772,21 @@ struct MusicDesktopControls::Impl {
             (!preserveArtwork && snapshot.current && currentTrack &&
                 (snapshot.current->artwork != currentTrack->artwork ||
                  snapshot.current->source != currentTrack->source));
+        const bool wasTrack = state.hasTrack;
+        const std::wstring previousLyric = state.lyric;
         state = std::move(next);
+        if (newTarget || !wasTrack || !state.hasTrack || state.lyric.empty()) {
+            lyricPrev.clear();
+            lyricRollAt = 0;
+        } else if (state.lyric != previousLyric) {
+            if (state.playing && !previousLyric.empty()) {
+                lyricPrev = previousLyric;
+                lyricRollAt = GetTickCount64();
+            } else {
+                lyricPrev.clear();
+                lyricRollAt = 0;
+            }
+        }
         if (seeking) preview = std::clamp(preview, 0.0, state.duration);
         UpdateVinylTimer();
         if (!Enabled(focus)) focus = -1;
@@ -846,6 +895,8 @@ struct MusicDesktopControls::Impl {
     }
     void Hide() {
         ClearGrace();
+        lyricPrev.clear();
+        lyricRollAt = 0;
         if(vinylTimer) {
             AdvanceVinyl();vinylTick=0;
             if(window->Handle())KillTimer(window->Handle(),VinylTimer);
@@ -1173,6 +1224,12 @@ struct MusicDesktopControls::Impl {
             layout.title, layout.titleSize, 1, true);
         Ellipsis(canvas, state.hasTrack ? (state.artist.empty() ? state.album : state.artist) : L"",
             layout.artist, layout.artistSize, .7f);
+        if (state.hasTrack) {
+            if (state.lyric.empty())
+                Ellipsis(canvas, L"暂无歌词", layout.lyric, layout.lyricSize, .45f);
+            else
+                DrawRollingLyric(canvas, layout.lyric, layout.lyricSize, .66f, WidgetTextAlign::Left);
+        }
         const bool hasTimeline = state.positionKnown && state.duration > 0;
         const auto position = seeking ? preview : state.position;
         const auto [elapsed, remaining] = TimelineLabels(state.percentage, state.positionKnown, position, state.duration);
@@ -1212,12 +1269,18 @@ struct MusicDesktopControls::Impl {
             vinyl.ArmPhase(),vinyl.JitterDeg()});
         Ellipsis(c,state.title.empty()?L"暂无播放":state.title,layout.title,layout.titleSize,1,false,
             square?WidgetTextAlign::Center:WidgetTextAlign::Left);
-        Ellipsis(c,state.hasTrack?(square&&!state.lyric.empty()?state.lyric:
-            (state.artist.empty()?state.album:state.artist)):L"",layout.artist,layout.artistSize,.72f,false,
-            square?WidgetTextAlign::Center:WidgetTextAlign::Left);
-        if(!square)
-            Ellipsis(c,state.hasTrack?(state.lyric.empty()?L"暂无歌词":state.lyric):L"",
-                layout.lyric,11*k,.83f,false);
+        if(!square||state.lyric.empty())
+            Ellipsis(c,state.hasTrack?(state.artist.empty()?state.album:state.artist):L"",layout.artist,
+                layout.artistSize,.72f,false,square?WidgetTextAlign::Center:WidgetTextAlign::Left);
+        else if(state.hasTrack)
+            DrawRollingLyric(c,layout.artist,layout.artistSize,.72f,WidgetTextAlign::Center);
+        if(!square) {
+            if(!state.hasTrack) {}
+            else if(state.lyric.empty())
+                Ellipsis(c,L"暂无歌词",layout.lyric,layout.lyricSize,.83f,false);
+            else
+                DrawRollingLyric(c,layout.lyric,layout.lyricSize,.83f,WidgetTextAlign::Left);
+        }
         const auto labels=TimelineLabels(state.percentage,state.positionKnown,position,state.duration);
         const auto total=TimelineLabels(state.percentage,false,0,state.duration).remaining;
         if(square) {
@@ -1259,6 +1322,8 @@ struct MusicDesktopControls::Impl {
     bool vinylTimer=false;
     VinylAnimator vinyl;
     ULONGLONG vinylTick=0;
+    std::wstring lyricPrev;
+    ULONGLONG lyricRollAt=0;
     double seekDuration = 0;
     int pressed = -1, hover = -1, focus = -1;
     double preview = 0;
