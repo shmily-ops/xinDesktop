@@ -10,6 +10,7 @@ add_library(lume-dock-runtime STATIC
   platform/windows/dock/dock_desktop_layer.cpp
   platform/windows/dock/dock_window.cpp
   platform/windows/dock/launchpad_window.cpp
+  platform/windows/dock/launchpad_window_layout.cpp
   platform/windows/dock/launchpad_window_render.cpp)
 target_include_directories(lume-dock-runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-dock-runtime PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
