@@ -139,6 +139,17 @@ void MusicPersistence(){
         Check(session.HandleMessage(LR"({"version":1,"scope":"music-desktop","action":"setScale","value":180})").has_value(),"vinyl scaling");
         const auto state=Json::parse(session.State());
         Check(state.at("style")=="2"&&state.at("width")==342&&state.at("height")==342,"square vinyl geometry");
+        result=session.HandleMessage(LR"({"version":1,"scope":"music-desktop","action":"setMaterial","value":"none"})");
+        Check(result&&Json::parse(*result).at("saved")==true&&
+            Json::parse(*result).at("material")=="none"&&
+            files.values.at("music.json").find("\"material\":\"none\"")!=std::string::npos,
+            "no-material is applied, reported and persisted");
+        result=session.HandleMessage(LR"({"version":1,"scope":"music-desktop","action":"setMaterial","value":"frosted-glass"})");
+        Check(result&&Json::parse(*result).at("material")=="frosted-glass"&&
+            files.values.at("music.json").find("\"material\":\"frosted-glass\"")!=std::string::npos,
+            "switching from no material to glass clears transparent");
+        result=session.HandleMessage(LR"({"version":1,"scope":"music-desktop","action":"setMaterial","value":"none"})");
+        Check(result&&Json::parse(*result).at("saved")==true,"no-material saved before shutdown");
         const auto previous=files.values.at("music.json");
         files.fail=true;
         result=session.HandleMessage(LR"({"version":1,"scope":"music-desktop","action":"setStyle","value":3})");
@@ -151,6 +162,7 @@ void MusicPersistence(){
     Check(restored.Restore(),"vinyl session restore");
     const auto state=Json::parse(restored.State());
     Check(state.at("style")=="2"&&state.at("width")==342&&state.at("height")==342,"vinyl style and size restored");
+    Check(state.at("material")=="none","no-material restored");
     Check(restored.HandleMessage(LR"({"version":1,"scope":"music-desktop","action":"setStyle","value":3})").has_value(),"compact vinyl selection");
     const auto wide=Json::parse(restored.State());
     Check(wide.at("width")==720&&wide.at("height")==342,"mini player keeps scale and its aspect ratio");

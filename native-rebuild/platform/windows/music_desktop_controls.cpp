@@ -476,7 +476,6 @@ struct MusicDesktopControls::Impl {
     {
         WidgetWindowPorts ports;
         ports.glassScope = lume::platform::windows::glass_scope::Music;
-        ports.supportsNoMaterial = false;
         ports.createLabel = L"新建音乐";  // Sends WidgetAction::Create.
         ports.draw = [this](WidgetCanvas& canvas, float w, float h) { Draw(canvas, w, h); };
         ports.interactiveAt = [this](float x, float y) { return Hit(x, y) >= 0; };
@@ -485,7 +484,7 @@ struct MusicDesktopControls::Impl {
         ports.menu = [this](HWND hwnd,POINT at,const widget::Preferences& value) {
             return IceWidgetMenu::ShowPanel(hwnd,at,{},
                 L"音乐样式",{L"标准",L"黑胶唱片",L"横版唱片"},prefs.style,
-                value.frosted,value.locked,L"新建音乐",false,true,value.acrylic);
+                value.frosted,value.locked,L"新建音乐",value.transparent,true,value.acrylic);
         };
         ports.command = [this](UINT command,const widget::Preferences&) {
             if(command<IceWidgetMenu::PanelStyleCommand||command>IceWidgetMenu::PanelStyleCommand+2)return;
@@ -515,8 +514,15 @@ struct MusicDesktopControls::Impl {
             case WidgetAction::Close: Hide(); break;
             case WidgetAction::Lock: prefs.locked = !prefs.locked; window->Configure(prefs); break;
             case WidgetAction::Liquid: case WidgetAction::Frosted: case WidgetAction::Acrylic:
+                prefs.transparent = false;
                 prefs.frosted = action == WidgetAction::Frosted;
                 prefs.acrylic = action == WidgetAction::Acrylic;
+                window->Configure(prefs);
+                break;
+            case WidgetAction::Transparent:
+                prefs.transparent = true;
+                prefs.frosted = false;
+                prefs.acrylic = false;
                 window->Configure(prefs);
                 break;
             case WidgetAction::Reset:

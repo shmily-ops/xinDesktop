@@ -82,6 +82,7 @@ std::optional<Message> Parse(const std::wstring& input) {
             if (value == "liquid-glass") return Message{Message::Action::Material, false, WidgetAction::Liquid};
             if (value == "frosted-glass") return Message{Message::Action::Material, false, WidgetAction::Frosted};
             if (value == "acrylic") return Message{Message::Action::Material, false, WidgetAction::Acrylic};
+            if (value == "none") return Message{Message::Action::Material, false, WidgetAction::Transparent};
         }
     } catch (...) {}
     return {};
@@ -275,6 +276,7 @@ struct MusicDesktopSession::Impl {
         case WidgetAction::Liquid:
         case WidgetAction::Frosted:
         case WidgetAction::Acrylic:
+        case WidgetAction::Transparent:
             // The controls already applied the native action. prefs stays the
             // last committed value until persistence succeeds, for rollback.
             Apply(value);
@@ -306,6 +308,7 @@ struct MusicDesktopSession::Impl {
             !request.id.empty() || !request.source || !IsWindow(request.source) ||
             controls.Handle() != request.source || !controls.Visible()) return {};
         auto next = prefs;
+        next.transparent = false;
         next.frosted = request.frosted && !request.acrylic;
         next.acrylic = request.acrylic;
         const bool saved = Apply(next);
@@ -322,7 +325,7 @@ struct MusicDesktopSession::Impl {
         const auto text = Json{
             {"version", 1}, {"type", "music-desktop-state"},
             {"enabled", prefs.enabled}, {"running", Running()}, {"stopped", stopped},
-            {"locked", prefs.locked}, {"material", prefs.acrylic ? "acrylic" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
+            {"locked", prefs.locked}, {"material", prefs.transparent ? "none" : prefs.acrylic ? "acrylic" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
             {"width", prefs.width}, {"height", prefs.height},
             {"style", std::to_string(prefs.style)},
 #ifdef LUME_SYSTEM_MEDIA_ONLY
@@ -358,11 +361,12 @@ struct MusicDesktopSession::Impl {
             next = WithStyle(next, message->scale);
         } else {
             const auto request = materialSelection;
-            if (request && controls.Visible()) {
+            if (request && controls.Visible() && message->material != WidgetAction::Transparent) {
                 request({NativeMaterialTarget::MusicDesktop, message->material == WidgetAction::Frosted,
                          {}, controls.Handle(), message->material == WidgetAction::Acrylic});
                 return std::wstring{}; // The material dispatcher owns the reply.
             }
+            next.transparent = message->material == WidgetAction::Transparent;
             next.frosted = message->material == WidgetAction::Frosted;
             next.acrylic = message->material == WidgetAction::Acrylic;
         }

@@ -315,10 +315,12 @@ void DesktopWidgetPage::Builder::Music() {
     Choice(Style,style,{{"1",{L"标准",L"標準",L"Standard"},C::MusicStyleStandard},
         {"2",{L"黑胶唱片",L"黑膠唱片",L"Vinyl"},C::MusicStyleVinyl},
         {"3",{L"横版唱片",L"橫版唱片",L"Wide vinyl"},C::MusicStyleVinylCompact}});
-    rows.Choice(Material, {Tr({L"液态玻璃", L"液態玻璃", L"Liquid glass"}),
+    const auto musicMaterial = settings.value("material", std::string{"liquid-glass"});
+    rows.Choice(Material, {Tr({L"无材质", L"無材質", L"None"}), Tr({L"液态玻璃", L"液態玻璃", L"Liquid glass"}),
         Tr({L"磨砂玻璃", L"磨砂玻璃", L"Frosted glass"})},
-        settings.value("material", "") == "frosted-glass" ? 1 : 0, [owner = &page](int index) {
-            return owner->Commit(owner->controller_.SetMusicMaterial(index ? "frosted-glass" : "liquid-glass"));
+        musicMaterial == "none" ? 0 : musicMaterial == "frosted-glass" ? 2 : 1, [owner = &page](int index) {
+            return owner->Commit(owner->controller_.SetMusicMaterial(
+                index == 0 ? "none" : index == 2 ? "frosted-glass" : "liquid-glass"));
         });
     rows.Slider(Size, labels::Empty, labels::Empty, 80, 180, 1, std::clamp(settings.value("scale", 100), 80, 180),
         [owner = &page](int value) { return owner->Commit(owner->controller_.SetMusicScale(value)); }, Percent);

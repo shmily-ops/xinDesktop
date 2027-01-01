@@ -40,7 +40,7 @@ std::optional<std::wstring> DesktopMusicWidget::HandlePage(ui::PageCommand comma
 }
 
 std::optional<std::wstring> DesktopMusicWidget::SetMaterial(std::string material) {
-    if (material != "liquid-glass" && material != "frosted-glass") return {};
+    if (material != "liquid-glass" && material != "frosted-glass" && material != "none") return {};
     return session_.HandleMessage(LR"({"version":1,"scope":"music-desktop","action":"setMaterial","value":")" +
         std::wstring(material.begin(), material.end()) + LR"("})");
 }
