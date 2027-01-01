@@ -18,6 +18,14 @@ using platform::windows::MusicDesktopControls;
 using platform::windows::WidgetAction;
 
 widget::Preferences WithStyle(widget::Preferences next, int style) {
+    // Standard and wide vinyl share the 400x190 baseline: swap them in place
+    // without rescaling, so the card keeps its exact pixels (and a 401 px
+    // stored width no longer rounds up to 101%).
+    if (MusicDesktopControls::StyleWidth(style) == MusicDesktopControls::StyleWidth(next.style) &&
+        MusicDesktopControls::StyleHeight(style) == MusicDesktopControls::StyleHeight(next.style)) {
+        next.style = style;
+        return next;
+    }
     const int scale = std::clamp(widget::ScalePercent(next, MusicDesktopControls::StyleWidth(next.style),
         MusicDesktopControls::StyleHeight(next.style)), 80, 180);
     next.style = style;

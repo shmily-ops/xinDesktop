@@ -297,10 +297,11 @@ void CheckAddedStyles(const fs::path& root) {
               "a guest cannot enable a member clock");
     }
     for (const auto style : {IslandMusicStyle::Vinyl, IslandMusicStyle::WideVinyl}) {
-        auto blocked = choice;
-        blocked.musicStyle = style;
-        Check(!controller.SetDisplay(blocked) && controller.Display() == choice,
-              "a guest cannot enable a member record player");
+        auto allowed = choice;
+        allowed.musicStyle = style;
+        Check(controller.SetDisplay(allowed) && controller.Display().musicStyle == style,
+              "record-player styles are free for guests");
+        Check(controller.SetDisplay(choice), "reset the music style");
     }
     controller.SetMembership(true);
     choice.expandedWidgets={W::Clock,W::CalendarWeather,W::Music};
@@ -314,7 +315,6 @@ void CheckAddedStyles(const fs::path& root) {
     }
     auto fallback = choice;
     fallback.clockStyle = IslandClockStyle::Progress;
-    fallback.musicStyle = IslandMusicStyle::Standard;
     {
         BlockWrite lock(root/"styles-display.json.tmp");
         controller.SetMembership(false);
@@ -329,12 +329,14 @@ void CheckAddedStyles(const fs::path& root) {
           !controller.NeedsWeather(), "a guest restart hides member styles without losing the saved selection");
     controller.SetMembership(true);
     Check(controller.PreviewDisplay() == choice && controller.NeedsWeather(),
-          "membership restores the selected clock, calendar and vinyl with their weather requirement");
+          "membership restores the selected clock and calendar with their weather requirement");
     choice.clockStyle = IslandClockStyle::DayProgress;
     choice.musicStyle = IslandMusicStyle::Vinyl;
     Check(controller.SetDisplay(choice) && controller.PreviewDisplay() == choice, "enable the other member styles");
+    auto clockFallback = fallback;
+    clockFallback.musicStyle = IslandMusicStyle::Vinyl;
     controller.SetMembership(false);
-    Check(controller.PreviewDisplay() == fallback, "day progress and square vinyl also fall back");
+    Check(controller.PreviewDisplay() == clockFallback, "day progress falls back while the free square vinyl stays");
     choice.clockStyle=IslandClockStyle::Orbit;
     choice.musicStyle=IslandMusicStyle::Standard;
     Check(controller.SetDisplay(choice)&&!controller.NeedsWeather(),"square calendar and clock do not request weather");

@@ -6,7 +6,10 @@ inline constexpr bool MemberClockStyle(int style) noexcept {
     return style == 13 || style == 14; // Gradient, day progress
 }
 
-inline constexpr bool MemberMusicStyle(int style) noexcept {
-    return style == 2 || style == 3; // Vinyl, wide vinyl
+// The record-player styles (vinyl / wide vinyl) are free for everyone: the
+// account/membership module is no longer part of the build, and locking the
+// card behind it left the styles selectable but silently rejected.
+inline constexpr bool MemberMusicStyle(int) noexcept {
+    return false;
 }
 }
