@@ -137,13 +137,13 @@ class GlassScene {
       GetClassNameW(hwnd, name, ARRAYSIZE(name));
       if (wcscmp(name, L"LumeNativeGlassSurfaceV3") == 0 && !surfaceOwner) continue;
       const bool nativeSurface = surfaceOwner != nullptr;
-      std::shared_ptr<GlassCaptureRegistry::SurfaceFeed> surface;
-      if (nativeSurface) surface = g_glassCaptureRegistry.Surface(hwnd);
+      std::shared_ptr<GlassCaptureRegistry::SurfaceFeed> nativeFeed;
+      if (nativeSurface) nativeFeed = g_glassCaptureRegistry.Surface(hwnd);
       // Native surfaces are composited from their shared output, not captured
       // through WGC. Until published, use the transparent owner temporarily.
-      if (nativeSurface && (!surface || !surface->view)) continue;
+      if (nativeSurface && (!nativeFeed || !nativeFeed->view)) continue;
       RECT bounds{}, overlap{};
-      if (nativeSurface) bounds = surface->bounds;
+      if (nativeSurface) bounds = nativeFeed->bounds;
       else if (!Bounds(hwnd, &bounds) || IsRectEmpty(&bounds)) continue;
       if (IsRectEmpty(&bounds)) continue;
       RECT coverage = bounds;
@@ -157,7 +157,7 @@ class GlassScene {
       }
       if (!visible) continue;
       sources.push_back({hwnd, bounds, IntersectRect(&overlap, &coverage, &lens) != FALSE,
-          false, false, nativeSurface, surface, surface ? surface->revision.load() : 0});
+          false, false, nativeSurface, nativeFeed, nativeFeed ? nativeFeed->revision.load() : 0});
       // Preserve a border for rounded corners and shadows over lower windows.
       if (!glassOwner && !surfaceOwner && !(extended & WS_EX_LAYERED)) {
         RECT interior = bounds;

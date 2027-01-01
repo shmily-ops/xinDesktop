@@ -1780,16 +1780,16 @@ bool InitializeAndRun(GlassInstance* glass) {
       if (DockBehindLaunchpad(glass)) continue;
       if (glass->stop || !IsWindowVisible(glass->owner) || IsIconic(glass->owner) ||
           GetPropW(glass->owner, lume::window_ids::LayerSuppressedProp)) break;
-      const HWND anchor = SurfaceInsertAfter(glass->owner, activeCanvas->window);
+      const HWND frameAnchor = SurfaceInsertAfter(glass->owner, activeCanvas->window);
       lume::platform::windows::desktop_peek::SyncFromOwner(frameCanvas->window, glass->owner);
       constexpr UINT flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
       // The standby window is still hidden wherever it was last used, which can be
       // above the owner. Order it first: once registered it counts as the owner's glass.
-      SetWindowPos(frameCanvas->window, anchor, 0, 0, 0, 0, flags);
+      SetWindowPos(frameCanvas->window, frameAnchor, 0, 0, 0, 0, flags);
       auto batch = BeginDeferWindowPos(2);
       if (batch) batch = DeferWindowPos(batch, activeCanvas->window, nullptr, 0, 0, 0, 0,
           flags | SWP_HIDEWINDOW | SWP_NOZORDER);
-      if (batch) batch = DeferWindowPos(batch, frameCanvas->window, anchor, 0, 0, 0, 0, flags | SWP_SHOWWINDOW);
+      if (batch) batch = DeferWindowPos(batch, frameCanvas->window, frameAnchor, 0, 0, 0, 0, flags | SWP_SHOWWINDOW);
       frameCanvas->Register(glass->owner);
       g_glassCaptureRegistry.PublishSurface(frameCanvas->window, feedBounds, frameCanvas->feedView.Get());
       if (!batch || !EndDeferWindowPos(batch)) { glass->lastError = E_FAIL; break; }
@@ -1846,11 +1846,11 @@ bool InitializeAndRun(GlassInstance* glass) {
       // band before the foreground. Otherwise the asynchronous glass can
       // briefly sit above the grid as its owner drops into the normal band.
       const bool lowerBackdrop = IsLaunchpadBackdrop(glass) && opacity < 1.f / 255;
-      const HWND anchor = lowerBackdrop ? HWND_NOTOPMOST : SurfaceInsertAfter(glass->owner, glass->surface);
+      const HWND surfaceAnchor = lowerBackdrop ? HWND_NOTOPMOST : SurfaceInsertAfter(glass->owner, glass->surface);
       if (!IsWindowVisible(glass->surface) || (lowerBackdrop ?
           (GetWindowLongPtrW(glass->surface, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 :
-          GetWindow(anchor, GW_HWNDNEXT) != glass->surface))
-        SetWindowPos(glass->surface, anchor, 0, 0, 0, 0,
+          GetWindow(surfaceAnchor, GW_HWNDNEXT) != glass->surface))
+        SetWindowPos(glass->surface, surfaceAnchor, 0, 0, 0, 0,
                      SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
     } else if (IsWindowVisible(glass->surface)) {
       ++glass->surfaceHides;
