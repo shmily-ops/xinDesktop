@@ -266,9 +266,10 @@ void Motion::Step(std::vector<float>& shown,const std::vector<float>& bands,floa
     // A paused loopback endpoint still delivers dither and low-level noise.
     // Feeding any non-zero input to the auto sensitivity loop amplified that
     // floor until every bar pinned at full height, then took seconds to
-    // release when music returned. Gate that floor and bound the gain so
-    // silence falls away and the next track starts from a clean state.
-    constexpr float SilenceFloor=.002f,MinSensitivity=.25f,MaxSensitivity=6.f;
+    // release when music returned. Gate that floor and reset the gain after
+    // silence; audible music keeps growing the gain until the tallest bar
+    // reaches full height, as it did before.
+    constexpr float SilenceFloor=.002f,MinSensitivity=.25f;
     const float frames=std::clamp(seconds*60,.25f,4.f);
     const float gravity=std::max(1.f,1.54f/NoiseReduction),keep=std::pow(NoiseReduction,frames);
     float peak=0.f;
@@ -298,7 +299,6 @@ void Motion::Step(std::vector<float>& shown,const std::vector<float>& bands,floa
         settling_=false;
     }else{
         sensitivity_*=std::pow(settling_?1.1f:1.001f,frames);
-        if(sensitivity_>=MaxSensitivity){sensitivity_=MaxSensitivity;settling_=false;}
     }
 }
 }

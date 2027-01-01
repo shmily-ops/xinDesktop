@@ -36,6 +36,20 @@ int main() {
     }
     if (saturated) return 2;
 
+    // Quiet, normal-volume music still has to use the full bar height range;
+    // the old auto gain should not be capped at a small fixed multiplier.
+    Motion quietMusic;
+    for (int frame = 0; frame < 300; ++frame) {
+        for (std::size_t i = 0; i < bands; ++i) {
+            const float phase = static_cast<float>(frame) * .15f + static_cast<float>(i) * .37f;
+            track[i] = .01f * (0.25f + 0.75f * std::fabs(std::sin(phase))) * (1.f - .004f * static_cast<float>(i));
+        }
+        quietMusic.Step(shown, track, 1.f / 60.f);
+    }
+    peak = 0.f;
+    for (float value : shown) peak = std::max(peak, value);
+    if (peak < .7f) return 4;
+
     // Stopping playback must fall back to the hairline.
     std::fill(track.begin(), track.end(), 0.f);
     for (int frame = 0; frame < 120; ++frame) music.Step(shown, track, 1.f / 60.f);
