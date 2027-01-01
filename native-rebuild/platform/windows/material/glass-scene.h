@@ -105,17 +105,46 @@ class GlassScene {
     lowerGlassOwners.reserve(4);
     const HWND desktopHost = FindDesktopHost();
     const HWND desktopIconView = FindDesktopIconView(desktopHost);
+    // Graphics Capture accepts the top-level Explorer host reliably. A direct
+    // capture of SHELLDLL_DefView is not guaranteed to produce frames because
+    // it is a child window, so use it as an icon-presence anchor while the
+    // parent supplies the already-composed wallpaper + icon pixels.
+    auto appendDesktopLayer = [&](HWND window, bool isHost, bool containsIcons) {
+      if (!window || std::any_of(sources.begin(), sources.end(), [window](const Source& source) {
+            return source.window == window;
+          })) return;
+      RECT bounds{};
+      if (!Bounds(window, &bounds) || IsRectEmpty(&bounds)) {
+        const HMONITOR monitor = MonitorFromRect(&lens, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info = {sizeof(MONITORINFO)};
+        if (!monitor || !GetMonitorInfoW(monitor, &info)) bounds = lens;
+        else bounds = info.rcMonitor;
+      }
+      RECT overlap{};
+      if (IntersectRect(&overlap, &bounds, &lens))
+        sources.push_back({window, bounds, true, isHost, containsIcons, false, nullptr, 0});
+    };
     // Opening a nearby stream allocates full-window WGC buffers, even if none
     // of its pixels are sampled. Only capture the lens and its optical margin.
     std::vector<RECT> uncovered;
     uncovered.reserve(8);
     uncovered.push_back(lens);
+    bool desktopHostSeen = false;
     for (HWND hwnd = GetWindow(owner, GW_HWNDNEXT); hwnd; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
       const bool isDesktopHost = hwnd == desktopHost;
       // Add Explorer's desktop layers explicitly below. Their child view is
       // not part of the top-level Z-order walk, and treating the parent as a
       // normal opaque window can hide the icon layer from the lens.
-      if (isDesktopHost) continue;
+      if (isDesktopHost) {
+        desktopHostSeen = true;
+        // Win+D raises Explorer's desktop host above fullscreen applications
+        // without minimizing them. Record the host at its real Z position and
+        // ignore every foreign window below it: the desktop completely hides
+        // them, and sampling them painted game pixels under a rest-state lens.
+        appendDesktopLayer(hwnd, true, desktopIconView != nullptr);
+        continue;
+      }
+      if (desktopHostSeen && !lume::IsDesktopHost(hwnd)) continue;
       if (hwnd == surface || !IsWindow(hwnd) || IsIconic(hwnd) ||
           (!IsWindowVisible(hwnd) && !isDesktopHost)) continue;
       const bool glassOwner = GetPropW(hwnd, lume::window_ids::GlassOwnerProp) != nullptr;
@@ -175,29 +204,11 @@ class GlassScene {
       }
       if (uncovered.empty()) break;
     }
-    // Graphics Capture accepts the top-level Explorer host reliably. A direct
-    // capture of SHELLDLL_DefView is not guaranteed to produce frames because
-    // it is a child window, so use it as an icon-presence anchor while the
-    // parent supplies the already-composed wallpaper + icon pixels.
-    auto appendDesktopLayer = [&](HWND window, bool isHost, bool containsIcons) {
-      if (!window || std::any_of(sources.begin(), sources.end(), [window](const Source& source) {
-            return source.window == window;
-          })) return;
-      RECT bounds{};
-      if (!Bounds(window, &bounds) || IsRectEmpty(&bounds)) {
-        const HMONITOR monitor = MonitorFromRect(&lens, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO info = {sizeof(MONITORINFO)};
-        if (!monitor || !GetMonitorInfoW(monitor, &info)) bounds = lens;
-        else bounds = info.rcMonitor;
-      }
-      RECT overlap{};
-      if (IntersectRect(&overlap, &bounds, &lens))
-        sources.push_back({window, bounds, true, isHost, containsIcons, false, nullptr, 0});
-    };
     // A fully opaque app already covering the optical margin makes Explorer
     // irrelevant. Capturing it anyway keeps a static lens awake when wallpaper
     // animates (and needlessly allocates another full-desktop capture stream).
-    if (!uncovered.empty()) appendDesktopLayer(desktopHost, true, desktopIconView != nullptr);
+    if (!desktopHostSeen && !uncovered.empty())
+      appendDesktopLayer(desktopHost, true, desktopIconView != nullptr);
   }
 
   Layer* OpenLayer(HWND hwnd) {
