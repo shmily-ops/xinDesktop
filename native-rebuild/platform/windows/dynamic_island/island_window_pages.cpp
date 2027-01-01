@@ -228,7 +228,7 @@ std::wstring IslandWindow::Impl::CalendarWeekday(calendar::Date d) const {
 
 int IslandWindow::Impl::CalendarKey(calendar::Date d) { return d.year * 10000 + d.month * 100 + d.day; }
 
-const CalendarInfo& IslandWindow::Impl::CachedCalendarInfo(calendar::Date d) {
+const IslandWindow::Impl::CalendarInfo& IslandWindow::Impl::CachedCalendarInfo(calendar::Date d) {
         const int key = CalendarKey(d);
         const auto found = calendarInfo.find(key);
         if (found != calendarInfo.end()) return found->second;

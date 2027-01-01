@@ -42,7 +42,12 @@ inline Result Write(const std::filesystem::path& target, std::string_view bytes)
 }
 inline Result WriteUtf8(std::string_view target, std::string_view bytes) {
     if (target.empty()) return Result::InvalidPath;
+#if defined(__cpp_char8_t)
+    return Write(std::filesystem::path(std::u8string_view(
+        reinterpret_cast<const char8_t*>(target.data()), target.size())), bytes);
+#else
     return Write(std::filesystem::u8path(target), bytes);
+#endif
 }
 inline bool WriteText(const std::filesystem::path& target, std::string_view bytes) {
     return Write(target, bytes) == Result::Ok;

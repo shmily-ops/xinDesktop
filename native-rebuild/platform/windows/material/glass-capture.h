@@ -88,7 +88,7 @@ public:
       ReleaseDriverMemory(*this);
     }
     static void ReleaseDriverMemory(Graphics& graphics) noexcept {
-      std::lock_guard<std::mutex> lock(graphics.contextMutex);
+      std::lock_guard<lume::material::ContextMutex> lock(graphics.contextMutex);
       graphics.context->Flush();
       Microsoft::WRL::ComPtr<IDXGIDevice3> trim;
       if (SUCCEEDED(graphics.device.As(&trim))) trim->Trim();
