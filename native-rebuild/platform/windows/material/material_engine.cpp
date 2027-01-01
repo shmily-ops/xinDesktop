@@ -183,10 +183,15 @@ struct OutputCapture {
 // below relinquish the vote, and stepping past them resumes it.
 class GlassActivityLease {
  public:
-  explicit GlassActivityLease(std::shared_ptr<GlassCaptureRegistry::Graphics> graphics)
+  explicit GlassActivityLease(std::shared_ptr<GlassCaptureRegistry::Graphics> graphics,
+                              const char* tag = nullptr)
       : graphics_(std::move(graphics)) {
+    if (tag != nullptr) {
+      std::strncpy(tag_, tag, sizeof(tag_) - 1);
+      tag_[sizeof(tag_) - 1] = '\0';
+    }
     if (graphics_ != nullptr) {
-      graphics_->BeginActivity();
+      graphics_->BeginActivity(tag_);
       active_ = true;
     }
   }
@@ -195,12 +200,12 @@ class GlassActivityLease {
   GlassActivityLease& operator=(const GlassActivityLease&) = delete;
   void Resume() noexcept {
     if (active_ || graphics_ == nullptr) return;
-    graphics_->BeginActivity();
+    graphics_->BeginActivity(tag_);
     active_ = true;
   }
   void Park() noexcept {
     if (!active_ || graphics_ == nullptr) return;
-    graphics_->EndActivity();
+    graphics_->EndActivity(tag_);
     active_ = false;
   }
   void TrimIfIdle() noexcept {
@@ -208,6 +213,7 @@ class GlassActivityLease {
   }
  private:
   std::shared_ptr<GlassCaptureRegistry::Graphics> graphics_;
+  char tag_[49]{};
   bool active_ = false;
 };
 
@@ -905,7 +911,10 @@ bool InitializeAndRun(GlassInstance* glass) {
   catch (const winrt::hresult_error& error) {
     LogNative("D3D11CreateDevice", error.code()); SignalInitialization(glass, false); return false;
   }
-  GlassActivityLease activity(graphics);
+  char ownerTag[80]{};
+  if (glass->owner && IsWindow(glass->owner))
+    GetClassNameA(glass->owner, ownerTag, static_cast<int>(sizeof(ownerTag)));
+  GlassActivityLease activity(graphics, ownerTag);
   LogNative("D3D11CreateDevice");
   ComPtr<ID3D11Device> device = graphics->device;
   ComPtr<ID3D11DeviceContext> context = graphics->context;

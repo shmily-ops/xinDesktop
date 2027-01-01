@@ -21,6 +21,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 #include <utility>
@@ -127,6 +128,33 @@ struct Source {
     std::optional<DomesticPlayer> player;
     bool slider = false, netease = false;
 };
+// NetEase's SMTC metadata can name only the lead artist while the player
+// window caption lists every artist ("A/B" or "A / B"). Treat that as the
+// same track so the exact window remains associated with the session and the
+// NetEase clock fallback can supply duration/position while playing.
+bool NeteaseArtistsCompatible(std::wstring_view metadata, std::wstring_view caption) {
+    const auto trim = [](std::wstring_view value) {
+        constexpr std::wstring_view blanks = L" \t\r\n\u00a0\u3000";
+        const auto first = value.find_first_not_of(blanks);
+        if (first == value.npos) return std::wstring_view{};
+        return value.substr(first, value.find_last_not_of(blanks) - first + 1);
+    };
+    const auto extended = [&](std::wstring_view part, std::wstring_view whole) {
+        part = trim(part);
+        whole = trim(whole);
+        if (part.empty() || whole.size() <= part.size() ||
+            whole.compare(0, part.size(), part) != 0) return false;
+        const auto rest = trim(whole.substr(part.size()));
+        if (rest.empty()) return false;
+        const wchar_t separator = rest.front();
+        return separator == L'/' || separator == L'\uFF0F' || separator == L'&' ||
+            separator == L',' || separator == L';' || separator == L'\u3001' || separator == L'|';
+    };
+    metadata = trim(metadata);
+    caption = trim(caption);
+    return metadata.empty() || caption.empty() || metadata == caption ||
+        extended(metadata, caption) || extended(caption, metadata);
+}
 using Status = GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 std::optional<Source> ReadSession(const Session& session) {
     if (!session) return {};
@@ -299,8 +327,11 @@ struct Reader {
         int matches = 0;
         for (const auto& player : players) {
             if (best && SamePlayerApp(best->media.app, player.app) &&
-                (player.title.empty() || (best->media.title == player.title &&
-                 (best->media.artist.empty() || best->media.artist == player.artist)))) {
+                (player.title.empty() ||
+                 (best->media.title == player.title &&
+                  (best->media.artist.empty() || best->media.artist == player.artist ||
+                   (SamePlayerApp(best->media.app, "cloudmusic.exe") &&
+                    NeteaseArtistsCompatible(best->media.artist, player.artist)))))) {
                 if (player.audible && SamePlayerApp(player.app, "sodamusic.exe")) best->media.playing = true;
                 if (!player.title.empty()) {
                     if (best->player && player.pid == best->player->pid) {

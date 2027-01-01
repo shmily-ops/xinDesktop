@@ -24,8 +24,9 @@ inline void Write(std::string_view stage,HRESULT result,std::string_view details
         // Successful startup stages cannot exhaust the error budget.
         // Capture retirement must retain its begin/end evidence even when
         // repeated component starts have already spent the startup budget.
-        if(stage=="CaptureCloseBegin"||stage=="CaptureCloseEnd"){
-            if(lifecycleEvents++>=64)return;
+        if(stage=="CaptureCloseBegin"||stage=="CaptureCloseEnd"||
+           stage=="GlassLeaseBegin"||stage=="GlassLeaseEnd"||stage=="GlassTrimExecute"){
+            if(lifecycleEvents++>=128)return;
         }
         else if(FAILED(result)){if(failures++>=48)return;}
         else if(events++>=48)return;

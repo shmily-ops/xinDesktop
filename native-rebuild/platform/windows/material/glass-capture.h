@@ -1,12 +1,14 @@
 #pragma once
 #include "capture_access.h"
 #include "capture_retry_policy.h"
+#include "material_diagnostics.h"
 
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <windows.h>
 #include <memory>
 #include <atomic>
+#include <cstdio>
 #include <mutex>
 #include <string_view>
 #include <unordered_map>
@@ -66,14 +68,16 @@ public:
     // Dock that toggles visibility cannot force repeated cache rebuilds.
     static constexpr ULONGLONG IdleTrimDelayMs = 10000;
     static constexpr ULONGLONG IdleTrimMinIntervalMs = 60000;
-    void BeginActivity() noexcept {
+    void BeginActivity(const char* tag = nullptr) noexcept {
       std::lock_guard<std::mutex> lock(idleMutex_);
       if (activeLeases_++ == 0) idleSince_ = 0;
       idleTrimmed_ = false;
+      LogLease("GlassLeaseBegin", tag);
     }
-    void EndActivity() noexcept {
+    void EndActivity(const char* tag = nullptr) noexcept {
       std::lock_guard<std::mutex> lock(idleMutex_);
       if (activeLeases_ > 0 && --activeLeases_ == 0) idleSince_ = GetTickCount64();
+      LogLease("GlassLeaseEnd", tag);
     }
     void TrimIfIdle() noexcept {
       // Keep the activity lock across Flush/Trim: a woken worker cannot begin
@@ -83,17 +87,37 @@ public:
       if (activeLeases_ != 0 || idleSince_ == 0 || idleTrimmed_) return;
       if (now - idleSince_ < IdleTrimDelayMs) return;
       if (lastIdleTrim_ != 0 && now - lastIdleTrim_ < IdleTrimMinIntervalMs) return;
+      const auto previousTrim = lastIdleTrim_;
       idleTrimmed_ = true;
       lastIdleTrim_ = now;
-      ReleaseDriverMemory(*this);
+      const HRESULT result = ReleaseDriverMemory(*this);
+      char detail[192]{};
+      std::snprintf(detail, sizeof(detail),
+          "identity=%llu active=0 idleMs=%llu lastTrimAgeMs=%llu",
+          static_cast<unsigned long long>(identity),
+          static_cast<unsigned long long>(now - idleSince_),
+          static_cast<unsigned long long>(previousTrim == 0 ? 0 : now - previousTrim));
+      lume::platform::windows::material_diagnostics::Write("GlassTrimExecute", result, detail);
     }
-    static void ReleaseDriverMemory(Graphics& graphics) noexcept {
+    static HRESULT ReleaseDriverMemory(Graphics& graphics) noexcept {
       std::lock_guard<lume::material::ContextMutex> lock(graphics.contextMutex);
       graphics.context->Flush();
       Microsoft::WRL::ComPtr<IDXGIDevice3> trim;
-      if (SUCCEEDED(graphics.device.As(&trim))) trim->Trim();
+      const HRESULT result = graphics.device.As(&trim);
+      if (SUCCEEDED(result)) trim->Trim();
+      return result;
     }
    private:
+    void LogLease(const char* stage, const char* tag) noexcept {
+      const std::string_view name = tag == nullptr ? std::string_view{} : std::string_view(tag);
+      const auto shown = name.substr(0, (std::min)(name.size(), std::size_t{48}));
+      char detail[192]{};
+      std::snprintf(detail, sizeof(detail), "identity=%llu active=%u idleMs=%llu tag=%.*s",
+          static_cast<unsigned long long>(identity), activeLeases_,
+          static_cast<unsigned long long>(idleSince_ == 0 ? 0 : GetTickCount64() - idleSince_),
+          static_cast<int>(shown.size()), shown.empty() ? "" : shown.data());
+      lume::platform::windows::material_diagnostics::Write(stage, S_OK, detail);
+    }
     std::mutex programMutex_;
     std::mutex idleMutex_;
     unsigned activeLeases_ = 0;
