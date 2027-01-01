@@ -625,7 +625,9 @@ struct MusicDesktopControls::Impl {
         // inertial coast-down; the 33 ms timer runs until everything settles.
         const bool seated=state.hasTrack&&state.playing;
         vinyl.SetSeated(seated);
-        const bool active=!stopped&&prefs.style>=2&&motion&&window->ContentVisible()&&vinyl.Animating();
+        // Vinyl motion belongs to Ice, like the Dock genie and island springs:
+        // it must not be gated by the Windows "animation effects" preference.
+        const bool active=!stopped&&prefs.style>=2&&window->ContentVisible()&&vinyl.Animating();
         if(active&&!vinylTimer) {
             vinylTick=GetTickCount64();
             vinylTimer=SetTimer(window->Handle(),VinylTimer,33,nullptr)!=0;
@@ -643,7 +645,6 @@ struct MusicDesktopControls::Impl {
         const auto old=prefs;prefs=next;
         if(old.style!=next.style)CancelGesture();
         if(!window->Configure(next)){prefs=old;return false;}
-        BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);motion=enabled!=FALSE;
         UpdateVinylTimer();UpdateTooltips();return true;
     }
     MusicDesktopState Project(const music::MusicSnapshot& snapshot) const {
@@ -1068,10 +1069,6 @@ struct MusicDesktopControls::Impl {
             if(window->ContentVisible())window->Paint();
             return 0;
         }
-        if(msg==WM_SETTINGCHANGE) {
-            BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
-            motion=enabled!=FALSE;UpdateVinylTimer();return {};
-        }
         if (msg == WM_SIZE || msg == WM_DPICHANGED) { UpdateTooltips(); return {}; }
         const auto dpi = std::max(1u, GetDpiForWindow(hwnd));
         const float x = static_cast<float>(GET_X_LPARAM(l))*96/dpi;
@@ -1253,7 +1250,7 @@ struct MusicDesktopControls::Impl {
     std::array<std::wstring, 5> tooltipText;
     bool coverAttempted = false, metadataDirty = true, stopped = false;
     bool seeking = false, keyboardFocus = false;
-    bool vinylTimer=false,motion=true;
+    bool vinylTimer=false;
     VinylAnimator vinyl;
     ULONGLONG vinylTick=0;
     double seekDuration = 0;

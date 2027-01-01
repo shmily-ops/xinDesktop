@@ -189,8 +189,9 @@ void MusicPlayback(){
     Check(controls.Show(),"show square vinyl");Pump(40);
     const auto before=Frame(controls,190,190);
     Pump(220);
-    BOOL motion=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&motion,0);
-    Check((before.pixels!=Frame(controls,190,190).pixels)==(motion!=FALSE),"vinyl follows system animation preference");
+    // Ice-owned motion: the vinyl card animates even when Windows animation
+    // effects are turned off (SPI_GETCLIENTAREAANIMATION == FALSE).
+    Check(before.pixels!=Frame(controls,190,190).pixels,"vinyl animates regardless of the Windows animation preference");
     const auto dpi=GetDpiForWindow(controls.Handle());
     const auto click=[&](int x,int y){
         const auto point=MAKELPARAM(MulDiv(x,static_cast<int>(dpi),96),MulDiv(y,static_cast<int>(dpi),96));
