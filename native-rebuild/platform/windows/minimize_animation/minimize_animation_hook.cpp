@@ -971,10 +971,11 @@ bool Start(HWND target,Kind kind,Origin origin=Origin::Command) {
         if (clickOnly && !preferences.dockOnly) return false;
     }
     if (preferences.dockOnly) {
-        BOOL animations=TRUE;
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
+        // Dock Genie is an Ice feature with its own switch. Do not let the
+        // Windows reduced-motion preference silently disable it; only skip
+        // windows that cannot be captured or have no visible Dock target.
         DWORD affinity=0;
-        if (!animations || (GetWindowDisplayAffinity(target,&affinity) && affinity!=WDA_NONE) ||
+        if ((GetWindowDisplayAffinity(target,&affinity) && affinity!=WDA_NONE) ||
             !dock_animation::Find(target,link->state->ownerPid,destination,kind != Kind::Close,clickOnly,
                                   kind==Kind::Minimize,&consumedClick)) return false;
         if (kind==Kind::Zoom && FAILED(DwmGetWindowAttribute(target,DWMWA_EXTENDED_FRAME_BOUNDS,
