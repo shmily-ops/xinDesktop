@@ -1,6 +1,7 @@
 #pragma once
 
 #include "desktop-window.h"
+#include "desktop-capture.h"
 #include "../lume_window_ids.h"
 
 // Window capture supplies pixels before glass composition, including the area
@@ -50,6 +51,18 @@ class GlassScene {
   std::unordered_map<std::shared_ptr<GlassCaptureRegistry::SurfaceFeed>,
       std::shared_ptr<lume_glass::FrameNotifications::Subscription>> feedSubscriptions;
   int left = 0, top = 0, width = 1, height = 1;
+  struct DesktopTile {
+    HMONITOR monitor = nullptr;
+    std::shared_ptr<DesktopOutput> output;
+    std::shared_ptr<lume_glass::FrameNotifications::Subscription> subscription;
+    ULONGLONG seenRevision = 0;
+  };
+  enum class DesktopState { Unavailable, Starting, Ready };
+  std::vector<DesktopTile> desktopTiles;
+  bool desktopBackdrop = false;
+  bool desktopActive = false;
+  ULONGLONG desktopRetryAfter = 0;
+  ULONGLONG desktopAttemptAt = 0;
   std::vector<Source> previousSources;
   // Render-thread scratch for the current frame's source list; keeps its
   // capacity between frames instead of allocating on every render.
@@ -99,7 +112,8 @@ class GlassScene {
 
   // Fills `sources` (cleared and reused by the caller) instead of returning a
   // fresh vector: this walks the Z-order on every rendered frame.
-  void SourcesBelow(HWND owner, HWND surface, const RECT& lens, std::vector<Source>& sources) {
+  void SourcesBelow(HWND owner, HWND surface, const RECT& lens, std::vector<Source>& sources,
+      bool nativeOnly = false) {
     sources.clear();
     std::vector<HWND> lowerGlassOwners;
     lowerGlassOwners.reserve(4);
@@ -141,7 +155,7 @@ class GlassScene {
         // without minimizing them. Record the host at its real Z position and
         // ignore every foreign window below it: the desktop completely hides
         // them, and sampling them painted game pixels under a rest-state lens.
-        appendDesktopLayer(hwnd, true, desktopIconView != nullptr);
+        if (!nativeOnly) appendDesktopLayer(hwnd, true, desktopIconView != nullptr);
         continue;
       }
       if (desktopHostSeen && !lume::IsDesktopHost(hwnd)) continue;
@@ -185,8 +199,9 @@ class GlassScene {
         if (IntersectRect(&overlap, &region, &coverage)) { visible = true; break; }
       }
       if (!visible) continue;
-      sources.push_back({hwnd, bounds, IntersectRect(&overlap, &coverage, &lens) != FALSE,
-          false, false, nativeSurface, nativeFeed, nativeFeed ? nativeFeed->revision.load() : 0});
+      if (!nativeOnly || nativeSurface)
+        sources.push_back({hwnd, bounds, IntersectRect(&overlap, &coverage, &lens) != FALSE,
+            false, false, nativeSurface, nativeFeed, nativeFeed ? nativeFeed->revision.load() : 0});
       // Preserve a border for rounded corners and shadows over lower windows.
       if (!glassOwner && !surfaceOwner && !(extended & WS_EX_LAYERED)) {
         RECT interior = bounds;
@@ -207,7 +222,7 @@ class GlassScene {
     // A fully opaque app already covering the optical margin makes Explorer
     // irrelevant. Capturing it anyway keeps a static lens awake when wallpaper
     // animates (and needlessly allocates another full-desktop capture stream).
-    if (!desktopHostSeen && !uncovered.empty())
+    if (!nativeOnly && !desktopHostSeen && !uncovered.empty())
       appendDesktopLayer(desktopHost, true, desktopIconView != nullptr);
   }
 
@@ -243,6 +258,132 @@ class GlassScene {
     return !layer->capture->failed;
   }
 
+  void ReleaseDesktopTiles() {
+    for (auto& tile : desktopTiles) tile.subscription.reset();
+    desktopTiles.clear();
+    desktopAttemptAt = 0;
+  }
+
+  DesktopState RefreshDesktopTiles(const RECT& lens) {
+    if (!desktopBackdrop || !graphics) return DesktopState::Unavailable;
+    const ULONGLONG now = GetTickCount64();
+    if (desktopRetryAfter && now < desktopRetryAfter) return DesktopState::Unavailable;
+    struct MonitorEntry { HMONITOR monitor; RECT bounds; };
+    std::vector<MonitorEntry> monitors;
+    struct Scan { const RECT* lens; std::vector<MonitorEntry>* monitors; } scan{&lens, &monitors};
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+      auto& state = *reinterpret_cast<Scan*>(data);
+      MONITORINFO info{sizeof(MONITORINFO)};
+      RECT overlap{};
+      if (GetMonitorInfoW(monitor, &info) && IntersectRect(&overlap, &info.rcMonitor, state.lens))
+        state.monitors->push_back({monitor, info.rcMonitor});
+      return TRUE;
+    }, reinterpret_cast<LPARAM>(&scan));
+    if (monitors.empty()) return DesktopState::Unavailable;
+    std::sort(monitors.begin(), monitors.end(), [](const MonitorEntry& a, const MonitorEntry& b) {
+      return a.bounds.left != b.bounds.left ? a.bounds.left < b.bounds.left : a.bounds.top < b.bounds.top;
+    });
+    bool same = desktopTiles.size() == monitors.size();
+    if (same) {
+      for (size_t i = 0; i < monitors.size(); ++i) {
+        if (desktopTiles[i].monitor != monitors[i].monitor) { same = false; break; }
+      }
+    }
+    if (!same) {
+      ReleaseDesktopTiles();
+      std::vector<DesktopTile> next;
+      next.reserve(monitors.size());
+      for (const auto& monitor : monitors) {
+        ULONGLONG retry = 0;
+        auto output = g_desktopCaptureService.Acquire(monitor.monitor, graphics, &retry);
+        if (!output || output->Failed()) {
+          desktopRetryAfter = (std::max)(retry, now + 1000);
+          return DesktopState::Unavailable;
+        }
+        DesktopTile tile;
+        tile.monitor = monitor.monitor;
+        tile.output = std::move(output);
+        if (wake) tile.subscription = tile.output->notifications()->Subscribe(wake);
+        next.push_back(std::move(tile));
+      }
+      desktopTiles = std::move(next);
+      desktopAttemptAt = now;
+    }
+    bool ready = true;
+    for (auto& tile : desktopTiles) {
+      if (tile.output->Failed()) {
+        desktopRetryAfter = (std::max)(tile.output->RetryAfter(), now + 3000);
+        ReleaseDesktopTiles();
+        return DesktopState::Unavailable;
+      }
+      tile.output->Touch();
+      if (!tile.output->Ready()) ready = false;
+    }
+    if (!ready) {
+      if (!desktopAttemptAt) desktopAttemptAt = now;
+      if (now - desktopAttemptAt > 3000) {
+        desktopRetryAfter = now + 5000;
+        ReleaseDesktopTiles();
+        return DesktopState::Unavailable;
+      }
+      return DesktopState::Starting;
+    }
+    desktopRetryAfter = 0;
+    desktopAttemptAt = 0;
+    return DesktopState::Ready;
+  }
+
+  bool RenderDesktopFrame(const RECT& lens, ID3D11Device* device, ID3D11DeviceContext* context) {
+    const auto& visible = visibleSources;
+    bool changed = pendingScene || !texture || !EqualRect(&lens, &previousLens) ||
+        visible.size() != previousSources.size();
+    if (!changed) {
+      for (size_t i = 0; i < visible.size(); ++i) {
+        if (visible[i].window != previousSources[i].window ||
+            !EqualRect(&visible[i].bounds, &previousSources[i].bounds) ||
+            visible[i].surface != previousSources[i].surface ||
+            visible[i].surfaceRevision != previousSources[i].surfaceRevision) { changed = true; break; }
+      }
+    }
+    if (!changed) {
+      for (const auto& tile : desktopTiles) {
+        if (tile.seenRevision != tile.output->Revision()) { changed = true; break; }
+      }
+    }
+    for (auto it = feedSubscriptions.begin(); it != feedSubscriptions.end();) {
+      if (std::none_of(visible.begin(), visible.end(), [&](const Source& source) { return source.surface == it->first; }))
+        it = feedSubscriptions.erase(it);
+      else ++it;
+    }
+    for (const auto& source : visible) {
+      if (!source.surface || !wake) continue;
+      auto& subscription = feedSubscriptions[source.surface];
+      if (!subscription) subscription = source.surface->notifications->Subscribe(wake);
+    }
+    bool framesChanged = false;
+    for (auto& tile : desktopTiles) {
+      const ULONGLONG revision = tile.output->Revision();
+      if (tile.seenRevision != revision) {
+        tile.seenRevision = revision;
+        framesChanged = true;
+      }
+    }
+    if (framesChanged) ++captureFrames;
+    if (!changed) return false;
+    pendingScene = false;
+    previousSources = visible;
+    wallpapers.clear();
+    sourceCount = readyCount = desktopIconSources = desktopIconReady = 0;
+    sourceCount = static_cast<unsigned>(desktopTiles.size());
+    readyCount = static_cast<unsigned>(desktopTiles.size());
+    for (const auto& source : visible) {
+      if (!source.needed) continue;
+      ++sourceCount;
+      if (source.surface && source.surface->view) ++readyCount;
+    }
+    return Compose(lens, device, context, &desktopTiles);
+  }
+
 public:
   unsigned sourceCount = 0, readyCount = 0, captureFrames = 0, deferredScenes = 0;
   unsigned desktopIconSources = 0, desktopIconReady = 0;
@@ -266,12 +407,18 @@ public:
     capturing = false;
     layers.clear();
     feedSubscriptions.clear();
+    ReleaseDesktopTiles();
+    desktopActive = false;
+    desktopRetryAfter = 0;
     previousSources.clear();
     retryAfter.clear();
     sourceCount = readyCount = desktopIconSources = desktopIconReady = 0;
     missingSince = 0;
     pendingScene = true;
     g_glassCaptureRegistry.EndCapture(graphics);
+    // EndCapture is always entered without the shared context mutex held, so
+    // unused desktop capture workers can be joined safely here.
+    g_desktopCaptureService.Prune();
   }
 
   // Decode and upload outside the shared immediate-context lock. Only the
@@ -320,6 +467,7 @@ public:
     left = x; top = y; width = w; height = h;
     graphics = sharedGraphics;
     wake = wakeSignal;
+    desktopBackdrop = DesktopBackdropRequested();
     auto* device = graphics ? graphics->device.Get() : nullptr;
     auto* context = graphics ? graphics->context.Get() : nullptr;
     try {
@@ -342,6 +490,37 @@ public:
   bool Render(HWND owner, HWND surface, const RECT& lens, ID3D11Device* device, ID3D11DeviceContext* context,
       std::unique_lock<lume::material::ContextMutex>& contextLock,BindPipeline&& bindPipeline,
       bool holdCapture = false) {
+    if (desktopBackdrop) {
+      const DesktopState desktop = RefreshDesktopTiles(lens);
+      if (desktop == DesktopState::Ready) {
+        if (!desktopActive) {
+          desktopActive = true;
+          pendingScene = true;
+          missingSince = 0;
+          previousLens = {};
+          previousSources.clear();
+          layers.clear();
+          retryAfter.clear();
+          lume::platform::windows::material_diagnostics::Write("BackdropProvider", S_OK,
+              "provider=desktop-duplication");
+        }
+        SourcesBelow(owner, surface, lens, visibleSources, true);
+        return RenderDesktopFrame(lens, device, context);
+      }
+      if (desktopActive) {
+        if (desktop == DesktopState::Starting) {
+          pendingScene = true;
+          ++deferredScenes;
+          return false;
+        }
+        desktopActive = false;
+        previousSources.clear();
+        pendingScene = true;
+        missingSince = 0;
+        lume::platform::windows::material_diagnostics::Write("BackdropProvider",
+            S_FALSE, "provider=window-capture-fallback");
+      }
+    }
     SourcesBelow(owner, surface, lens, visibleSources);
     const auto& visible = visibleSources;
     bool fullscreenBackdrop = false;
@@ -460,7 +639,8 @@ public:
   }
 
 private:
-  bool Compose(const RECT& lens, ID3D11Device* device, ID3D11DeviceContext* context) {
+  bool Compose(const RECT& lens, ID3D11Device* device, ID3D11DeviceContext* context,
+      const std::vector<DesktopTile>* desktop = nullptr) {
     previousLens = lens;
     left = lens.left; top = lens.top;
     const int nextWidth = ((lens.right - lens.left + 63) / 64) * 64;
@@ -514,6 +694,14 @@ private:
       }
       drawSource(tile.monitor, tile.frame->view.Get());
       if (tile.outgoing) context->OMSetBlendState(blend.Get(), nullptr, 0xffffffff);
+    }
+    if (desktop) {
+      for (const auto& tile : *desktop) {
+        if (!tile.output || !tile.output->Ready()) continue;
+        ID3D11ShaderResourceView* source = tile.output->View();
+        if (!source) continue;
+        drawSource(tile.output->Bounds(), source);
+      }
     }
     for (auto it = previousSources.rbegin(); it != previousSources.rend(); ++it) {
       auto found = layers.find(it->window);

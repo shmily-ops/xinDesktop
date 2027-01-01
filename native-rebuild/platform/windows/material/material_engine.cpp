@@ -1560,6 +1560,7 @@ bool InitializeAndRun(GlassInstance* glass) {
     // pacing and message waits must leave it available to other glass scenes.
     context->ClearState();
     contextLock.unlock();
+    g_desktopCaptureService.Prune();
     if(glass->stop)break;
     if (replacingCanvas && !scene.Presentable()) {
       WaitForSingleObject(glass->wake->Handle(), 16);
