@@ -183,7 +183,7 @@ class GlassActivityLease {
  public:
   explicit GlassActivityLease(std::shared_ptr<GlassCaptureRegistry::Graphics> graphics)
       : graphics_(std::move(graphics)) {
-    if (graphics_) {
+    if (graphics_ != nullptr) {
       graphics_->BeginActivity();
       active_ = true;
     }
@@ -192,17 +192,17 @@ class GlassActivityLease {
   GlassActivityLease(const GlassActivityLease&) = delete;
   GlassActivityLease& operator=(const GlassActivityLease&) = delete;
   void Resume() noexcept {
-    if (active_ || !graphics_) return;
+    if (active_ || graphics_ == nullptr) return;
     graphics_->BeginActivity();
     active_ = true;
   }
   void Park() noexcept {
-    if (!active_ || !graphics_) return;
+    if (!active_ || graphics_ == nullptr) return;
     graphics_->EndActivity();
     active_ = false;
   }
   void TrimIfIdle() noexcept {
-    if (!active_ && graphics_) graphics_->TrimIfIdle();
+    if (!active_ && graphics_ != nullptr) graphics_->TrimIfIdle();
   }
  private:
   std::shared_ptr<GlassCaptureRegistry::Graphics> graphics_;
