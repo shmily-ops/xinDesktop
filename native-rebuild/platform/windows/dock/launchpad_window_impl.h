@@ -2241,6 +2241,6 @@ struct LaunchpadWindow::Impl {
         }
         return DefWindowProcW(hwnd, message, w, l);
     }
-}
+};
 
 }  // namespace lume::platform::windows
