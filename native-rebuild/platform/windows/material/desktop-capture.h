@@ -8,26 +8,15 @@
 // user mode. Ice's own UI windows are excluded from the output capture and
 // lower glass surfaces are injected through the existing SurfaceFeed chain.
 
+// Include order note: this header is included from material_engine.cpp inside
+// its anonymous namespace, so standard library headers must be included by the
+// translation unit before that namespace opens (see material_engine.cpp).
+
 #include "glass-capture.h"
 #include "glass-wake.h"
 #include "../lume_window_ids.h"
 
 #include <dxgi1_2.h>
-
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <cstdint>
-#include <cwchar>
-#include <string.h>
-#include <map>
-#include <memory>
-#include <mutex>
-#include <string>
-#include <thread>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
 #ifndef WDA_EXCLUDEFROMCAPTURE
 #define WDA_EXCLUDEFROMCAPTURE 0x00000011
