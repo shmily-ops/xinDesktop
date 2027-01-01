@@ -48,13 +48,13 @@
 #include "glass-interaction.h"
 #include "studio-shape.h"
 #include "glass_constants.h"
-#include "glass-capture.h"
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "dcomp.lib")
 
 using Microsoft::WRL::ComPtr;
+#include "glass-capture.h"
 
 namespace {
 
