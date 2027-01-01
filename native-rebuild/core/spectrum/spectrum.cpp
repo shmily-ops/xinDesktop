@@ -263,12 +263,21 @@ void Motion::Step(std::vector<float>& shown,const std::vector<float>& bands,floa
     if(seconds<=0)return;
     // cava's constants are per frame at 60 frames a second.
     constexpr float NoiseReduction=.77f,FallStep=.028f,Headroom=1.1f;
+    // A paused loopback endpoint still delivers dither and low-level noise.
+    // Feeding any non-zero input to the auto sensitivity loop amplified that
+    // floor until every bar pinned at full height, then took seconds to
+    // release when music returned. Gate that floor and bound the gain so
+    // silence falls away and the next track starts from a clean state.
+    constexpr float SilenceFloor=.002f,MinSensitivity=.25f,MaxSensitivity=6.f;
     const float frames=std::clamp(seconds*60,.25f,4.f);
     const float gravity=std::max(1.f,1.54f/NoiseReduction),keep=std::pow(NoiseReduction,frames);
-    bool overshoot=false,silent=true;
+    float peak=0.f;
+    for(const float band:bands)if(std::isfinite(band))peak=std::max(peak,band);
+    const bool audible=peak>SilenceFloor;
+    bool overshoot=false;
     for(std::size_t i=0;i<n;++i){
-        if(bands[i]>0)silent=false;
-        float value=bands[i]*sensitivity_;
+        const float input=audible&&std::isfinite(bands[i])?bands[i]:0.f;
+        float value=input*sensitivity_;
         if(value<previous_[i]){
             value=std::max(0.f,peak_[i]*(1-fall_[i]*fall_[i]*gravity));
             fall_[i]+=FallStep*frames;
@@ -281,7 +290,15 @@ void Motion::Step(std::vector<float>& shown,const std::vector<float>& bands,floa
         // the reference shows at the same size, the loudest just touching the top.
         shown[i]=std::clamp(value*Headroom,0.f,1.f);
     }
-    if(overshoot){sensitivity_*=std::pow(.98f,frames);settling_=false;}
-    else if(!silent){sensitivity_*=std::pow(1.001f,frames);if(settling_)sensitivity_*=std::pow(1.1f,frames);}
+    if(!audible){
+        // Do not let a paused track's noise floor prime the gain for the next.
+        sensitivity_=1.f;settling_=true;
+    }else if(overshoot){
+        sensitivity_=std::max(MinSensitivity,sensitivity_*std::pow(.98f,frames));
+        settling_=false;
+    }else{
+        sensitivity_*=std::pow(settling_?1.1f:1.001f,frames);
+        if(sensitivity_>=MaxSensitivity){sensitivity_=MaxSensitivity;settling_=false;}
+    }
 }
 }

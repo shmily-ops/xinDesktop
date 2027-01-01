@@ -26,6 +26,9 @@ constexpr auto Interval=std::chrono::milliseconds(16);  // about 60 frames a sec
 constexpr auto SilenceAfter=std::chrono::milliseconds(150);
 // After this much silence stop waking the UI until sound returns.
 constexpr auto IdleAfter=std::chrono::seconds(1);
+// Loopback dither while paused is far below audible content; do not treat it
+// as playback activity that keeps the capture worker and UI awake.
+constexpr float AudibleSamplePeak=.0001f;
 // Notifications normally route immediately; a cheap ID check also covers a
 // failed notification registration or a missed driver notification.
 constexpr auto RouteCheckInterval=std::chrono::seconds(1);
@@ -258,6 +261,7 @@ struct SpectrumCapture::State {
                 for(UINT32 i=0;i<frames;++i){
                     const float l=silent?0.f:sample(i,0);
                     const float r=silent?0.f:sample(i,stream.channels>1?1:0);
+                    if(!silent&&std::max(std::fabs(l),std::fabs(r))>AudibleSamplePeak)heard=true;
                     if(tier==0)coarse.Push((l+r)*.5f);
                     else {
                         left[head]=l;right[head]=r;
@@ -266,7 +270,6 @@ struct SpectrumCapture::State {
                 }
                 hr=stream.capture->ReleaseBuffer(frames);
                 if(FAILED(hr)){lost=true;break;}
-                if(!silent)heard=true;
             }
             // Device changed or vanished: reopen the new default shortly.
             if(lost){stream.Close();open=false;clearSamples(now);heard=false;nextOpen=now+std::chrono::milliseconds(500);}
