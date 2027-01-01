@@ -327,7 +327,7 @@ struct IslandWindow::Impl {
     IslandClockFlipState clockFlip;
     IslandDesktopCards desktopCards;
     ULONGLONG vinylAt=0;
-    float vinylDegrees=0;
+    VinylAnimator vinyl;
     bool vinylMotion=false;
     std::shared_ptr<IslandToolsData> tools=std::make_shared<IslandToolsData>();
     bool fileDragOver=false;
@@ -888,9 +888,16 @@ struct IslandWindow::Impl {
     void Pulse() {
         if (!hwnd) return;
         const bool running=BarsShown();
-        vinylMotion=running&&expanded&&!notice&&display.musicStyle!=IslandMusicStyle::Standard&&Animations();
+        // The vinyl card owns the fast timer while its tonearm swings, the
+        // record spins or coasts down, and the needle sways in the groove.
+        const bool vinylShown=tuck.target<1&&expanded&&!notice&&!copyFeedback&&ContentShown()&&
+            page==IslandPage::Music&&Workspace()&&
+            dynamic_island::HasExpandedWidget(display.expandedWidgets,dynamic_island::ExpandedWidget::Music)&&
+            display.musicStyle!=IslandMusicStyle::Standard&&Animations();
+        if (vinylShown) vinyl.SetSeated(HasMedia()&&view.media.playing);
+        vinylMotion=vinylShown&&vinyl.Animating();
         if (!vinylMotion) vinylAt=0;
-        if (running) SetTimer(hwnd, BarsTimer, notice && notice->voiceCaption ? 30 : vinylMotion ? 33 : 80, nullptr);
+        if (running||vinylMotion) SetTimer(hwnd, BarsTimer, notice && notice->voiceCaption ? 30 : vinylMotion ? 33 : 80, nullptr);
         else KillTimer(hwnd, BarsTimer);
     }
     void Show(bool show) {
@@ -1976,7 +1983,7 @@ struct IslandWindow::Impl {
         shapeMask.Reset();
         canvas.reset();
         desktopCards.Retain(false,false);
-        vinylMotion=false;vinylAt=0;vinylDegrees=0;
+        vinylMotion=false;vinylAt=0;vinyl=VinylAnimator{};
         preview.reset();
         notificationIcons.Clear();
         notificationDisplayStatus.clear();
@@ -2644,12 +2651,15 @@ struct IslandWindow::Impl {
                 return 0;
             case AnimationTimer: self->Frame(); return 0;
             case BarsTimer:
-                if (!self->BarsShown()) {
+                if (!self->BarsShown() && !self->vinylMotion) {
                     // Commit the final caption even when audio could not start.
                     if (self->notice && self->notice->voiceCaption && !self->animating && self->ContentShown()) self->Place();
                     KillTimer(hwnd, BarsTimer);
                 }
                 else if (!self->animating) self->Place();  // A running animation already redraws.
+                // The vinyl card advances while drawing; re-evaluate once the
+                // frame is out so a settled tonearm drops the fast timer.
+                if (self->vinylMotion) self->Pulse();
                 return 0;
             case HoverTimer:
                 KillTimer(hwnd, HoverTimer);

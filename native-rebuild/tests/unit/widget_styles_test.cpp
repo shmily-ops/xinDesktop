@@ -204,8 +204,11 @@ void MusicPlayback(){
     click(125,97);
     Check(commands.back()==ui::MusicAction::Next,"vinyl next button controls transport");
     sample.status=music::PlaybackStatus::Paused;sample.playing=false;controls.Update(sample);
-    const auto paused=Frame(controls,190,190);Pump(150);
-    Check(paused.pixels==Frame(controls,190,190).pixels,"paused vinyl stops rotating");
+    // Pause lets the record coast down (~1.3 s) and lifts the tonearm (~0.3 s).
+    Pump(1700);
+    const auto paused=Frame(controls,190,190);
+    Pump(300);
+    Check(paused.pixels==Frame(controls,190,190).pixels,"paused vinyl spins down, lifts the arm and holds still");
     SendMessageW(controls.Handle(),WM_MOUSEMOVE,0,
         MAKELPARAM(MulDiv(50,static_cast<int>(dpi),96),MulDiv(70,static_cast<int>(dpi),96)));
     const auto hovered=Frame(controls,190,190);

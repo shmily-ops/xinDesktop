@@ -492,11 +492,16 @@ struct MusicDesktopControls::Impl {
             const auto style=static_cast<int>(command-IceWidgetMenu::PanelStyleCommand)+1;
             if(const auto select=styleHandler){select(style);return;}
             auto next=prefs;
-            const int scale=std::clamp(widget::ScalePercent(next,MusicDesktopControls::StyleWidth(next.style),
-                MusicDesktopControls::StyleHeight(next.style)),80,180);
-            next.style=style;
-            next=widget::Scaled(next,scale,MusicDesktopControls::StyleWidth(next.style),
-                MusicDesktopControls::StyleHeight(next.style),MusicDesktopControls::Limits);
+            if(MusicDesktopControls::StyleWidth(style)==MusicDesktopControls::StyleWidth(next.style)&&
+                MusicDesktopControls::StyleHeight(style)==MusicDesktopControls::StyleHeight(next.style)) {
+                next.style=style;
+            } else {
+                const int scale=std::clamp(widget::ScalePercent(next,MusicDesktopControls::StyleWidth(next.style),
+                    MusicDesktopControls::StyleHeight(next.style)),80,180);
+                next.style=style;
+                next=widget::Scaled(next,scale,MusicDesktopControls::StyleWidth(next.style),
+                    MusicDesktopControls::StyleHeight(next.style),MusicDesktopControls::Limits);
+            }
             if(const auto callback=this->widgetHandler)callback(WidgetAction::Bounds,next);
         };
         ports.action = [this](WidgetAction action, const widget::Preferences& bounds) {
@@ -610,12 +615,17 @@ struct MusicDesktopControls::Impl {
     }
     void AdvanceVinyl() {
         const auto now=GetTickCount64();
-        if(vinylTick)vinylDegrees=std::fmod(vinylDegrees+static_cast<float>(now-vinylTick)*.012f,360.f);
+        const float dt=vinylTick?static_cast<float>(now-vinylTick)/1000.f:0.f;
         vinylTick=now;
+        vinyl.Advance(dt);
     }
     void UpdateVinylTimer() {
         if(!window)return;
-        const bool active=!stopped&&prefs.style>=2&&state.playing&&window->ContentVisible()&&motion;
+        // A track change or play/pause starts the tonearm swing, spin-up or
+        // inertial coast-down; the 33 ms timer runs until everything settles.
+        const bool seated=state.hasTrack&&state.playing;
+        vinyl.SetSeated(seated);
+        const bool active=!stopped&&prefs.style>=2&&motion&&window->ContentVisible()&&vinyl.Animating();
         if(active&&!vinylTimer) {
             vinylTick=GetTickCount64();
             vinylTimer=SetTimer(window->Handle(),VinylTimer,33,nullptr)!=0;
@@ -623,7 +633,10 @@ struct MusicDesktopControls::Impl {
         } else if(!active&&vinylTimer) {
             AdvanceVinyl();vinylTick=0;
             KillTimer(window->Handle(),VinylTimer);vinylTimer=false;
+            vinyl.Snap(seated);
         }
+        // Hidden, offscreen or system animations off: show the settled pose.
+        if(!vinylTimer)vinyl.Snap(seated);
     }
     bool Configure(const widget::Preferences& next) {
         if(stopped||!widget::Valid(next,MusicDesktopControls::Limits))return false;
@@ -712,7 +725,7 @@ struct MusicDesktopControls::Impl {
             inbox->generation = generation;
             inbox->pending.clear();
         }
-        if(newTarget){vinylDegrees=0;if(vinylTick)vinylTick=GetTickCount64();}
+        if(newTarget){vinyl.ResetSpin();if(vinylTick)vinylTick=GetTickCount64();}
         const bool changedTrack = newTarget ||
             (!preserveArtwork && snapshot.current && currentTrack &&
                 (snapshot.current->artwork != currentTrack->artwork ||
@@ -831,6 +844,7 @@ struct MusicDesktopControls::Impl {
             if(window->Handle())KillTimer(window->Handle(),VinylTimer);
             vinylTimer=false;
         }
+        vinyl.Snap(false);
         CancelGesture();
         if (window->Handle()) prefs = window->PreferredBounds();
         prefs.enabled = false;
@@ -1050,7 +1064,8 @@ struct MusicDesktopControls::Impl {
         }
         if(msg==WM_TIMER&&w==VinylTimer) {
             UpdateVinylTimer();
-            if(vinylTimer){AdvanceVinyl();window->Paint();}
+            if(vinylTimer)AdvanceVinyl();
+            if(window->ContentVisible())window->Paint();
             return 0;
         }
         if(msg==WM_SETTINGCHANGE) {
@@ -1190,7 +1205,8 @@ struct MusicDesktopControls::Impl {
         const double position=seeking?preview:state.position;
         const float progress=state.positionKnown&&state.duration>0 ?
             static_cast<float>(std::clamp(position/state.duration,0.0,1.0)) : 0.f;
-        DrawVinylRecord(c,art,k,{cover,progress,vinylDegrees,square,state.hasTrack,state.playing});
+        DrawVinylRecord(c,art,k,{cover,progress,vinyl.Degrees(),square,state.hasTrack,state.playing,
+            vinyl.ArmPhase(),vinyl.JitterDeg()});
         Ellipsis(c,state.title.empty()?L"暂无播放":state.title,layout.title,layout.titleSize,1,false,
             square?WidgetTextAlign::Center:WidgetTextAlign::Left);
         Ellipsis(c,state.hasTrack?(square&&!state.lyric.empty()?state.lyric:
@@ -1238,7 +1254,7 @@ struct MusicDesktopControls::Impl {
     bool coverAttempted = false, metadataDirty = true, stopped = false;
     bool seeking = false, keyboardFocus = false;
     bool vinylTimer=false,motion=true;
-    float vinylDegrees=0;
+    VinylAnimator vinyl;
     ULONGLONG vinylTick=0;
     double seekDuration = 0;
     int pressed = -1, hover = -1, focus = -1;

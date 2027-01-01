@@ -49,21 +49,34 @@ struct Tonearm {
     VinylPoint pivot, tip;
     float grooveRadius = 0, angle = 0;
 };
-Tonearm VinylTonearm(WidgetRect disc, bool square, bool loaded, float progress) {
+float Smooth01(float t) {
+    t = std::clamp(t, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+// The arm is a rigid lever around its pivot: it swings between the parked tip
+// (just outside the platter, lower right) and the groove tip solved from the
+// two-circle intersection. phase blends the pivot-relative angle, jitterDeg
+// adds the groove sway, so the arm, the blue needle tip and the groove streak
+// all move together.
+Tonearm VinylTonearm(WidgetRect disc, bool square, float phase, float jitterDeg, float progress) {
     const float r = disc.width / 2;
     const float cx = disc.x + r, cy = disc.y + r;
     const float px = (square ? .89f : .97f) * r, py = -(square ? 1.14f : .98f) * r;
-    Tonearm arm{{cx + px, cy + py}, {disc.x + disc.width + .07f * r, cy + .24f * r}};
-    if (!loaded) return arm;
-    arm.grooveRadius = r * (.86f - .24f * progress);
-    // Two circles intersect where the needle touches: the groove around the
-    // record centre and the tonearm's fixed reach from its pivot.
-    const float pivotDistance = std::hypot(px, py), reach = (square ? 1.85f : 1.68f) * r;
+    const VinylPoint pivot{cx + px, cy + py};
+    const float reach = (square ? 1.85f : 1.68f) * r;
+    const VinylPoint restTip{disc.x + disc.width + .07f * r, cy + .24f * r};
+    const float grooveRadius = r * (.86f - .24f * progress);
+    const float pivotDistance = std::hypot(px, py);
     const float theta = std::atan2(px, -py) + std::acos(std::clamp(
-        (pivotDistance * pivotDistance + arm.grooveRadius * arm.grooveRadius - reach * reach) /
-        (2.f * pivotDistance * arm.grooveRadius), -1.f, 1.f));
-    arm.angle = theta * 180.f / Pi;
-    arm.tip = {cx + std::sin(theta) * arm.grooveRadius, cy - std::cos(theta) * arm.grooveRadius};
+        (pivotDistance * pivotDistance + grooveRadius * grooveRadius - reach * reach) /
+        (2.f * pivotDistance * grooveRadius), -1.f, 1.f));
+    const VinylPoint grooveTip{cx + std::sin(theta) * grooveRadius, cy - std::cos(theta) * grooveRadius};
+    const float restDir = std::atan2(restTip.x - pivot.x, restTip.y - pivot.y);
+    const float grooveDir = std::atan2(grooveTip.x - pivot.x, grooveTip.y - pivot.y);
+    const float phi = restDir + (grooveDir - restDir) * phase + jitterDeg * Pi / 180.f;
+    Tonearm arm{pivot, {pivot.x + std::sin(phi) * reach, pivot.y + std::cos(phi) * reach}};
+    arm.grooveRadius = std::hypot(arm.tip.x - cx, arm.tip.y - cy);
+    arm.angle = std::atan2(arm.tip.x - cx, -(arm.tip.y - cy)) * 180.f / Pi;
     return arm;
 }
 
@@ -124,12 +137,85 @@ void DrawVinylRecord(WidgetCanvas& c, WidgetRect art, float k, const VinylRecord
     }
     c.Ellipse({cx-3*k,cy-3*k,6*k,6*k},0xe0e3e8,opacity);
     c.Ellipse({cx-k,cy-k,2*k,2*k},0x1a1c20,opacity);
-    const auto arm=VinylTonearm(art,record.square,record.loaded,std::clamp(record.progress,0.f,1.f));
-    const bool lit=record.playing&&arm.grooveRadius>0;
-    if(lit) {
-        const float half=arm.grooveRadius*GrooveTrailPixels/(2*GrooveTrailRadius);
-        c.RotatedImage(GrooveTrail(),{cx-half,cy-half,2*half,2*half},arm.angle,0,opacity);
+    const float phase = record.loaded ? std::clamp(record.armPhase, 0.f, 1.f) : 0.f;
+    const auto arm = VinylTonearm(art, record.square, phase, record.loaded ? record.jitterDeg : 0.f,
+        std::clamp(record.progress, 0.f, 1.f));
+    const bool lit = record.loaded && record.playing && phase > .62f;
+    if (lit) {
+        const float glow = Smooth01((phase - .55f) / .45f);
+        if (glow > .004f) {
+            const float half = arm.grooveRadius * GrooveTrailPixels / (2 * GrooveTrailRadius);
+            c.RotatedImage(GrooveTrail(), {cx - half, cy - half, 2 * half, 2 * half}, arm.angle, 0, opacity * glow);
+        }
     }
-    DrawTonearm(c,arm,k,lit,opacity);
+    DrawTonearm(c, arm, k, lit, opacity);
+}
+
+namespace {
+// Record-player motion, matched to the previewed card: a slow 20 s turn, the
+// needle dropping over ~0.5 s and lifting over ~0.3 s, an inertial stop after
+// pause, and a gentle 1.8 Hz sway of the arm while the needle rides the groove.
+constexpr float SpinDegPerSecond = 18.f;
+constexpr float SpinUpTau = .16f, SpinDownTau = .22f;
+constexpr float SpinStopOmega = .04f;
+constexpr float DropSeconds = .52f, LiftSeconds = .32f;
+constexpr float SwayDeg = .5f, SwayHz = 1.8f;
+float EaseInOutCubic(float t) {
+    t = std::clamp(t, 0.f, 1.f);
+    return t < .5f ? 4.f * t * t * t : 1.f - std::pow(2.f - 2.f * t, 3.f) * .5f;
+}
+float EaseOutBack(float t) {
+    constexpr float s = 1.2f, c = s + 1.f;
+    t = std::clamp(t, 0.f, 1.f);
+    const float u = t - 1.f;
+    return 1.f + c * u * u * u + s * u * u;
+}
+} // namespace
+
+void VinylAnimator::StartArm(float to, float seconds, bool drop) {
+    armAnim_ = true; armDropping_ = drop;
+    armFrom_ = armPhase_; armTo_ = to;
+    armTime_ = 0; armDuration_ = std::max(.001f, seconds);
+}
+void VinylAnimator::SetSeated(bool seated) {
+    if (seated_ == seated) return;
+    seated_ = seated;
+    if (seated) StartArm(1.f, DropSeconds, true);
+    else StartArm(0.f, LiftSeconds, false);
+}
+void VinylAnimator::Snap(bool seated) {
+    seated_ = seated;
+    armAnim_ = false;
+    armPhase_ = seated ? 1.f : 0.f;
+    omega_ = 0; vibrating_ = false; clock_ = 0;
+}
+void VinylAnimator::ResetSpin() { degrees_ = 0; }
+void VinylAnimator::Advance(float dtSeconds) {
+    if (!(dtSeconds > 0.f)) return;
+    vibrating_ = true;
+    clock_ += dtSeconds;
+    if (clock_ > 3600.f) clock_ = std::fmod(clock_, 3600.f);
+    if (armAnim_) {
+        armTime_ += dtSeconds;
+        const float t = std::clamp(armTime_ / armDuration_, 0.f, 1.f);
+        const float eased = armDropping_ ? EaseOutBack(t) : EaseInOutCubic(t);
+        armPhase_ = armFrom_ + (armTo_ - armFrom_) * eased;
+        if (t >= 1.f) { armPhase_ = armTo_; armAnim_ = false; }
+    }
+    if (seated_) omega_ += (SpinDegPerSecond - omega_) * (1.f - std::exp(-dtSeconds / SpinUpTau));
+    else {
+        omega_ *= std::exp(-dtSeconds / SpinDownTau);
+        if (omega_ < SpinStopOmega) omega_ = 0.f;
+    }
+    degrees_ = std::fmod(degrees_ + omega_ * dtSeconds, 360.f);
+}
+bool VinylAnimator::Animating() const { return seated_ || armAnim_ || omega_ > 0.f; }
+float VinylAnimator::JitterDeg() const {
+    if (!vibrating_ || armPhase_ <= .9f) return 0.f;
+    // Dominant slow sway; two weaker incommensurate harmonics keep it organic.
+    const float w = 2.f * Pi * SwayHz, t = clock_;
+    const float s = .70f * std::sin(w * t) + .20f * std::sin(w * 1.62f * t + 1.3f) +
+        .10f * std::sin(w * 2.41f * t + .4f);
+    return SwayDeg * Smooth01((armPhase_ - .9f) / .1f) * s;
 }
 }

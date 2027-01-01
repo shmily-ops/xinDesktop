@@ -685,13 +685,16 @@ void IslandWindow::Impl::VinylCard(WidgetRect card, float alpha) {
         const auto position=pressed==SeekHit?seekPreview:std::max(0.,Position());
         const float progress=PositionKnown()&&media.duration>0?
             static_cast<float>(std::clamp(position/media.duration,0.,1.)):0.f;
+        const bool seated=loaded&&media.playing;
+        vinyl.SetSeated(seated);
         if(vinylMotion&&!sampleRendering){
             const auto now=GetTickCount64();
-            if(vinylAt)vinylDegrees=std::fmod(vinylDegrees+static_cast<float>(std::min<ULONGLONG>(now-vinylAt,120))*.012f,360.f);
+            if(vinylAt)vinyl.Advance(static_cast<float>(std::min<ULONGLONG>(now-vinylAt,120))/1000.f);
             vinylAt=now;
-        }
+        } else vinyl.Snap(seated);
         auto& c=*canvas;
-        DrawVinylRecord(c,art,k,{cover,progress,vinylDegrees,square,loaded,loaded&&media.playing},alpha);
+        DrawVinylRecord(c,art,k,{cover,progress,vinyl.Degrees(),square,loaded,seated,
+            vinyl.ArmPhase(),vinyl.JitterDeg()},alpha);
         const auto text=[&](const std::wstring& value,WidgetRect area,float size,float opacity,bool bold){
             const auto weight=bold?WidgetTextWeight::Semibold:WidgetTextWeight::Medium;
             c.Text(FitWeightedText(c,value,area.width,size*k,weight),area,size*k,0xffffff,alpha*opacity,weight,
