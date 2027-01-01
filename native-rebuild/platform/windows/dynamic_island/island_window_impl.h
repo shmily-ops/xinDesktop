@@ -640,11 +640,10 @@ struct IslandWindow::Impl {
         }
         SyncIdleTimer();
     }
-    static bool Animations() {
-        BOOL animate = TRUE;
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
-        return animate != FALSE;
-    }
+    // Island motion is owned by Ice: visibility and the island's own
+    // animation speed/bounce settings decide how it moves. The Windows
+    // reduced-motion preference must not snap its springs.
+    static constexpr bool Animations() { return true; }
     // Starts or continues the spring animation toward the current targets.
     void Animate() {
         if (!hwnd) return;
