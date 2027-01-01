@@ -137,7 +137,8 @@ class GlassScene {
       GetClassNameW(hwnd, name, ARRAYSIZE(name));
       if (wcscmp(name, L"LumeNativeGlassSurfaceV3") == 0 && !surfaceOwner) continue;
       const bool nativeSurface = surfaceOwner != nullptr;
-      const auto surface = nativeSurface ? g_glassCaptureRegistry.Surface(hwnd) : nullptr;
+      std::shared_ptr<GlassCaptureRegistry::SurfaceFeed> surface;
+      if (nativeSurface) surface = g_glassCaptureRegistry.Surface(hwnd);
       // Native surfaces are composited from their shared output, not captured
       // through WGC. Until published, use the transparent owner temporarily.
       if (nativeSurface && (!surface || !surface->view)) continue;
