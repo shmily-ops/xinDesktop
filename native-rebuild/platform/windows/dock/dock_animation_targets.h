@@ -174,7 +174,7 @@ private:
 };
 
 inline bool VisibleTarget(const Targets& table, HMONITOR monitor, DWORD owner,
-                          ULONGLONG program, Destination& result, bool minimizing) {
+                          HWND source, ULONGLONG program, Destination& result, bool minimizing) {
     const auto window = reinterpret_cast<UINT_PTR>(source);
     for (int attempt = 0; attempt < 3; ++attempt) {
         const LONG before = table.sequence;
@@ -248,7 +248,7 @@ inline bool Find(HWND source, DWORD owner, Destination& result, bool consumeClic
                 matched = true;
             }
         }
-        if (!matched && !clickOnly) matched = VisibleTarget(*table, monitor, owner, program, result, minimizing);
+        if (!matched && !clickOnly) matched = VisibleTarget(*table, monitor, owner, source, program, result, minimizing);
         UnmapViewOfFile(table);
     }
     CloseHandle(mapping);
