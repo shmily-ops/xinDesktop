@@ -27,6 +27,8 @@ using namespace lume::minimize_animation;
 using namespace lume::platform::windows::minimize_detail;
 namespace {
 constexpr wchar_t BypassProperty[]=L"Lume.MinimizeAnimation.Bypass.v1";
+constexpr wchar_t ProbeProperty[]=L"Lume.MinimizeAnimation.HookProbe.v1";
+volatile LONG hookDeliveries=0;
 constexpr auto& OwnedProperty=lume::window_ids::AnimationOwnerProperty;
 struct Connection {
     HANDLE mapping=nullptr, stop=nullptr, owner=nullptr,host=nullptr;
@@ -1132,6 +1134,7 @@ void Shown(HWND hwnd,UINT message,WPARAM w,LPARAM parameter) {
 }
 }
 extern "C" __declspec(dllexport) LRESULT CALLBACK IceMinimizeCbt(int code,WPARAM w,LPARAM l) {
+    if (code>=0) InterlockedIncrement(&hookDeliveries);
     if (code==HCBT_SYSCOMMAND) {
         explicitMinimizeUntil=(w&0xfff0)==SC_MINIMIZE ? GetTickCount64()+100 : 0;
     } else if (code==HCBT_MINMAX) {
@@ -1187,6 +1190,7 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK IceMinimizeCbt(int code,WPARAM
         } catch (...) {}
     } else if (code==HCBT_DESTROYWND) {
         const auto hwnd=reinterpret_cast<HWND>(w);
+        if (GetPropW(hwnd,ProbeProperty)) return CallNextHookEx(nullptr,code,w,l);
         try { if (IsWindowVisible(hwnd) && !IsIconic(hwnd)) Start(hwnd,Kind::Close); } catch (...) {}
         std::lock_guard<std::mutex> lock(activeMutex);
         if (const auto found=active.find(hwnd);found!=active.end()) {
@@ -1199,6 +1203,9 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK IceMinimizeCbt(int code,WPARAM
         snapshots.erase(hwnd);
     }
     return CallNextHookEx(nullptr,code,w,l);
+}
+extern "C" __declspec(dllexport) LONG IceMinimizeHookCalls() {
+    return InterlockedCompareExchange(&hookDeliveries,0,0);
 }
 extern "C" __declspec(dllexport) LRESULT CALLBACK IceMinimizeShown(int code,WPARAM w,LPARAM l) {
     if (code>=0 && l) {

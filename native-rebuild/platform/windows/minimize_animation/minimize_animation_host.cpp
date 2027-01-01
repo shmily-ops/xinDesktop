@@ -37,6 +37,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             primary=OpenProcess(SYNCHRONIZE,FALSE,static_cast<DWORD>(Read(state->rendererPid)));
         if (!primary && !startRenderer()) error=ERROR_NOT_SUPPORTED;
     }
+    HOOKPROC cbtProc=nullptr, shownProc=nullptr;
+    LONG (*callsProc)()=nullptr;
     if (stop && ready && ownerValid && error!=ERROR_NOT_SUPPORTED) {
         std::wstring path(32768,L'\0');
         const auto size=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
@@ -45,9 +47,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
              (L"IceMinimizeHook"+std::to_wstring(NativeBits)+L".dll")).wstring();
         hookModule=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (hookModule) {
-            const auto cbtProc=Procedure<HOOKPROC>(hookModule,"IceMinimizeCbt");
-            const auto shownProc=Procedure<HOOKPROC>(hookModule,"IceMinimizeShown");
-            if (cbtProc && shownProc) {
+            cbtProc=Procedure<HOOKPROC>(hookModule,"IceMinimizeCbt");
+            shownProc=Procedure<HOOKPROC>(hookModule,"IceMinimizeShown");
+            callsProc=Procedure<LONG (*)()>(hookModule,"IceMinimizeHookCalls");
+            if (cbtProc && shownProc && callsProc) {
                 cbt=SetWindowsHookExW(WH_CBT,cbtProc,hookModule,state->targetThread);
                 if (cbt) shown=SetWindowsHookExW(WH_CALLWNDPROCRET,shownProc,hookModule,state->targetThread);
                 error=cbt && shown ? ERROR_SUCCESS : GetLastError();
@@ -58,7 +61,29 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     InterlockedExchange(&state->startupError,static_cast<LONG>(error));
     if (ready) SetEvent(ready);
     if (!error) {
+        // A global hook can stay registered yet stop receiving events (or be
+        // shadowed by a later hook). Probe our own delivery counter with a
+        // hidden window and move both hooks back to the head of the chain
+        // when it stalls.
+        constexpr wchar_t ProbeProperty[]=L"Lume.MinimizeAnimation.HookProbe.v1";
+        constexpr ULONGLONG ProbeIntervalMs=15000;
+        const auto reinstall=[&]() -> bool {
+            const HHOOK nextCbt=SetWindowsHookExW(WH_CBT,cbtProc,hookModule,state->targetThread);
+            const HHOOK nextShown=nextCbt ?
+                SetWindowsHookExW(WH_CALLWNDPROCRET,shownProc,hookModule,state->targetThread) : nullptr;
+            if (!nextCbt || !nextShown) {
+                if (nextShown) UnhookWindowsHookEx(nextShown);
+                if (nextCbt) UnhookWindowsHookEx(nextCbt);
+                return false;
+            }
+            if (shown) UnhookWindowsHookEx(shown);
+            if (cbt) UnhookWindowsHookEx(cbt);
+            cbt=nextCbt; shown=nextShown;
+            InterlockedExchange(&state->installedHooks,2);
+            return true;
+        };
         bool quit=false;
+        ULONGLONG lastProbe=GetTickCount64();
         while (!quit) {
             HANDLE waits[4]{stop,owner};
             DWORD count=2, primaryIndex=MAXDWORD, deviceIndex=MAXDWORD;
@@ -67,7 +92,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 deviceIndex=count;waits[count++]=renderer->DeviceRemovedEvent();
             }
             const bool animating=renderer && renderer->Playing();
-            const DWORD result=MsgWaitForMultipleObjectsEx(count,waits,animating?0:INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            const DWORD result=MsgWaitForMultipleObjectsEx(count,waits,animating?0:(DWORD)ProbeIntervalMs,
+                QS_ALLINPUT,MWMO_INPUTAVAILABLE);
             if (deviceIndex!=MAXDWORD && result==WAIT_OBJECT_0+deviceIndex) {
                 renderer->DeviceRemoved();
                 continue;
@@ -81,9 +107,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 if (!Read(state->enabled) || !startRenderer()) break;
                 continue;
             }
-            if (result==WAIT_TIMEOUT && animating) {
-                renderer->Frame();
-                if (renderer->Playing() && FAILED(DwmFlush())) Sleep(8);
+            if (result==WAIT_TIMEOUT) {
+                if (animating) {
+                    renderer->Frame();
+                    if (renderer->Playing() && FAILED(DwmFlush())) Sleep(8);
+                }
+                const auto now=GetTickCount64();
+                if (now-lastProbe>=ProbeIntervalMs) {
+                    lastProbe=now;
+                    const LONG before=callsProc();
+                    HWND probe=CreateWindowExW(WS_EX_TOOLWINDOW,L"STATIC",L"",WS_POPUP,0,0,1,1,
+                        nullptr,nullptr,nullptr,nullptr);
+                    if (probe) {
+                        SetPropW(probe,ProbeProperty,reinterpret_cast<HANDLE>(1));
+                        DestroyWindow(probe);
+                    }
+                    if (callsProc()==before) reinstall();
+                }
                 continue;
             }
             if (result!=WAIT_OBJECT_0+count) break;
