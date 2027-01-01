@@ -174,7 +174,7 @@ private:
 };
 
 inline bool VisibleTarget(const Targets& table, HMONITOR monitor, DWORD owner,
-                          HWND source, ULONGLONG program, Destination& result, bool minimizing) {
+                          ULONGLONG program, Destination& result, bool minimizing) {
     const auto window = reinterpret_cast<UINT_PTR>(source);
     for (int attempt = 0; attempt < 3; ++attempt) {
         const LONG before = table.sequence;
@@ -205,12 +205,17 @@ inline bool VisibleTarget(const Targets& table, HMONITOR monitor, DWORD owner,
                 const RECT rect{match.left, match.top, match.right, match.bottom};
                 if (IsRectEmpty(&rect)) continue;
                 const POINT center{(rect.left + rect.right)/2, (rect.top + rect.bottom)/2};
+                if (MonitorFromPoint(center, MONITOR_DEFAULTTONULL) != monitor) continue;
+                // Minimize targets a slot published by a resident Dock even if
+                // another window (for example a background fullscreen app)
+                // covers the icon. Restores and launches still require the
+                // icon to be hit so a hidden Dock is never animated to.
+                if (minimizing) {
+                    result = {rect, edge};
+                    return true;
+                }
                 const HWND hit = GetAncestor(WindowFromPhysicalPoint(center), GA_ROOT);
-                // A normal desktop-layer Dock is behind the window being minimized.
-                // Its own window (or an owned shadow) can cover the landing point.
-                const bool leaving = minimizing && hit &&
-                    (hit == source || GetAncestor(hit, GA_ROOTOWNER) == source);
-                if ((hit == icons || hit == bar || leaving) && MonitorFromPoint(center, MONITOR_DEFAULTTONULL) == monitor) {
+                if (hit == icons || hit == bar) {
                     result = {rect, edge};
                     return true;
                 }
@@ -243,7 +248,7 @@ inline bool Find(HWND source, DWORD owner, Destination& result, bool consumeClic
                 matched = true;
             }
         }
-        if (!matched && !clickOnly) matched = VisibleTarget(*table, monitor, owner, source, program, result, minimizing);
+        if (!matched && !clickOnly) matched = VisibleTarget(*table, monitor, owner, program, result, minimizing);
         UnmapViewOfFile(table);
     }
     CloseHandle(mapping);
