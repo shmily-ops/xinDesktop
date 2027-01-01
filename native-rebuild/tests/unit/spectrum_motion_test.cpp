@@ -50,6 +50,65 @@ int main() {
     for (float value : shown) peak = std::max(peak, value);
     if (peak < .7f) return 4;
 
+    // A quiet intro must become visible immediately instead of being treated
+    // as silence until the old auto gain has crept up.
+    Motion intro;
+    float firstPeak = 0.f;
+    peak = 0.f;
+    for (int frame = 0; frame < 12; ++frame) {
+        for (std::size_t i = 0; i < bands; ++i) {
+            const float phase = static_cast<float>(frame) * .15f + static_cast<float>(i) * .37f;
+            track[i] = .0012f * (0.25f + 0.75f * std::fabs(std::sin(phase))) * (1.f - .004f * static_cast<float>(i));
+        }
+        intro.Step(shown, track, 1.f / 60.f);
+        if (frame == 0) {
+            for (float value : shown) firstPeak = std::max(firstPeak, value);
+        }
+        for (float value : shown) peak = std::max(peak, value);
+    }
+    if (firstPeak < .2f || peak < .8f) return 5;
+
+    // A sustained quiet passage after loud music must recover within about a
+    // second, not stay suppressed for tens of seconds.
+    Motion loudToQuiet;
+    for (int frame = 0; frame < 120; ++frame) {
+        for (std::size_t i = 0; i < bands; ++i) {
+            const float phase = static_cast<float>(frame) * .15f + static_cast<float>(i) * .37f;
+            track[i] = .4f * (0.25f + 0.75f * std::fabs(std::sin(phase))) * (1.f - .004f * static_cast<float>(i));
+        }
+        loudToQuiet.Step(shown, track, 1.f / 60.f);
+    }
+    for (int frame = 0; frame < 60; ++frame) {
+        for (std::size_t i = 0; i < bands; ++i) {
+            const float phase = static_cast<float>(frame) * .15f + static_cast<float>(i) * .37f;
+            track[i] = .01f * (0.25f + 0.75f * std::fabs(std::sin(phase))) * (1.f - .004f * static_cast<float>(i));
+        }
+        loudToQuiet.Step(shown, track, 1.f / 60.f);
+    }
+    peak = 0.f;
+    for (float value : shown) peak = std::max(peak, value);
+    if (peak < .7f) return 6;
+
+    // Short gaps between sparse quiet notes must not reset the reference and
+    // make the next note disappear.
+    Motion sparse;
+    peak = 0.f;
+    for (int note = 0; note < 3; ++note) {
+        for (int frame = 0; frame < 12; ++frame) {
+            for (std::size_t i = 0; i < bands; ++i) {
+                const float phase = static_cast<float>(note * 22 + frame) * .15f + static_cast<float>(i) * .37f;
+                track[i] = .0012f * (0.25f + 0.75f * std::fabs(std::sin(phase))) * (1.f - .004f * static_cast<float>(i));
+            }
+            sparse.Step(shown, track, 1.f / 60.f);
+            if (note == 2) {
+                for (float value : shown) peak = std::max(peak, value);
+            }
+        }
+        std::fill(track.begin(), track.end(), 0.f);
+        for (int frame = 0; frame < 10; ++frame) sparse.Step(shown, track, 1.f / 60.f);
+    }
+    if (peak < .7f) return 7;
+
     // Stopping playback must fall back to the hairline.
     std::fill(track.begin(), track.end(), 0.f);
     for (int frame = 0; frame < 120; ++frame) music.Step(shown, track, 1.f / 60.f);

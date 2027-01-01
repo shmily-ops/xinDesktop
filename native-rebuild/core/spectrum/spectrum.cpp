@@ -257,28 +257,61 @@ void Motion::Step(std::vector<float>& shown,const std::vector<float>& bands,floa
     const auto n=bands.size();
     if(peak_.size()!=n){
         peak_.assign(n,0.f);fall_.assign(n,0.f);memory_.assign(n,0.f);previous_.assign(n,0.f);
-        sensitivity_=1;settling_=true;
+        reference_=0;lowSeconds_=0;silenceSeconds_=0;
     }
     shown.resize(n);
     if(seconds<=0)return;
     // cava's constants are per frame at 60 frames a second.
     constexpr float NoiseReduction=.77f,FallStep=.028f,Headroom=1.1f;
     // A paused loopback endpoint still delivers dither and low-level noise.
-    // Feeding any non-zero input to the auto sensitivity loop amplified that
-    // floor until every bar pinned at full height, then took seconds to
-    // release when music returned. Gate that floor and reset the gain after
-    // silence; audible music keeps growing the gain until the tallest bar
-    // reaches full height, as it did before.
-    constexpr float SilenceFloor=.002f,MinSensitivity=.25f;
+    // Gate it before it can prime the recent-peak reference. Audible music is
+    // normalised against a short-window peak rather than a long-lived gain:
+    // the reference follows a new peak immediately, releases slowly, and
+    // catches up quickly when a sustained passage stays far below it. That
+    // keeps quiet intros and quiet passages visible without amplifying the
+    // pause floor or taking tens of seconds to recover after a loud section.
+    constexpr float NoiseFloor=.0006f;
+    constexpr float ReleaseTau=4.f;
+    constexpr float LowTrigger=.35f,LowHold=.25f,LowTau=.15f,RecoveryDone=.9f;
+    constexpr float SilenceHangover=.35f,ShapeExponent=.7f;
     const float frames=std::clamp(seconds*60,.25f,4.f);
     const float gravity=std::max(1.f,1.54f/NoiseReduction),keep=std::pow(NoiseReduction,frames);
     float peak=0.f;
     for(const float band:bands)if(std::isfinite(band))peak=std::max(peak,band);
-    const bool audible=peak>SilenceFloor;
-    bool overshoot=false;
+    const bool audible=peak>NoiseFloor;
+    float inverseReference=0.f;
+    if(audible){
+        silenceSeconds_=0;
+        if(peak>reference_){
+            reference_=peak;lowSeconds_=0;
+        }else{
+            const float level=peak/reference_;
+            if(lowSeconds_>=LowHold){
+                if(level<RecoveryDone){
+                    reference_=peak+(reference_-peak)*std::exp(-seconds/LowTau);
+                }else{
+                    lowSeconds_=0;
+                    reference_=peak+(reference_-peak)*std::exp(-seconds/ReleaseTau);
+                }
+            }else{
+                if(level<LowTrigger)lowSeconds_+=seconds;
+                else lowSeconds_=0;
+                const float tau=lowSeconds_>=LowHold?LowTau:ReleaseTau;
+                reference_=peak+(reference_-peak)*std::exp(-seconds/tau);
+            }
+        }
+        inverseReference=reference_>0?1.f/reference_:0.f;
+    }else{
+        silenceSeconds_+=seconds;
+        if(silenceSeconds_>=SilenceHangover){reference_=0;lowSeconds_=0;}
+    }
     for(std::size_t i=0;i<n;++i){
         const float input=audible&&std::isfinite(bands[i])?bands[i]:0.f;
-        float value=input*sensitivity_;
+        float value=std::clamp(input*inverseReference,0.f,1.f);
+        // Mild soft compression keeps quiet bars visible after normalising to
+        // the recent peak; scale to the integral filter's DC input so its
+        // steady-state peak still lands at 1.
+        value=std::pow(value,ShapeExponent)*(1-NoiseReduction);
         if(value<previous_[i]){
             value=std::max(0.f,peak_[i]*(1-fall_[i]*fall_[i]*gravity));
             fall_[i]+=FallStep*frames;
@@ -286,19 +319,8 @@ void Motion::Step(std::vector<float>& shown,const std::vector<float>& bands,floa
         previous_[i]=value;
         value=memory_[i]*keep+value*(1-keep)/(1-NoiseReduction);
         memory_[i]=value;
-        if(value>1)overshoot=true;
-        // Auto sensitivity aims at 1; drawn at 1.1 the bars reach the heights
-        // the reference shows at the same size, the loudest just touching the top.
+        // Drawn at 1.1, the tallest bar just touches the top.
         shown[i]=std::clamp(value*Headroom,0.f,1.f);
-    }
-    if(!audible){
-        // Do not let a paused track's noise floor prime the gain for the next.
-        sensitivity_=1.f;settling_=true;
-    }else if(overshoot){
-        sensitivity_=std::max(MinSensitivity,sensitivity_*std::pow(.98f,frames));
-        settling_=false;
-    }else{
-        sensitivity_*=std::pow(settling_?1.1f:1.001f,frames);
     }
 }
 }

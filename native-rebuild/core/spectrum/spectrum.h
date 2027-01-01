@@ -84,8 +84,8 @@ std::vector<float> Bands(const std::vector<float>& magnitudes,unsigned sampleRat
 // right channel; an odd extra bar goes to the right.
 std::vector<float> StereoBands(const std::vector<float>& left,const std::vector<float>& right,
                                unsigned sampleRate,std::size_t count);
-// cava's smoothing per frame: auto sensitivity keeps the tallest bars just
-// under the top, a falling bar drops under gravity (slow, then faster), and
+// cava's smoothing per frame: a recent-peak reference keeps the tallest bars
+// near the top, a falling bar drops under gravity (slow, then faster), and
 // an integral filter (noise reduction 0.77) blends in the previous frames.
 class Motion final {
 public:
@@ -93,6 +93,8 @@ public:
     void Step(std::vector<float>& shown,const std::vector<float>& bands,float seconds);
 private:
     std::vector<float> peak_,fall_,memory_,previous_;
-    float sensitivity_=1;bool settling_=true;
+    float reference_=0;
+    float lowSeconds_=0;
+    float silenceSeconds_=0;
 };
 }
