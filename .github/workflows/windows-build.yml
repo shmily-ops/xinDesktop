@@ -42,8 +42,18 @@ jobs:
           $extract = Join-Path $env:RUNNER_TEMP 'ffmpeg-extract'
           if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
           New-Item -ItemType Directory -Path $extract | Out-Null
-          tar.exe -xf $archive -C $extract
-          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg extraction failed' }
+          $sevenZip = $null
+          foreach ($candidate in @((Join-Path $env:ProgramFiles '7-Zip\7z.exe'),
+              (Join-Path ${env:ProgramFiles(x86)} '7-Zip\7z.exe'))) {
+            if (Test-Path -LiteralPath $candidate) { $sevenZip = $candidate; break }
+          }
+          if ($sevenZip) {
+            & $sevenZip x $archive "-o$extract" -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg extraction failed (7z)' }
+          } else {
+            tar.exe -xf $archive -C $extract
+            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg extraction failed (tar)' }
+          }
           $payload = Join-Path $extract 'ffmpeg-9.1-full_build-shared'
           if (!(Test-Path -LiteralPath "$payload/include/libavcodec/avcodec.h")) { throw 'FFmpeg payload layout changed' }
           New-Item -ItemType Directory -Path $root -Force | Out-Null
