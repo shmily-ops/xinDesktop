@@ -217,7 +217,7 @@ float4 PSMain(VSOut input) : SV_Target {
 }
 )HLSL";
 
-struct alignas(16) ShaderParams {
+struct ShaderParams {
     float uvScale[2] = {1.0f, 1.0f};
     float uvOffset[2] = {0.0f, 0.0f};
     float coeffs[4] = {1.5748f, -0.187324f, -0.468124f, 1.8556f};
@@ -225,7 +225,7 @@ struct alignas(16) ShaderParams {
     float rangeY[2] = {16.0f / 255.0f, 255.0f / 219.0f};
     float rangeUV[2] = {128.0f / 255.0f, 255.0f / 224.0f};
     float bitScale = 1.0f;
-    float pad[3] = {0.0f, 0.0f, 0.0f};
+    float pad[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 };
 
 struct FrameInfo {
@@ -333,6 +333,11 @@ struct FfmpegVideoPlayer::Impl {
     double basePts = 0.0;
     std::chrono::steady_clock::time_point baseWall;
     bool readySignaled = false;
+
+    std::string ErrorText() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return failedError;
+    }
 
     void Fail(const std::string& message) {
         {
@@ -797,7 +802,6 @@ struct FfmpegVideoPlayer::Impl {
             return false;
         }
         const UINT uvWidth = static_cast<UINT>(std::max(1, width / 2));
-        const UINT uvHeight = static_cast<UINT>(std::max(1, height / 2));
         context->UpdateSubresource(swY.Get(), 0, nullptr, yPlane.data(), static_cast<UINT>(width), 0);
         context->UpdateSubresource(swUV.Get(), 0, nullptr, uvPlane.data(), uvWidth * 2, 0);
         return true;
@@ -1140,7 +1144,7 @@ bool FfmpegVideoPlayer::Start(HWND host, const std::string& media, int width, in
     impl_->worker = std::thread([impl = impl_.get()] { impl->Run(); });
     const DWORD waited = WaitForSingleObject(impl_->readyEvent, 15000);
     if (waited != WAIT_OBJECT_0 || !impl_->readyOk.load()) {
-        error = impl_->FailedError();
+        error = impl_->ErrorText();
         if (error.empty()) error = waited == WAIT_OBJECT_0 ? "VIDEO_START_FAILED" : "VIDEO_START_TIMEOUT";
         Stop();
         return false;
