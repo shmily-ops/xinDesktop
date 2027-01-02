@@ -181,6 +181,7 @@ struct SceneFrame {
     float brightMul;
     float satK;
     float calm;
+    float ampDrive;
     int order[kRibbonCount];
     int runStart[8];
     int runCount[8];
@@ -188,8 +189,11 @@ struct SceneFrame {
     int runs;
 };
 
-void Modulate(float time,float amp,const std::array<float,8>& bands,SceneFrame& out){
-    const float aEnv=std::clamp(amp,0.0f,1.25f);
+void Modulate(float time,float amp,const std::array<float,8>& bands,float pulse,SceneFrame& out){
+    // 节拍瞬态整体抬升：驱动高度/亮度/纱面丝纹；脉冲 0 时与定稿定帧完全一致。
+    const float p=std::clamp(pulse,0.0f,1.0f);
+    const float drive=amp*(1.0f+0.11f*p);
+    const float aEnv=std::clamp(drive,0.0f,1.25f);
     float tt=std::fmod(time,48.0f);if(tt<0)tt+=48.0f;
     const float gS=InterpCurve(kGST,kGSV,kCurveN,tt);
     const float gPurple=InterpCurve(kGST,kPHPurple,kCurveN,tt);
@@ -225,7 +229,8 @@ void Modulate(float time,float amp,const std::array<float,8>& bands,SceneFrame& 
             const float swell=0.5f+0.5f*std::sin(kTau*f1*time+bp*2.3f);
             const float swell2=0.5f+0.5f*std::sin(kTau*f2*time+bp*1.7f+1.1f);
             const float bdg=bands[static_cast<std::size_t>(R.band&7)];
-            float dyn=0.34f+0.44f*swell+0.26f*swell2+0.30f*bdg;
+            // 频段能量权重高于自主动画，让每个频段的鼓点/旋律起伏主导鼓包胀缩。
+            float dyn=0.26f+0.24f*swell+0.14f*swell2+0.72f*bdg;
             dyn=std::clamp(dyn,0.20f,1.34f);
             if(dyn>1.10f)dyn=1.10f+0.35f*(dyn-1.10f);
             const float g1=0.22f+0.06f*static_cast<float>((i+k)%3);
@@ -239,9 +244,10 @@ void Modulate(float time,float amp,const std::array<float,8>& bands,SceneFrame& 
         for(int k=nb;k<6;++k){F.bc[k]=0;F.ba[k]=0;F.bs[k]=1;F.bk[k]=0;}
     }
     out.camX=15.0f*std::sin(time*0.21f)+6.5f*std::sin(time*0.47f+1.0f);
-    out.brightMul=kBodyMul*(0.56f+0.48f*std::max(amp,0.0f));
+    out.brightMul=kBodyMul*(0.56f+0.48f*aEnv);
     out.satK=1.02f+0.10f*(1.0f-gS);
     out.calm=1.0f-gS;
+    out.ampDrive=aEnv;
     // 保持原绘制顺序，只在相邻且混合方式相同的丝带之间合并为一次实例化绘制。
     out.runs=0;
     int i=0;
@@ -622,8 +628,17 @@ std::string BuildPixelMain(const char* body){
 // ===================== 音频包络 =====================
 } // namespace
 
-void RibbonAudioFollower::Reset(){amp_=0.0f;bands_.fill(0.0f);}
-void RibbonAudioFollower::Step(const std::vector<float>& left,const std::vector<float>& right,unsigned sampleRate,float seconds){
+void RibbonAudioFollower::Reset(){
+    // 只清零可见包络；自适应参考保留，静音恢复/切歌后不会因参考值过低而瞬间顶格。
+    amp_=0.0f;pulse_=0.0f;bands_.fill(0.0f);
+}
+// 包络参数（内置常量）：
+// - 相对响度：FFT RMS 与 21ms 时域 RMS 相对于各自慢速参考（tau 1.4s / 0.9s）的 dB 偏差映射到 0..1，
+//   再混合成 0.26+0.85*…，使常见曲目均值≈0.8、随鼓点可冲到 ~1.05、弱拍落到 ~0.7；
+// - 频段：线性能量和（Σm²）相对每段慢速参考（tau 0.8s）的 dB 偏差，±10dB 映射满量程；
+// - 脉冲：21ms RMS 高出慢速参考的瞬态量，12ms 起、110ms 落；
+// - 静音指数衰减到 0。
+void RibbonAudioFollower::Step(const std::vector<float>& left,const std::vector<float>& right,unsigned sampleRate,float seconds,float envelope){
     const float dt=std::clamp(seconds,0.0f,0.25f);
     const std::size_t count=std::min(left.size(),right.size());
     bool energy=false;
@@ -631,12 +646,16 @@ void RibbonAudioFollower::Step(const std::vector<float>& left,const std::vector<
         if(left[i]>1e-5f||right[i]>1e-5f){energy=true;break;}
     }
     if(count<2||sampleRate==0||!energy){
-        // 静音/无音频：与预览页 off 分支一致，指数衰减到 0。
+        // 静音/无音频：指数衰减到 0。
         const float k=1.0f-std::exp(-dt/0.12f);
         amp_+=(0.0f-amp_)*k;
+        pulse_+=(0.0f-pulse_)*k;
         for(auto& b:bands_)b+=(0.0f-b)*k;
         return;
     }
+    const auto follow=[](float cur,float target,float tau,float d){
+        return cur+(target-cur)*(1.0f-std::exp(-d/tau));
+    };
     double sum=0.0;
     for(std::size_t i=1;i<count;++i){
         const double m=0.5*(static_cast<double>(left[i])+static_cast<double>(right[i]));
@@ -644,9 +663,15 @@ void RibbonAudioFollower::Step(const std::vector<float>& left,const std::vector<
     }
     const float rms=static_cast<float>(std::sqrt(0.5*sum));
     const float db=20.0f*std::log10(rms+1e-7f);
-    const float loud=std::clamp((db+52.0f)/38.0f,0.0f,1.0f);
-    const float tauA=loud>amp_?0.045f:0.21f;
-    amp_+=(loud-amp_)*(1.0f-std::exp(-dt/tauA));
+    const float fdb=20.0f*std::log10(std::max(envelope,0.0f)+1e-6f);
+    refDb_=follow(refDb_,db,1.4f,dt);
+    refFastDb_=follow(refFastDb_,fdb,0.9f,dt);
+    const float loudA=std::clamp(0.52f+(db-refDb_)/12.0f,0.0f,1.0f);
+    const float loudF=std::clamp(0.52f+(fdb-refFastDb_)/9.0f,0.0f,1.0f);
+    const float targetA=0.26f+0.85f*(0.62f*loudA+0.38f*loudF);
+    amp_=follow(amp_,targetA,targetA>amp_?0.030f:0.16f,dt);
+    const float pt=std::clamp((fdb-refFastDb_+1.0f)/7.0f,0.0f,1.0f);
+    pulse_=follow(pulse_,pt,pt>pulse_?0.012f:0.11f,dt);
     constexpr float edges[9]={20,70,160,350,750,1600,3400,6500,12000};
     const float binHz=static_cast<float>(sampleRate)/static_cast<float>(count*2);
     for(std::size_t b=0;b<8;++b){
@@ -655,19 +680,15 @@ void RibbonAudioFollower::Step(const std::vector<float>& left,const std::vector<
         std::size_t i1=static_cast<std::size_t>(std::lround(edges[b+1]/binHz));
         i1=std::max(i1,i0+1);
         i1=std::min(i1,count);
-        double acc=0.0;
-        std::size_t n=0;
+        double e=0.0;
         for(std::size_t i=i0;i<i1;++i){
             const double m=0.5*(static_cast<double>(left[i])+static_cast<double>(right[i]));
-            const double dbv=20.0*std::log10(m+1e-9);
-            // 与 WebGL 预览的 AnalyserNode 字节映射一致：[-100,-30] dB → 0..1。
-            acc+=std::clamp((dbv+100.0)/70.0,0.0,1.0);
-            ++n;
+            e+=m*m;
         }
-        const float nval=n?static_cast<float>(acc/static_cast<double>(n)):0.0f;
-        const float target=std::clamp((nval-0.10f)/0.60f,0.0f,1.0f);
-        const float tau=target>bands_[b]?0.035f:0.16f;
-        bands_[b]+=(target-bands_[b])*(1.0f-std::exp(-dt/tau));
+        const float bdb=10.0f*std::log10(static_cast<float>(e)+1e-9f);
+        refBandDb_[b]=follow(refBandDb_[b],bdb,0.8f,dt);
+        const float target=std::clamp(0.42f+(bdb-refBandDb_[b])/20.0f,0.0f,1.0f);
+        bands_[b]=follow(bands_[b],target,target>bands_[b]?0.025f:0.17f,dt);
     }
 }
 
@@ -912,14 +933,14 @@ struct RibbonRenderer::Impl {
         }
         if(!Ensure())return false;
         if(rw!=curW||rh!=curH){if(!CreateTargets(rw,rh))return false;}
-        Modulate(state.time,state.amp,state.bands,scene);
+        Modulate(state.time,state.amp,state.bands,state.pulse,scene);
         const float fw=static_cast<float>(rw),fh=static_cast<float>(rh);
         const float scale=std::min(fw/kVirtualW,fh/kVirtualH);
         const float offX=(fw-kVirtualW*scale)*0.5f;
         const float offY=(fh-kVirtualH*scale)*0.5f;
         GlobalData gd{};
         gd.res[0]=fw;gd.res[1]=fh;gd.scale=scale;gd.offsetX=offX;gd.offsetY=offY;
-        gd.time=state.time;gd.amp=state.amp;gd.brightMul=scene.brightMul;
+        gd.time=state.time;gd.amp=scene.ampDrive;gd.brightMul=scene.brightMul;
         gd.satK=scene.satK;gd.calm=scene.calm;gd.camX=scene.camX;gd.focal=kFocal;
         gd.zw=kDepthWrap;gd.zk=kDepthK;gd.zwf=kDepthFreq;gd.pad=0.0f;
         if(!WriteCB(globalCB.Get(),gd)){error="map global";return false;}

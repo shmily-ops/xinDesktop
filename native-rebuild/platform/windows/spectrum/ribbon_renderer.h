@@ -12,24 +12,30 @@
 // 读回预乘 BGRA 交给 WidgetCanvas::ImageFrame。
 namespace lume::platform::windows {
 
-// 单帧驱动状态：循环时间（秒）、总响度 0..1.25、8 个对数频段能量 0..1。
+// 单帧驱动状态：循环时间（秒）、总响度 0..1.25、8 个对数频段能量 0..1、节拍瞬态 0..1。
 struct RibbonState {
     float time=0.0f;
     float amp=0.0f;
     std::array<float,8> bands{};
+    float pulse=0.0f;
 };
 
-// 把系统回环 FFT 幅度换算成与预览页一致的 amp + 8 频段包络（快起慢放）。
+// 把系统回环 FFT 幅度 + 21ms 时域包络换算成相对响度/频段/节拍瞬态（自适应参考、快起慢放）。
 class RibbonAudioFollower final {
 public:
     void Reset();
-    // 空帧或全零帧按静音衰减；seconds 为距上一帧的秒数。
-    void Step(const std::vector<float>& left,const std::vector<float>& right,unsigned sampleRate,float seconds);
+    // 空帧或全零帧按静音衰减；seconds 为距上一帧的秒数；envelope 为最新 ~21ms 时域 RMS。
+    void Step(const std::vector<float>& left,const std::vector<float>& right,unsigned sampleRate,float seconds,float envelope);
     float Amp()const{return amp_;}
     const std::array<float,8>& Bands()const{return bands_;}
+    float Pulse()const{return pulse_;}
 private:
     float amp_=0.0f;
+    float pulse_=0.0f;
     std::array<float,8> bands_{};
+    float refDb_=-22.0f;
+    float refFastDb_=-24.0f;
+    std::array<float,8> refBandDb_{-30.0f,-30.0f,-30.0f,-30.0f,-30.0f,-30.0f,-30.0f,-30.0f};
 };
 
 class RibbonRenderer final {

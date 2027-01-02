@@ -28,6 +28,9 @@ public:
         std::vector<float> left,right;
         // Final stereo bar heights for the coarse 5-band tier.
         std::vector<float> levels;
+        // RMS of the newest ~21 ms of raw time-domain samples (fine/medium
+        // tiers); carries beat transients without the FFT window's latency.
+        float envelope=0.f;
         unsigned sampleRate=0;
     };
     // Latest analysis frame; empty while nothing has been heard yet.

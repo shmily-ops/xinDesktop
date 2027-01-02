@@ -114,8 +114,9 @@ struct SpectrumSession::Impl{
     // 样式四：D3D11 离屏渲染薄纱丝带，读回的预乘 BGRA 帧拉伸到组件矩形。
     bool DrawRibbon(WidgetCanvas& canvas,float w,float h){
         if(!(w>0.f)||!(h>0.f))return false;
-        // 65 柱以上走 8192 点 FFT 档位：频率分辨率足够做出 8 个对数频段。
-        constexpr std::size_t ribbonDemand=65;
+        // 64 柱走 4096 点 FFT 档位：仍有 11.7Hz 分辨率覆盖 8 个对数频段，
+        // 窗长减半（43ms）降低频段包络滞后；更快的节拍瞬态由采集器的 21ms 时域包络提供。
+        constexpr std::size_t ribbonDemand=64;
         if(demand!=ribbonDemand){demand=ribbonDemand;capture.SetDemand(ribbonDemand);}
         const HWND hwnd=window.Handle();
         const UINT dpi=hwnd?GetDpiForWindow(hwnd):96u;
@@ -126,6 +127,7 @@ struct SpectrumSession::Impl{
         state.time=RibbonSeconds();
         state.amp=ribbonAudio.Amp();
         state.bands=ribbonAudio.Bands();
+        state.pulse=ribbonAudio.Pulse();
         WidgetBitmap frame;
         if(!ribbonRenderer.Render(pw,ph,state,false,frame))return false;
         auto shared=std::make_shared<WidgetBitmap>(std::move(frame));
@@ -304,7 +306,7 @@ struct SpectrumSession::Impl{
                 return;
             }
             ribbonSilent=false;
-            ribbonAudio.Step(frame.left,frame.right,frame.sampleRate,std::min(seconds,.1f));
+            ribbonAudio.Step(frame.left,frame.right,frame.sampleRate,std::min(seconds,.1f),frame.envelope);
             window.Paint();
             return;
         }

@@ -300,6 +300,16 @@ struct SpectrumCapture::State {
                         }
                         spectrum::Magnitudes(frameLeft.data(),n,next.left);
                         spectrum::Magnitudes(frameRight.data(),n,next.right);
+                        // Beat-transient envelope: newest ~21 ms of raw samples,
+                        // independent of the FFT window's centre (half-window lag).
+                        const std::size_t envN=std::min<std::size_t>(1024,left.size());
+                        double envSum=0.0;
+                        for(std::size_t i=0;i<envN;++i){
+                            const std::size_t idx=(head+left.size()-1-i)%left.size();
+                            const double m=0.5*(static_cast<double>(left[idx])+static_cast<double>(right[idx]));
+                            envSum+=m*m;
+                        }
+                        next.envelope=static_cast<float>(std::sqrt(envSum/static_cast<double>(envN)));
                     }
                 }
                 {std::lock_guard guard(mutex);latest=std::move(next);}
