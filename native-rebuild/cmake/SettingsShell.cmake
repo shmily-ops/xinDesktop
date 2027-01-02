@@ -433,6 +433,7 @@ endif()
 if(BUILD_TESTING AND LUME_BUILD_SETTINGS_SHELL_ONLY)
   set(lume_ci_tests
     lume-weather-effect-test
+    lume-ffmpeg-runtime-test
     lume-local-visibility
     lume-local-idle
     lume-remake-wallpaper
@@ -451,6 +452,7 @@ if(BUILD_TESTING AND LUME_BUILD_SETTINGS_SHELL_ONLY)
   endforeach()
   add_custom_target(lume-ci-tests DEPENDS
     lume-weather-effect-test
+    lume-ffmpeg-runtime-test
     lume-local-visibility-test
     lume-local-idle-test
     lume-remake-wallpaper-test

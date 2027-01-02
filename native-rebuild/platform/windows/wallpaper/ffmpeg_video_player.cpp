@@ -26,6 +26,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(_MSC_VER)
+#include <delayimp.h>
+#endif
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -35,6 +39,7 @@ extern "C" {
 #include <libavutil/hwcontext_d3d11va.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixfmt.h>
+#include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
 
@@ -1233,6 +1238,39 @@ std::string FfmpegVideoPlayer::Diagnostics() const {
     out << "ffmpeg hw=" << (impl_->hwDecode ? 1 : 0) << " flip=" << (impl_->swapFlip ? 1 : 0)
         << " frames=" << impl_->presentedFrames.load();
     return out.str();
+}
+
+namespace {
+constexpr const wchar_t* kFfmpegModules[] = {
+    L"avcodec-63.dll", L"avformat-63.dll", L"avutil-61.dll", L"swscale-10.dll", L"swresample-7.dll"
+};
+}
+
+bool FfmpegRuntimeLoaded() {
+    for (const auto* name : kFfmpegModules) {
+        if (GetModuleHandleW(name)) return true;
+    }
+    return false;
+}
+
+bool LoadFfmpegRuntime() {
+    return avutil_version() > 0 && avcodec_version() > 0 && avformat_version() > 0 &&
+        swscale_version() > 0 && swresample_version() > 0;
+}
+
+bool UnloadFfmpegRuntime() {
+#if defined(_MSC_VER)
+    // Parents before dependencies so the loader releases every import edge.
+    constexpr const char* kUnloadOrder[] = {
+        "avformat-63.dll", "avcodec-63.dll", "swscale-10.dll", "swresample-7.dll", "avutil-61.dll"
+    };
+    for (const auto* name : kUnloadOrder) {
+        wchar_t wide[64]{};
+        if (!MultiByteToWideChar(CP_ACP, 0, name, -1, wide, 64)) continue;
+        if (GetModuleHandleW(wide)) (void)__FUnloadDelayLoadedDLL2(name);
+    }
+#endif
+    return !FfmpegRuntimeLoaded();
 }
 
 }  // namespace lume::platform::windows::wallpaper

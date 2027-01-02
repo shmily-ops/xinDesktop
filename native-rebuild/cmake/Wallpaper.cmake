@@ -39,7 +39,18 @@ target_link_libraries(lume-wallpaper-platform PUBLIC lume-wallpaper-core lume-wi
   PRIVATE user32 gdi32 ws2_32 bcrypt crypt32 winhttp dwmapi ole32 advapi32 uuid shell32
           d3d11 dxgi dcomp d3dcompiler
           "${LUME_FFMPEG_ROOT}/lib/avcodec.lib" "${LUME_FFMPEG_ROOT}/lib/avformat.lib"
-          "${LUME_FFMPEG_ROOT}/lib/avutil.lib" "${LUME_FFMPEG_ROOT}/lib/swscale.lib")
+          "${LUME_FFMPEG_ROOT}/lib/avutil.lib" "${LUME_FFMPEG_ROOT}/lib/swscale.lib"
+          "${LUME_FFMPEG_ROOT}/lib/swresample.lib")
+if(MSVC)
+  # Keep FFmpeg out of the process while no video wallpaper is playing.
+  foreach(dll IN ITEMS avcodec-63.dll avformat-63.dll avutil-61.dll swscale-10.dll swresample-7.dll)
+    target_link_options(lume-wallpaper-platform INTERFACE "/DELAYLOAD:${dll}")
+  endforeach()
+  # /DELAY:UNLOAD lets the player unload the modules after the last video stops;
+  # /IGNORE:4199 avoids warnings for test binaries that do not import FFmpeg.
+  target_link_options(lume-wallpaper-platform INTERFACE "/DELAY:UNLOAD" "/IGNORE:4199")
+  target_link_libraries(lume-wallpaper-platform PUBLIC delayimp)
+endif()
 add_dependencies(lume-wallpaper-platform lume-ffmpeg-runtime)
 lume_enable_native_warnings(lume-wallpaper-platform)
 
@@ -83,6 +94,12 @@ if(BUILD_TESTING AND LUME_BUILD_SETTINGS_SHELL_ONLY)
     set_tests_properties(${target} PROPERTIES TIMEOUT 60 LABELS "isolated;wallpaper")
   endforeach()
   target_compile_definitions(lume-static-wallpaper-image-test PRIVATE UNICODE _UNICODE)
+  add_executable(lume-ffmpeg-runtime-test tests/unit/ffmpeg_runtime_test.cpp)
+  target_link_libraries(lume-ffmpeg-runtime-test PRIVATE lume-wallpaper-platform)
+  target_compile_definitions(lume-ffmpeg-runtime-test PRIVATE UNICODE _UNICODE)
+  lume_enable_native_warnings(lume-ffmpeg-runtime-test)
+  add_test(NAME lume-ffmpeg-runtime-test COMMAND lume-ffmpeg-runtime-test)
+  set_tests_properties(lume-ffmpeg-runtime-test PROPERTIES TIMEOUT 30 LABELS "isolated;wallpaper")
   add_executable(lume-local-visibility-test tests/unit/local_wallpaper_visibility_test.cpp)
   target_include_directories(lume-local-visibility-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   lume_enable_native_warnings(lume-local-visibility-test)

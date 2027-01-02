@@ -12,6 +12,14 @@
 
 namespace lume::platform::windows::wallpaper {
 
+// Forces the delay-loaded FFmpeg runtime to load and checks every library is
+// callable. Normal playback loads the libraries on first use.
+bool LoadFfmpegRuntime();
+// Unloads the delay-loaded FFmpeg DLLs after every video player has stopped.
+// Returns true only when none of the five modules remain mapped.
+bool UnloadFfmpegRuntime();
+bool FfmpegRuntimeLoaded();
+
 // Native video wallpaper renderer. FFmpeg (libavformat/libavcodec) decodes
 // directly into D3D11 textures and IceShell presents the frame itself through
 // a DXGI swap chain owned by this player. One instance renders one display.

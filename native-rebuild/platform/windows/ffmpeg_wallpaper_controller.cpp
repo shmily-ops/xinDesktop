@@ -287,6 +287,19 @@ struct FfmpegWallpaperController::Impl {
     std::uint64_t nextIdentity = 0;
 
     bool Fail(const char* value) { error = value; return false; }
+    void ReleaseIdleRuntime() {
+        for (const auto& item : players) {
+            if (item.second->video) return;
+        }
+        if (!wallpaper::FfmpegRuntimeLoaded()) return;
+        const bool unloaded = wallpaper::UnloadFfmpegRuntime();
+        // Shell is idle now (fullscreen release, failed start, or last stop);
+        // return decoder heap pages and file-backed module pages to standby.
+        SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+        diag::Log("wallpaper", unloaded
+            ? "video runtime unloaded after last player stopped"
+            : "video runtime still mapped after last player stopped");
+    }
     bool Cancelled() const {
         return !rollingBack && cancellation && cancellation->load(std::memory_order_relaxed);
     }
@@ -434,6 +447,7 @@ struct FfmpegWallpaperController::Impl {
         ShowNative(*player);
         if (existing && !player->outgoing) StopPlayer(*existing);
         players[id] = std::move(player);
+        ReleaseIdleRuntime();
         error.clear();
         return true;
     }
@@ -666,11 +680,15 @@ FfmpegWallpaperController::~FfmpegWallpaperController() {
 }
 
 bool FfmpegWallpaperController::Start(std::uint64_t id, const std::string& mediaPath) {
-    return impl_->Start(id, mediaPath);
+    const bool started = impl_->Start(id, mediaPath);
+    if (!started) impl_->ReleaseIdleRuntime();
+    return started;
 }
 
 bool FfmpegWallpaperController::StartWithFade(std::uint64_t id, const std::string& mediaPath, int durationMs) {
-    return impl_->Start(id, mediaPath, std::clamp(durationMs, 0, 3000));
+    const bool started = impl_->Start(id, mediaPath, std::clamp(durationMs, 0, 3000));
+    if (!started) impl_->ReleaseIdleRuntime();
+    return started;
 }
 
 DWORD FfmpegWallpaperController::FadeDuration(std::uint64_t id) const {
@@ -720,6 +738,7 @@ void FfmpegWallpaperController::Stop(std::uint64_t id) {
     if (found == impl_->players.end()) return;
     impl_->StopPlayer(*found->second);
     impl_->players.erase(found);
+    impl_->ReleaseIdleRuntime();
 }
 
 bool FfmpegWallpaperController::Recover(std::uint64_t id) {
