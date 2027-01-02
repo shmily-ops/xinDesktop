@@ -103,7 +103,7 @@ jobs:
         run: |
           $log = 'build-artifacts/native-rebuild/settings-shell/Testing/Temporary/LastTest.log'
           if (Test-Path -LiteralPath $log) {
-            Select-String -LiteralPath $log -Pattern 'stage:|FFmpeg|module|Test #|Failed|Passed|Tests failed|Errors while|Test time' |
+            Select-String -LiteralPath $log -Pattern 'stage:|import:|FFmpeg|module|Test #|Failed|Passed|Tests failed|Errors while|Test time' |
               Select-Object -Last 30 | ForEach-Object {
                 $message = ($_.Line -replace "`r", '' -replace "`n", '' -replace '%', '%25')
                 Write-Host "::error::$message"
