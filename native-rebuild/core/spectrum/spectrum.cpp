@@ -34,7 +34,7 @@ std::string WriteBar(const BarStyle& b,bool colored){
         (colored?",\"color\":"+std::to_string(b.color)+",\"alpha\":"+std::to_string(b.alpha):std::string())+"}";
 }
 }
-const char* StyleName(Style style){return style==Style::Pulse?"pulse":style==Style::Blocks?"blocks":"waves";}
+const char* StyleName(Style style){return style==Style::Pulse?"pulse":style==Style::Blocks?"blocks":style==Style::Waves?"waves":"ribbon";}
 int ScalePercent(const widget::Preferences& window){
     return std::clamp(widget::ScalePercent(window,WindowLimits.defaultWidth,WindowLimits.defaultHeight),MinScale,MaxScale);
 }
@@ -67,7 +67,9 @@ bool DecodePreferences(const std::string& text,Preferences& out){
             (value.contains("waves")&&!value.contains("pulse")))return false;
         const auto style=value["style"].get<std::string>();
         if(style=="pulse")p.style=Style::Pulse;else if(style=="blocks")p.style=Style::Blocks;
-        else if(style=="waves"&&value.contains("waves"))p.style=Style::Waves;else return false;
+        else if(style=="waves"&&value.contains("waves"))p.style=Style::Waves;
+        // 样式四 shares the same saved shape as 样式三 (no extra key needed).
+        else if(style=="ribbon"&&value.contains("waves"))p.style=Style::Ribbon;else return false;
         if(!value.contains("pulse"))p.style=Style::Pulse;
         if(!ReadBar(value["blocks"],p.blocks,true)||(value.contains("pulse")&&!ReadBar(value["pulse"],p.pulse,false))||
            (value.contains("waves")&&!ReadBar(value["waves"],p.waves,false)))return false;

@@ -319,6 +319,7 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|spectrum|style|pulse", PageCommand::SpectrumStylePulse},
         {L"v1|spectrum|style|blocks", PageCommand::SpectrumStyleBlocks},
         {L"v1|spectrum|style|waves", PageCommand::SpectrumStyleWaves},
+        {L"v1|spectrum|style|ribbon", PageCommand::SpectrumStyleRibbon},
         {L"v1|performance|resource-snapshot", PageCommand::PerformanceResourceSnapshot},
         {L"v1|almanac|enabled|true", PageCommand::AlmanacEnable},
         {L"v1|almanac|enabled|false", PageCommand::AlmanacDisable},

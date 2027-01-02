@@ -19,7 +19,7 @@ inline constexpr int MinScale=50,MaxScale=300;
 // Each look keeps its own settings, so switching styles never loses the
 // other one's tuning. A new style adds an enum value, a BarStyle member and
 // its name below.
-enum class Style { Pulse, Blocks, Waves };  // 样式一, 样式二, 样式三
+enum class Style { Pulse, Blocks, Waves, Ribbon };  // 样式一, 样式二, 样式三, 样式四(薄纱丝带)
 struct BarStyle {
     int barWidth=9;  // DIP
     int barGap=1;    // DIP between bars (and between the blocks of a bar)
@@ -33,8 +33,12 @@ struct Preferences {
     BarStyle pulse{9,1};   // flat blocks on a hairline, the line alone when silent
     BarStyle blocks{4,1};  // thin solid bars in one colour over a reflection
     BarStyle waves{5,1};   // rainbow spindles mirrored about a centre line
-    BarStyle& Current(){return style==Style::Pulse?pulse:style==Style::Blocks?blocks:waves;}
-    const BarStyle& Current()const{return style==Style::Pulse?pulse:style==Style::Blocks?blocks:waves;}
+    // 样式四 is drawn by the D3D11 ribbon renderer with fixed constants; its
+    // bar settings are unused and not persisted, but the member keeps the
+    // per-style accessor uniform.
+    BarStyle ribbon{5,1};
+    BarStyle& Current(){return style==Style::Pulse?pulse:style==Style::Blocks?blocks:style==Style::Waves?waves:ribbon;}
+    const BarStyle& Current()const{return style==Style::Pulse?pulse:style==Style::Blocks?blocks:style==Style::Waves?waves:ribbon;}
 };
 const char* StyleName(Style);
 int ScalePercent(const widget::Preferences&);

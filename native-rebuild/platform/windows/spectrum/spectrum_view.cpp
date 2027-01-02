@@ -79,7 +79,7 @@ WidgetRect SpectrumGrip(spectrum::Style style,float width,float height,const spe
     const float total=static_cast<float>(count)*pitch-static_cast<float>(bars.barGap),left=std::floor((width-total)/2);
     // The same lines the drawings rise from; the strip reaches a little
     // above (the resting bars) and below (the start of the reflection).
-    const float line=style==spectrum::Style::Waves?std::floor(height/2):std::floor(height*.7f);
+    const float line=(style==spectrum::Style::Waves||style==spectrum::Style::Ribbon)?std::floor(height/2):std::floor(height*.7f);
     constexpr float Above=14,Below=8;
     const float top=std::max(0.f,line-Above),bottom=std::min(height,line+Below);
     return {left,top,total,std::max(0.f,bottom-top)};

@@ -433,6 +433,15 @@ void CheckUpgrade(DesktopWidgetOptions options, const fs::path& root) {
     bareSpectrum.erase("version");
     Check(lume::spectrum::DecodePreferences(bareSpectrum.dump(), spectrum) &&
         spectrum.window.transparent && !spectrum.window.frosted, "pre-material spectrum retains its transparent appearance");
+    {
+        // 样式四（薄纱丝带）沿用 样式三 的 JSON 形态，无需新增字段。
+        lume::spectrum::Preferences ribbon;
+        ribbon.style = lume::spectrum::Style::Ribbon;
+        lume::spectrum::Preferences decoded;
+        Check(lume::spectrum::EncodePreferences(ribbon, encoded) && lume::spectrum::DecodePreferences(encoded, decoded) &&
+              decoded.style == lume::spectrum::Style::Ribbon &&
+              std::string(lume::spectrum::StyleName(decoded.style)) == "ribbon", "ribbon style round-trips");
+    }
     Check(json("calendar-preferences.json")["profiles"]["grid"]["width"] == 190 &&
           json("calendar-preferences.json")["theme"] == "spacious" && json("calendar-preferences.json")["enabled"] == false,
           "calendar resets all profile dimensions");

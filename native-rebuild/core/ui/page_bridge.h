@@ -242,6 +242,7 @@ enum class PageCommand {
     ClockWeatherDial,
     ClockMaterialSolid, ClockPanelColor,
     SpectrumMaterialNone, SpectrumLiquidGlass, SpectrumFrostedGlass,
+    SpectrumStyleRibbon,
 };
 
 // Only the exact, versioned page protocol is accepted; no normalization.

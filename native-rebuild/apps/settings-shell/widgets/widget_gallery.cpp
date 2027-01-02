@@ -7,6 +7,7 @@
 #include "platform/windows/countdown/countdown_view.h"
 #include "platform/windows/pomodoro/pomodoro_view.h"
 #include "platform/windows/spectrum/spectrum_view.h"
+#include "platform/windows/spectrum/ribbon_renderer.h"
 #include "platform/windows/today_todo/today_todo_view.h"
 #include "platform/windows/organizer/organizer_view.h"
 #include "platform/windows/music_desktop_controls.h"
@@ -74,6 +75,7 @@ const std::vector<WidgetGalleryEntry>& WidgetGalleryEntries() {
         {W::Music,3,C::MusicStyleVinylCompact,{L"横版唱片",L"橫版唱片",L"Wide vinyl"},3},
         {W::Spectrum,1,C::SpectrumStylePulse,S1,3},{W::Spectrum,2,C::SpectrumStyleBlocks,S2,3},
         {W::Spectrum,3,C::SpectrumStyleWaves,S3,3},
+        {W::Spectrum,4,C::SpectrumStyleRibbon,S4,3},
         {W::Pomodoro,1,C::PomodoroStyleFirst,S1,2},{W::Pomodoro,2,C::PomodoroStyleLast,S2,2},
         {W::Moments,1,C::MomentsStyleFirst,S1,3},{W::Moments,2,C::MomentsStyleLast,S2,3},
         {W::Countdown,1,C::CountdownStyleFirst,S1,1},
@@ -99,6 +101,7 @@ struct WidgetGalleryPreview::Impl {
     win::WidgetCanvas canvas;
     std::unique_ptr<win::ClockRenderer> clock;
     std::unique_ptr<win::CalendarRenderer> calendar;
+    std::unique_ptr<win::RibbonRenderer> ribbon;
 };
 WidgetGalleryPreview::WidgetGalleryPreview() : impl_(std::make_unique<Impl>()) {}
 WidgetGalleryPreview::~WidgetGalleryPreview() = default;
@@ -179,12 +182,28 @@ bool WidgetGalleryPreview::Render(const WidgetGalleryEntry& entry, unsigned dpi,
         break;
     }
     case W::Spectrum: {
-        std::vector<float> levels(38);
-        for (std::size_t i=0;i<levels.size();++i) levels[i]=.18f+.68f*std::abs(std::sin(static_cast<float>(i)*.38f));
         spectrum::Preferences settings;
-        if (entry.style==1) win::DrawSpectrumPulse(c,width,height,levels,settings.pulse);
-        else if (entry.style==2) win::DrawSpectrumBlocks(c,width,height,levels,settings.blocks);
-        else win::DrawSpectrumWaves(c,width,height,levels,settings.waves);
+        if (entry.style == 4) {
+            // 样式四：D3D11 离屏渲染一张固定 t=24s 的定帧（与预览页 still 模式一致）。
+            if (!impl_->ribbon) impl_->ribbon = std::make_unique<win::RibbonRenderer>();
+            const float scale = static_cast<float>(dpi) / 96.f;
+            const unsigned pw = static_cast<unsigned>(std::max(1L, std::lround(width * scale)));
+            const unsigned ph = static_cast<unsigned>(std::max(1L, std::lround(height * scale)));
+            win::RibbonState state;
+            state.time = 24.0f; state.amp = 0.9f;
+            for (int i = 0; i < 8; ++i) state.bands[static_cast<std::size_t>(i)] =
+                0.5f + 0.35f * std::sin(state.time * 2.1f + static_cast<float>(i) * 1.7f);
+            auto frame = std::make_shared<win::WidgetBitmap>();
+            if (impl_->ribbon->Render(pw, ph, state, false, *frame)) {
+                c.ImageFrame(frame, {0, 0, width, height}, 1.f, true);
+                break;
+            }
+        }
+        std::vector<float> levels(38);
+        for (std::size_t i = 0; i < levels.size(); ++i) levels[i] = .18f + .68f * std::abs(std::sin(static_cast<float>(i) * .38f));
+        if (entry.style == 1) win::DrawSpectrumPulse(c, width, height, levels, settings.pulse);
+        else if (entry.style == 2) win::DrawSpectrumBlocks(c, width, height, levels, settings.blocks);
+        else win::DrawSpectrumWaves(c, width, height, levels, settings.waves);
         break;
     }
     case W::TodayTodo: { win::TodayTodoView view; view.Draw(c,width,height); break; }

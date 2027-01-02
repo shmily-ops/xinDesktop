@@ -4,6 +4,7 @@
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/spectrum/spectrum_capture.h"
 #include "platform/windows/spectrum/spectrum_view.h"
+#include "platform/windows/spectrum/ribbon_renderer.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
 #include "platform/windows/widget_ui/IceWidgetColorPicker.h"
 #include "platform/windows/widget_ui/IceWidgetPositionEditor.h"
@@ -14,6 +15,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <memory>
 #include <utility>
 namespace lume::shell {
 using namespace platform::windows;
@@ -59,7 +62,11 @@ struct SpectrumSession::Impl{
         ports.contentVisibilityChanged=[this](bool visible){
             capture.SetActive(visible);
             last={};
-            if(!visible)std::fill(shown.begin(),shown.end(),0.f);
+            if(!visible){
+                std::fill(shown.begin(),shown.end(),0.f);
+                // 隐藏时释放丝带渲染器的 D3D 设备与纹理；下次显示按需重建。
+                ribbonAudio.Reset();ribbonSilent=false;ribbonRenderer.Reset();
+            }
         };
         return ports;
     }
@@ -95,6 +102,7 @@ struct SpectrumSession::Impl{
     }
     bool Running()const{return window.Handle()!=nullptr&&capture.Running();}
     void Draw(WidgetCanvas& canvas,float w,float h){
+        if(prefs.style==spectrum::Style::Ribbon){DrawRibbon(canvas,w,h);return;}
         const auto& bar=prefs.Current();
         const auto count=spectrum::BarCount(w,bar.barWidth,bar.barGap);
         if(count!=demand){demand=count;capture.SetDemand(count);}
@@ -103,8 +111,36 @@ struct SpectrumSession::Impl{
         else if(prefs.style==spectrum::Style::Waves)DrawSpectrumWaves(canvas,w,h,shown,bar);
         else DrawSpectrumBlocks(canvas,w,h,shown,bar);
     }
+    // 样式四：D3D11 离屏渲染薄纱丝带，读回的预乘 BGRA 帧拉伸到组件矩形。
+    bool DrawRibbon(WidgetCanvas& canvas,float w,float h){
+        if(!(w>0.f)||!(h>0.f))return false;
+        // 65 柱以上走 8192 点 FFT 档位：频率分辨率足够做出 8 个对数频段。
+        constexpr std::size_t ribbonDemand=65;
+        if(demand!=ribbonDemand){demand=ribbonDemand;capture.SetDemand(ribbonDemand);}
+        const HWND hwnd=window.Handle();
+        const UINT dpi=hwnd?GetDpiForWindow(hwnd):96u;
+        const double scale=static_cast<double>(dpi?dpi:96u)/96.0;
+        const unsigned pw=static_cast<unsigned>(std::max(1L,std::lround(static_cast<double>(w)*scale)));
+        const unsigned ph=static_cast<unsigned>(std::max(1L,std::lround(static_cast<double>(h)*scale)));
+        RibbonState state;
+        state.time=RibbonSeconds();
+        state.amp=ribbonAudio.Amp();
+        state.bands=ribbonAudio.Bands();
+        WidgetBitmap frame;
+        if(!ribbonRenderer.Render(pw,ph,state,false,frame))return false;
+        auto shared=std::make_shared<WidgetBitmap>(std::move(frame));
+        return canvas.ImageFrame(shared,{0,0,w,h},1.f,true);
+    }
+    float RibbonSeconds()const{
+        return std::chrono::duration<float>(std::chrono::steady_clock::now()-ribbonEpoch).count();
+    }
+    void ResetRibbonPlayback(){
+        ribbonAudio.Reset();ribbonSilent=false;
+        ribbonEpoch=std::chrono::steady_clock::now();
+    }
     void StopRuntime(){
         target=nullptr;capture.Stop();pending=false;shown.clear();
+        ribbonAudio.Reset();ribbonSilent=false;ribbonRenderer.Reset();demand=0;
         const auto hwnd=window.Handle();MSG message{};
         if(hwnd)while(PeekMessageW(&message,hwnd,NativeWidgetWindow::UpdateMessage,NativeWidgetWindow::UpdateMessage,PM_REMOVE)){}
         window.Stop();
@@ -134,6 +170,11 @@ struct SpectrumSession::Impl{
         if(next.window.enabled){
             const auto bounds=widget::Clamped(window.PreferredBounds(),WindowLimits);auto& w=next.window;
             w.x=bounds.x;w.y=bounds.y;w.placed=bounds.placed;w.width=bounds.width;w.height=bounds.height;
+        }
+        if(next.style!=previous.style){
+            // 进入/离开样式四：从头累积包络；不再使用时释放 D3D 资源。
+            ResetRibbonPlayback();
+            if(next.style!=spectrum::Style::Ribbon)ribbonRenderer.Reset();
         }
         if(!store.Save(path,next)){
             prefs=previous;const bool rollback=Runtime(previous);error=rollback?L"save":L"rollback";applying=false;return false;
@@ -178,6 +219,7 @@ struct SpectrumSession::Impl{
             case PageCommand::SpectrumStylePulse:next.style=spectrum::Style::Pulse;break;
             case PageCommand::SpectrumStyleBlocks:next.style=spectrum::Style::Blocks;break;
             case PageCommand::SpectrumStyleWaves:next.style=spectrum::Style::Waves;break;
+            case PageCommand::SpectrumStyleRibbon:next.style=spectrum::Style::Ribbon;break;
             case PageCommand::SpectrumMaterialNone:next.window.transparent=true;next.window.frosted=false;break;
             case PageCommand::SpectrumLiquidGlass:next.window.transparent=false;next.window.frosted=false;break;
             case PageCommand::SpectrumFrostedGlass:next.window.transparent=false;next.window.frosted=true;break;
@@ -211,7 +253,7 @@ struct SpectrumSession::Impl{
             return;
         }
         auto next=prefs;
-        if(command>=30&&command<=32)next.style=static_cast<spectrum::Style>(command-30);
+        if(command>=30&&command<=33)next.style=static_cast<spectrum::Style>(command-30);
         else if(command>=IceWidgetMenu::SpectrumWidthBase+spectrum::MinBarWidth&&
                 command<=IceWidgetMenu::SpectrumWidthBase+spectrum::MaxBarWidth)
             next.Current().barWidth=static_cast<int>(command-IceWidgetMenu::SpectrumWidthBase);
@@ -247,6 +289,25 @@ struct SpectrumSession::Impl{
         const auto now=std::chrono::steady_clock::now();
         const float seconds=last.time_since_epoch().count()?std::chrono::duration<float>(now-last).count():0.f;last=now;
         const auto frame=capture.Latest();
+        if(prefs.style==spectrum::Style::Ribbon){
+            bool energy=false;
+            const auto count=std::min(frame.left.size(),frame.right.size());
+            for(std::size_t i=0;i<count;++i){
+                if(frame.left[i]>1e-5f||frame.right[i]>1e-5f){energy=true;break;}
+            }
+            if(!count||!energy){
+                // 静音/无音频：归零并只画一次静止基线，随后不再请求重绘（停帧）。
+                if(!ribbonSilent){
+                    ribbonSilent=true;ribbonAudio.Reset();
+                    window.Paint();
+                }
+                return;
+            }
+            ribbonSilent=false;
+            ribbonAudio.Step(frame.left,frame.right,frame.sampleRate,std::min(seconds,.1f));
+            window.Paint();
+            return;
+        }
         const auto count=shown.size();
         std::vector<float> levels;
         if(!frame.levels.empty())levels=frame.levels;
@@ -263,6 +324,10 @@ struct SpectrumSession::Impl{
     LocalSettingsFileStore localFiles;spectrum::PreferencesStore store;spectrum::LoadedPreferences loaded;spectrum::Preferences prefs;
     std::vector<float> shown;spectrum::Motion motion;std::chrono::steady_clock::time_point last{};
     std::size_t demand=0;
+    // 样式四：丝带渲染器 + 音频包络 + 循环时间起点。
+    RibbonRenderer ribbonRenderer;RibbonAudioFollower ribbonAudio;
+    std::chrono::steady_clock::time_point ribbonEpoch=std::chrono::steady_clock::now();
+    bool ribbonSilent=false;
     bool stopped=false,applying=false;std::wstring error;
     std::atomic<HWND> target{nullptr};std::atomic<bool> pending{false};
     NativeWidgetWindow window;SpectrumCapture capture;

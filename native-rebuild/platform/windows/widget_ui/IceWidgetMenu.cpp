@@ -460,7 +460,8 @@ void AddSpectrumStyleItems(MenuState* state)
 	{
 		{ L"样式一", 30, MenuKind::SpectrumStyle, MenuIcon::None, false, state->timeStyle == 0 },
 		{ L"样式二", 31, MenuKind::SpectrumStyle, MenuIcon::None, false, state->timeStyle == 1 },
-		{ L"样式三", 32, MenuKind::SpectrumStyle, MenuIcon::None, false, state->timeStyle == 2 }
+		{ L"样式三", 32, MenuKind::SpectrumStyle, MenuIcon::None, false, state->timeStyle == 2 },
+		{ L"样式四", 33, MenuKind::SpectrumStyle, MenuIcon::None, false, state->timeStyle == 3 }
 	};
 }
 
@@ -1451,12 +1452,16 @@ UINT IceWidgetMenu::ShowSpectrum(HWND owner, POINT position, const lume::spectru
 	items = {
 		{ L"音频样式", 0, MenuKind::SpectrumStyle, MenuIcon::Color },
 		{ L"组件大小", 0, MenuKind::Size, MenuIcon::Size },
-		{ L"材质设置", 0, MenuKind::Material, MenuIcon::Material },
-		{ L"线条宽度", 0, MenuKind::SpectrumBar, MenuIcon::Size, false, false, true,
-			choices(SpectrumWidthBase, spectrum::MinBarWidth, spectrum::MaxBarWidth, bars.barWidth) },
-		{ L"线条间距", 0, MenuKind::SpectrumBar, MenuIcon::Size, false, false, true,
-			choices(SpectrumGapBase, spectrum::MinBarGap, spectrum::MaxBarGap, bars.barGap) }
+		{ L"材质设置", 0, MenuKind::Material, MenuIcon::Material }
 	};
+	// 样式四（薄纱丝带）的形态与线条参数全部内置，不提供宽度/间距调节。
+	if (preferences.style != spectrum::Style::Ribbon)
+		items.insert(items.end(), {
+			{ L"线条宽度", 0, MenuKind::SpectrumBar, MenuIcon::Size, false, false, true,
+				choices(SpectrumWidthBase, spectrum::MinBarWidth, spectrum::MaxBarWidth, bars.barWidth) },
+			{ L"线条间距", 0, MenuKind::SpectrumBar, MenuIcon::Size, false, false, true,
+				choices(SpectrumGapBase, spectrum::MinBarGap, spectrum::MaxBarGap, bars.barGap) }
+		});
 	if (preferences.style == spectrum::Style::Blocks)
 		items.push_back({L"组件颜色", IDM_LUME_WIDGET_COLOR, MenuKind::Root, MenuIcon::Color,
 			false, false, true, {}, static_cast<unsigned>(bars.color)});

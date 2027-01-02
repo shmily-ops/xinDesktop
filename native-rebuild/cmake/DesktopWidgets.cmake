@@ -83,6 +83,10 @@ target_link_libraries(lume-countdown-view PUBLIC lume-widget-window ${widget_cor
 lume_add_native_widget_library(lume-spectrum-view platform/windows/spectrum/spectrum_view.cpp)
 target_link_libraries(lume-spectrum-view PUBLIC lume-widget-ui ${widget_core})
 
+# 样式四（薄纱丝带声波）: offline D3D11 renderer, parameters fixed in C++.
+lume_add_native_widget_library(lume-spectrum-ribbon platform/windows/spectrum/ribbon_renderer.cpp)
+target_link_libraries(lume-spectrum-ribbon PUBLIC lume-widget-ui ${widget_core} PRIVATE d3d11 d3dcompiler dxgi)
+
 lume_add_native_widget_library(lume-weather-view platform/windows/weather/weather_view.cpp platform/windows/weather/weather_styles.cpp)
 target_sources(lume-weather-view INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/weather/weather_assets.rc")
 target_link_libraries(lume-weather-view PUBLIC lume-widget-ui ${widget_core})
@@ -136,7 +140,7 @@ lume_add_native_widget_library(lume-weather-session apps/shell/weather_session.c
 target_link_libraries(lume-weather-session PUBLIC lume-weather-view lume-weather-runtime lume-widget-window ${widget_platform} PRIVATE comctl32 shell32 advapi32)
 
 lume_add_native_widget_library(lume-spectrum-session apps/shell/spectrum_session.cpp)
-target_link_libraries(lume-spectrum-session PUBLIC lume-spectrum-view lume-spectrum-runtime lume-widget-window ${widget_platform} PRIVATE gdiplus)
+target_link_libraries(lume-spectrum-session PUBLIC lume-spectrum-view lume-spectrum-ribbon lume-spectrum-runtime lume-widget-window ${widget_platform} PRIVATE gdiplus)
 
 lume_add_native_widget_library(lume-almanac-session apps/shell/almanac_session.cpp)
 target_link_libraries(lume-almanac-session PUBLIC lume-almanac-view ${widget_platform})

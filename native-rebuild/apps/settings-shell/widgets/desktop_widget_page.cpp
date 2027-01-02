@@ -331,15 +331,20 @@ void DesktopWidgetPage::Builder::Spectrum() {
     Instance(C::SpectrumInstanceFirst, C::SpectrumInstanceLast);
     Group(Appearance, C::WidgetResetAppearance);
     Choice(Style, style, {{"pulse", Styles[0], C::SpectrumStylePulse},
-        {"blocks", Styles[1], C::SpectrumStyleBlocks}, {"waves", Styles[2], C::SpectrumStyleWaves}});
+        {"blocks", Styles[1], C::SpectrumStyleBlocks}, {"waves", Styles[2], C::SpectrumStyleWaves},
+        {"ribbon", Styles[3], C::SpectrumStyleRibbon}});
     Surface(C::SpectrumMaterialNone, C::SpectrumLiquidGlass, C::SpectrumFrostedGlass);
     Slider(Size, C::SpectrumSizeFirst, 50, 300, settings.value("scale", 100), Percent);
-    const bool pulse = style == "pulse", waves = style == "waves";
-    const auto bars = settings.value(style, Json::object());
-    Slider({L"线条宽度", L"線條寬度", L"Bar width"}, pulse ? C::SpectrumPulseBarWidthFirst :
-        waves ? C::SpectrumWavesBarWidthFirst : C::SpectrumBarWidthFirst, 2, 24, bars.value("barWidth", 9), Dips);
-    Slider({L"线条间距", L"線條間距", L"Bar spacing"}, pulse ? C::SpectrumPulseBarGapFirst :
-        waves ? C::SpectrumWavesBarGapFirst : C::SpectrumBarGapFirst, 0, 12, bars.value("barGap", 3), Dips);
+    // 样式四（薄纱丝带）的形态与线条参数全部内置，不提供线条宽度/间距调节。
+    const bool ribbon = style == "ribbon";
+    if (!ribbon) {
+        const bool pulse = style == "pulse", waves = style == "waves";
+        const auto bars = settings.value(style, Json::object());
+        Slider({L"线条宽度", L"線條寬度", L"Bar width"}, pulse ? C::SpectrumPulseBarWidthFirst :
+            waves ? C::SpectrumWavesBarWidthFirst : C::SpectrumBarWidthFirst, 2, 24, bars.value("barWidth", 9), Dips);
+        Slider({L"线条间距", L"線條間距", L"Bar spacing"}, pulse ? C::SpectrumPulseBarGapFirst :
+            waves ? C::SpectrumWavesBarGapFirst : C::SpectrumBarGapFirst, 0, 12, bars.value("barGap", 3), Dips);
+    }
     if (style == "blocks") Action(Color, C::SpectrumColor);
     Action({L"恢复当前样式默认设置", L"還原目前樣式預設值", L"Restore defaults for this style"}, C::SpectrumReset);
 }
