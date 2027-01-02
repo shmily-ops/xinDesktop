@@ -615,6 +615,17 @@ void PinnedRunningPreview() {
           "pinned running icon keeps its running program for activation and menus");
     Check(runningEditor == 0, "a running pinned app has exactly one icon and is not duplicated in the running section");
     Check(runningBrowser == 1, "an unpinned running app still appears in the running section");
+    const std::string icePath = "C:\\Program Files\\Lume\\IceShell.exe";
+    const auto branded = dock::DockItemsFor(shown, {pin}, mixed, identity, icePath, true, {}, {"editor.profile"});
+    const auto ice = std::find_if(branded.begin(), branded.end(), [](const dock::Item& item) {
+        return item.kind == dock::Kind::Lume;
+    });
+    Check(ice != branded.end() && ice->name == "Ice", "the Dock's own icon is labelled Ice");
+    const auto iceRunning = std::find_if(branded.begin(), branded.end(), [&](const dock::Item& item) {
+        return item.kind == dock::Kind::Running && item.path == icePath;
+    });
+    Check(iceRunning != branded.end() && iceRunning->name == "Ice",
+          "the running Ice manager entry is labelled Ice");
 }
 } // namespace
 

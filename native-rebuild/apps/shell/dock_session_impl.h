@@ -315,7 +315,7 @@ struct DockSession::Impl {
                     const HWND window = options.managerWindow();
                     std::vector<dock::ProgramWindow> result;
                     if (window && IsWindowVisible(window))
-                        result.push_back({target, "Lume", reinterpret_cast<std::uint64_t>(window), IsIconic(window) != FALSE});
+                        result.push_back({target, "Ice", reinterpret_cast<std::uint64_t>(window), IsIconic(window) != FALSE});
                     return result;
                 }
                 return dock_sources::ProgramWindowsFor(target, item.appId, item.kind == dock::Kind::Running ?
@@ -884,7 +884,7 @@ struct DockSession::Impl {
         // and collections on the left.
         const bool managerOpen = managerVisible && managerVisible();
         if (managerOpen && options.managerWindow && !lumePath.empty())
-            running.push_back({lumePath, "Lume", false, reinterpret_cast<std::uint64_t>(options.managerWindow())});
+            running.push_back({lumePath, "Ice", false, reinterpret_cast<std::uint64_t>(options.managerWindow())});
         auto next = dock::DockItemsFor(prefs, targets, running, pathKey, lumePath, managerOpen, collectionTargets, pinIds);
         for (auto& item : next)
             if (item.kind == dock::Kind::Lume) item.running = managerOpen;
