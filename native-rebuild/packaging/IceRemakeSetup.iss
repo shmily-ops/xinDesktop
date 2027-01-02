@@ -67,6 +67,11 @@ Type: files; Name: "{app}\midnight\LumeMidnight.exe"
 Type: files; Name: "{app}\midnight\ORIGIN.txt"
 Type: files; Name: "{app}\midnight\midnight.png"
 Type: dirifempty; Name: "{app}\midnight"
+Type: files; Name: "{app}\wallpaper-runtime\mpv.exe"
+Type: files; Name: "{app}\wallpaper-runtime\d3dcompiler_43.dll"
+Type: files; Name: "{app}\wallpaper-runtime\lume-mpv-stream.dll"
+Type: files; Name: "{app}\wallpaper-runtime\VALIDATION-ONLY.txt"
+Type: dirifempty; Name: "{app}\wallpaper-runtime"
 
 [Files]
 Source: "{#RemakeBin}\IceSetupShutdown.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -105,10 +110,11 @@ Source: "{#RemakeBin}\ui\assets\notifications\off-work-squidward.wav"; DestDir: 
 Source: "{#RemakeBin}\ui\assets\fonts\*"; DestDir: "{app}\ui\assets\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#RemakeBin}\ui\assets\factory-profile\*"; DestDir: "{app}\ui\assets\factory-profile"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#RemakeBin}\taskbar-runtime\*"; DestDir: "{app}\taskbar-runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#RemakeBin}\wallpaper-runtime\mpv.exe"; DestDir: "{app}\wallpaper-runtime"; Flags: ignoreversion
-Source: "{#RemakeBin}\wallpaper-runtime\d3dcompiler_43.dll"; DestDir: "{app}\wallpaper-runtime"; Flags: ignoreversion
-Source: "{#RemakeBin}\wallpaper-runtime\lume-mpv-stream.dll"; DestDir: "{app}\wallpaper-runtime"; Flags: ignoreversion
-Source: "{#RemakeBin}\wallpaper-runtime\VALIDATION-ONLY.txt"; DestDir: "{app}\wallpaper-runtime"; Flags: ignoreversion
+Source: "{#RemakeBin}\avcodec-63.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\avformat-63.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\avutil-61.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\swscale-10.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RemakeBin}\swresample-7.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 #ifdef SignedNotificationIdentity
 Source: "{#RemakeBin}\notification-identity\*"; DestDir: "{app}\notification-identity"; Flags: ignoreversion recursesubdirs createallsubdirs

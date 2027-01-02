@@ -2,7 +2,7 @@
 function Get-RemakeOwnedSigningFiles {
     @('IceShell.exe', 'IceSetupShutdown.exe', 'IceGlass.dll', 'IceIconHost.exe',
         'IceMinimizeHost32.exe', 'IceMinimizeHook32.dll', 'IceMinimizeHost64.exe',
-        'IceMinimizeHook64.dll', 'wallpaper-runtime\lume-mpv-stream.dll')
+        'IceMinimizeHook64.dll')
 }
 
 function Get-RemakeTaskbarEvidence {

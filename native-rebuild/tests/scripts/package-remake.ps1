@@ -87,10 +87,11 @@ $payload = @(
     'IceMinimizeHook64.dll'
     'IceMinimize.NOTICE.md'
     'IceMinimize.SOURCES.md'
-    'wallpaper-runtime\mpv.exe'
-    'wallpaper-runtime\d3dcompiler_43.dll'
-    'wallpaper-runtime\lume-mpv-stream.dll'
-    'wallpaper-runtime\VALIDATION-ONLY.txt'
+    'avcodec-63.dll'
+    'avformat-63.dll'
+    'avutil-61.dll'
+    'swscale-10.dll'
+    'swresample-7.dll'
 )
 $installerScript = Join-Path $source 'packaging\IceRemakeSetup.iss'
 $installerSource = Get-Content -LiteralPath $installerScript -Raw
@@ -125,7 +126,6 @@ $innounp = if ($env:LUME_INNOUNP) { $env:LUME_INNOUNP } else {
 foreach ($file in @($iscc, $innounp, $installerScript)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing packaging input: $file" }
 }
-& (Join-Path $PSScriptRoot 'stage-remake-wallpaper.ps1') -Bin $bin
 $payload += $taskbar.payloadFiles
 $desktopAssets = @(
     'dock\launchpad.png', 'dock\system-tray.png', 'dock\control-center.png', 'dock\recycle-bin.png'
@@ -321,16 +321,46 @@ foreach ($binary in @($setup, (Join-Path $extractedApp 'IceShell.exe'))) {
 if ($context) {
     Complete-RemakeSignedPackage -Setup $setup -ExtractedApp $extractedApp -Output $output         -Context $context -Records $signingRecords -Compiler $compiler
 }
-# Ensure the bundled player starts without relying on developer tools on PATH.
+# Ensure the bundled FFmpeg runtime loads without relying on developer tools on PATH.
+$ffmpegRuntime = @('avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swscale-10.dll', 'swresample-7.dll')
+foreach ($name in $ffmpegRuntime) {
+    if (-not (Test-Path -LiteralPath (Join-Path $extractedApp $name) -PathType Leaf)) {
+        throw "Missing extracted FFmpeg runtime: $name"
+    }
+}
+$probeScript = Join-Path $output 'probe-ffmpeg-runtime.ps1'
+@'
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class NativeProbe {
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr LoadLibraryW(string path);
+    [DllImport("kernel32")]
+    public static extern bool FreeLibrary(IntPtr handle);
+}
+"@
+$dir = $env:LUME_PROBE_DIR
+foreach ($name in @('avcodec-63.dll', 'avformat-63.dll', 'swscale-10.dll', 'swresample-7.dll')) {
+    $handle = [NativeProbe]::LoadLibraryW((Join-Path $dir $name))
+    if ($handle -eq [IntPtr]::Zero) {
+        throw "Failed to load $name (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))"
+    }
+    [void][NativeProbe]::FreeLibrary($handle)
+}
+'@ | Set-Content -LiteralPath $probeScript -Encoding utf8
+$probePowerShell = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
+if (!$probePowerShell) { $probePowerShell = (Get-Process -Id $PID).Path }
 $probe = [System.Diagnostics.ProcessStartInfo]::new()
-$probe.WorkingDirectory = Join-Path $extractedApp 'wallpaper-runtime'
-$probe.FileName = Join-Path $probe.WorkingDirectory 'mpv.exe'
-$probe.Arguments = '--no-config --version'
+$probe.WorkingDirectory = $extractedApp
+$probe.FileName = $probePowerShell
+$probe.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$probeScript`""
 $probe.UseShellExecute = $false
 $probe.CreateNoWindow = $true
-$probe.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
 $probe.RedirectStandardOutput = $true
 $probe.RedirectStandardError = $true
+$probe.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+$probe.EnvironmentVariables['LUME_PROBE_DIR'] = $extractedApp
 $player = [System.Diagnostics.Process]::Start($probe)
 try {
     $stdout = $player.StandardOutput.ReadToEndAsync()
@@ -338,11 +368,11 @@ try {
     if (-not $player.WaitForExit(20000)) {
         $player.Kill()
         $player.WaitForExit()
-        throw 'Packaged wallpaper runtime probe timed out.'
+        throw 'Packaged FFmpeg runtime probe timed out.'
     }
     ($stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()) |
-        Set-Content -LiteralPath (Join-Path $output 'clean-path-wallpaper-runtime.txt') -Encoding utf8
-    if ($player.ExitCode -ne 0) { throw 'Packaged wallpaper runtime probe failed.' }
+        Set-Content -LiteralPath (Join-Path $output 'clean-path-ffmpeg-runtime.txt') -Encoding utf8
+    if ($player.ExitCode -ne 0) { throw 'Packaged FFmpeg runtime probe failed.' }
 } finally { $player.Dispose() }
 $result = [pscustomobject]@{
     installer = $setup
