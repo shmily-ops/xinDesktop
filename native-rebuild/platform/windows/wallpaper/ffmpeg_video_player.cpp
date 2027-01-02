@@ -28,6 +28,13 @@
 
 #if defined(_MSC_VER)
 #include <delayimp.h>
+#pragma comment(linker, "/DELAYLOAD:avcodec-63.dll")
+#pragma comment(linker, "/DELAYLOAD:avformat-63.dll")
+#pragma comment(linker, "/DELAYLOAD:avutil-61.dll")
+#pragma comment(linker, "/DELAYLOAD:swscale-10.dll")
+#pragma comment(linker, "/DELAYLOAD:swresample-7.dll")
+#pragma comment(linker, "/DELAY:UNLOAD")
+#pragma comment(lib, "delayimp.lib")
 #endif
 
 extern "C" {
