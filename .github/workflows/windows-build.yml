@@ -93,9 +93,8 @@ jobs:
           cmake --build --preset settings-shell --parallel 4 --target lume-ci-tests || exit /b 1
           ctest --preset settings-shell --no-tests=error --output-on-failure -L ci
           if errorlevel 1 (
-            set "BUILD=..\build-artifacts\native-rebuild\settings-shell"
-            dumpbin /imports "%BUILD%\lume-ffmpeg-runtime-test.exe" > "%BUILD%\ffmpeg-test-imports.txt" 2>&1
-            findstr /i "DELAYLOAD" "%BUILD%\build.ninja" >> "%BUILD%\ffmpeg-test-imports.txt" 2>&1
+            dumpbin /imports "..\build-artifacts\native-rebuild\settings-shell\lume-ffmpeg-runtime-test.exe" > "..\build-artifacts\native-rebuild\settings-shell\ffmpeg-test-imports.txt" 2>&1
+            findstr /i "DELAYLOAD" "..\build-artifacts\native-rebuild\settings-shell\build.ninja" >> "..\build-artifacts\native-rebuild\settings-shell\ffmpeg-test-imports.txt" 2>&1
             exit /b 1
           )
       - name: Report unit test failures as CI annotations
