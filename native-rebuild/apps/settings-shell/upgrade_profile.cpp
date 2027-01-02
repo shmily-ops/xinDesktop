@@ -9,6 +9,8 @@
 #include "core/dock/dock_model.h"
 #include "core/menu_bar/menu_bar.h"
 #include "core/taskbar/taskbar_store.h"
+#include "core/wallpaper/default_profile.h"
+#include "core/wallpaper/wallpaper_id_policy.h"
 #include "core/widget/widget_preferences.h"
 #include "vendor/nlohmann/json.hpp"
 #include <windows.h>
@@ -490,6 +492,88 @@ bool ApplyDesktopDefaults120(const fs::path& settingsRoot, UpgradeProfileResult&
         }
         if (ok) WriteNew(complete, "1");
         return ok;
+    } catch (...) { return false; }
+}
+bool InstallFactoryProfile(const fs::path& settingsRoot, const fs::path& wallpaperRoot,
+                           const fs::path& factoryRoot) noexcept {
+    try {
+        const auto root = Absolute(settingsRoot);
+        const auto wallpapers = Absolute(wallpaperRoot);
+        const auto factory = Absolute(factoryRoot);
+        // Only brand-new profiles receive packaged defaults. Upgrades, existing
+        // installs and profiles copied from an older preview keep their data.
+        for (const auto* name : {L"application-settings.json", L"dock.json", L"materials.json",
+                 L"dynamic-island.json", L"dynamic-island-display.json", L"desktop-clock.json",
+                 L"desktop-icons.json", L"menu-bar.json", L"taskbar.json"}) {
+            if (Exists(root / name)) return false;
+        }
+        for (const auto* name : {L"library.json", L"preferences.json"}) {
+            if (Exists(wallpapers / name)) return false;
+        }
+        const auto templateSettings = factory / L"Settings";
+        const auto manifestFile = factory / L"Wallpapers" / L"default-wallpaper.json";
+        if (!Exists(templateSettings) || !Exists(manifestFile)) return false;
+        const auto manifest = Object(Read(manifestFile, 65536), 65536);
+        const auto id = manifest.at("id").get<std::string>();
+        const auto title = manifest.at("title").get<std::string>();
+        const auto file = manifest.at("file").get<std::string>();
+        const auto kind = manifest.at("kind").get<std::string>();
+        const auto size = manifest.at("sizeBytes").get<std::uint64_t>();
+        const auto width = manifest.value("width", 0u);
+        const auto height = manifest.value("height", 0u);
+        if (!wallpaper::IsSafeWallpaperId(id) || id != wallpaper::BuiltinForestSnowId ||
+            title.empty() || title.size() > 512 || (kind != "video" && kind != "image") ||
+            file.empty() || file.find_first_of("/\\:\0", 0, 4) != std::string::npos || size == 0)
+            return false;
+        const auto sourceVideo = factory / L"Wallpapers" / L"media" / fs::u8path(file);
+        const auto targetVideo = wallpapers / L"media" / fs::u8path(file);
+        if (!Exists(sourceVideo) || Exists(targetVideo)) return false;
+        std::error_code ec;
+        if (fs::file_size(sourceVideo, ec) != size || ec) return false;
+
+        // Validate every template source before writing anything, so a broken
+        // package leaves the profile to the built-in defaults instead.
+        struct Entry { fs::path source, target; };
+        std::vector<Entry> entries;
+        for (fs::recursive_directory_iterator it(templateSettings), end; it != end; ++it) {
+            const auto attr = GetFileAttributesW(it->path().c_str());
+            if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT))
+                return false;
+            if (attr & FILE_ATTRIBUTE_DIRECTORY) continue;
+            if (!it->is_regular_file()) return false;
+            const auto relative = it->path().lexically_relative(templateSettings);
+            entries.push_back({it->path(), root / relative});
+        }
+        if (entries.empty()) return false;
+        for (const auto& entry : entries) if (Exists(entry.target)) return false;
+
+        Directory(wallpapers / L"media", true);
+        if (!CopyFileW(sourceVideo.c_str(), targetVideo.c_str(), TRUE)) throw std::runtime_error("copy");
+        if (fs::file_size(targetVideo, ec) != size || ec) return false;
+        for (const auto& entry : entries) {
+            Directory(entry.target.parent_path(), true);
+            if (!CopyFileW(entry.source.c_str(), entry.target.c_str(), TRUE))
+                throw std::runtime_error("copy");
+        }
+        // Match the markers written by the default-reset passes so neither the
+        // shell defaults nor the widget store overwrites the factory choices.
+        WriteNew(root / L"desktop-defaults-120-v1-shell" / L"complete", "1");
+        WriteNew(root / L"Widgets" / L"desktop-defaults-120-v1" / L"complete", "1\n");
+
+        Json item = Json::object();
+        item["id"] = id; item["title"] = title; item["kind"] = kind;
+        item["thumbnailUrl"] = ""; item["downloadUrl"] = "";
+        item["width"] = width; item["height"] = height;
+        item["sizeBytes"] = size; item["sha256"] = "";
+        Json record = Json::object();
+        record["item"] = item; record["file"] = file;
+        record["imported"] = true; record["protectedMedia"] = false;
+        Json library = Json::object();
+        library["version"] = 1; library["items"] = Json::array({record});
+        WriteNew(wallpapers / L"library.json", library.dump(2));
+        WriteNew(wallpapers / L"default-wallpaper-pending.json",
+            Json{{"version", 1}, {"id", id}}.dump());
+        return true;
     } catch (...) { return false; }
 }
 UpgradeProfileResult PrepareUpgradeProfile(const UpgradeProfilePaths& paths) noexcept {

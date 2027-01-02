@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "builtin-forest-snow",
+  "title": "森雪",
+  "file": "forest-snow.mp4",
+  "kind": "video",
+  "sizeBytes": 72521358,
+  "width": 3840,
+  "height": 2160,
+  "sourceUrl": "https://static.lumedesktop.com/lume/wallpapers/official/videos/animated-forest-snow-4k.mp4",
+  "sha256": "4590bed8ae30f875b8e5e62f080d742c6ba078bcafa8ff0afaf3985273a4d147"
+}

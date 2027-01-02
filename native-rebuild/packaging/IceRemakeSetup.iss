@@ -103,6 +103,7 @@ Source: "{#RemakeBin}\ui\assets\moments\cover.jpg"; DestDir: "{app}\ui\assets\mo
 Source: "{#RemakeBin}\ui\assets\notifications\*.png"; DestDir: "{app}\ui\assets\notifications"; Flags: ignoreversion
 Source: "{#RemakeBin}\ui\assets\notifications\off-work-squidward.wav"; DestDir: "{app}\ui\assets\notifications"; Flags: ignoreversion
 Source: "{#RemakeBin}\ui\assets\fonts\*"; DestDir: "{app}\ui\assets\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#RemakeBin}\ui\assets\factory-profile\*"; DestDir: "{app}\ui\assets\factory-profile"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#RemakeBin}\taskbar-runtime\*"; DestDir: "{app}\taskbar-runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#RemakeBin}\wallpaper-runtime\mpv.exe"; DestDir: "{app}\wallpaper-runtime"; Flags: ignoreversion
 Source: "{#RemakeBin}\wallpaper-runtime\d3dcompiler_43.dll"; DestDir: "{app}\wallpaper-runtime"; Flags: ignoreversion

@@ -40,4 +40,12 @@ UpgradeProfileResult PrepareUpgradeProfile(const UpgradeProfilePaths&) noexcept;
 // Apply only after legacy import and before constructing the desktop sessions.
 // Completed files are independent: a failed file must not reset the others again.
 bool ApplyDesktopDefaults120(const std::filesystem::path& settingsRoot, UpgradeProfileResult& profile) noexcept;
+
+// Install the packaged factory profile into a brand-new profile. Existing
+// profiles (including upgrades) are never touched. Returns true when the
+// profile was populated, in which case desktop-defaults markers are written so
+// the reset passes leave the factory choices intact.
+bool InstallFactoryProfile(const std::filesystem::path& settingsRoot,
+                            const std::filesystem::path& wallpaperRoot,
+                            const std::filesystem::path& factoryRoot) noexcept;
 }

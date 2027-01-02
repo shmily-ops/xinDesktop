@@ -60,6 +60,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         upgradeProfile = lume::remake::PrepareUpgradeProfile({
             std::filesystem::u8path(legacyRoots.settings), currentSettings, {}, {}, false, false,
             privateSettings});
+        lume::remake::InstallFactoryProfile(currentSettings, userStorage.Directory(true),
+            program / L"ui" / L"assets" / L"factory-profile");
         std::optional<bool> savedAutostart;
         lume::platform::windows::LocalSettingsFileStore startupFiles;
         std::string startupPreferences;

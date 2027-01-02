@@ -170,6 +170,49 @@ foreach ($name in $clockFonts) {
     }
     $payload += "ui\assets\fonts\$name"
 }
+$factoryOriginal = Join-Path $source 'ui\assets\factory-profile'
+$factoryStaged = Join-Path $bin 'ui\assets\factory-profile'
+if (Test-Path -LiteralPath $factoryStaged) {
+    Remove-Item -LiteralPath $factoryStaged -Recurse -Force
+}
+foreach ($file in Get-ChildItem -LiteralPath $factoryOriginal -Recurse -File) {
+    $relative = $file.FullName.Substring($factoryOriginal.Length + 1)
+    if ($relative -like 'Wallpapers\media\*') { continue }
+    $target = Join-Path $factoryStaged $relative
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force
+    Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+    if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne
+        (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash) {
+        throw "Factory profile staging differs from source: $relative"
+    }
+}
+$factoryManifest = Get-Content -LiteralPath (Join-Path $factoryOriginal 'Wallpapers\default-wallpaper.json') -Raw | ConvertFrom-Json
+$factoryVideo = Join-Path $factoryStaged ("Wallpapers\media\{0}" -f $factoryManifest.file)
+$null = New-Item -ItemType Directory -Path (Split-Path -Parent $factoryVideo) -Force
+$factorySourceVideo = Join-Path $factoryOriginal ("Wallpapers\media\{0}" -f $factoryManifest.file)
+$haveFactoryVideo = (Test-Path -LiteralPath $factoryVideo -PathType Leaf) -and
+    ((Get-FileHash -LiteralPath $factoryVideo -Algorithm SHA256).Hash -eq $factoryManifest.sha256) -and
+    ((Get-Item -LiteralPath $factoryVideo).Length -eq [long]$factoryManifest.sizeBytes)
+if (-not $haveFactoryVideo -and (Test-Path -LiteralPath $factorySourceVideo -PathType Leaf) -and
+    ((Get-FileHash -LiteralPath $factorySourceVideo -Algorithm SHA256).Hash -eq $factoryManifest.sha256) -and
+    ((Get-Item -LiteralPath $factorySourceVideo).Length -eq [long]$factoryManifest.sizeBytes)) {
+    Copy-Item -LiteralPath $factorySourceVideo -Destination $factoryVideo -Force
+    $haveFactoryVideo = $true
+}
+if (-not $haveFactoryVideo) {
+    $factoryDownload = "$factoryVideo.download"
+    if (Test-Path -LiteralPath $factoryDownload) { Remove-Item -LiteralPath $factoryDownload -Force }
+    Invoke-WebRequest -Uri $factoryManifest.sourceUrl -OutFile $factoryDownload
+    if ((Get-Item -LiteralPath $factoryDownload).Length -ne [long]$factoryManifest.sizeBytes -or
+        (Get-FileHash -LiteralPath $factoryDownload -Algorithm SHA256).Hash -ne $factoryManifest.sha256) {
+        throw "Downloaded default wallpaper does not match its pinned hash."
+    }
+    Move-Item -LiteralPath $factoryDownload -Destination $factoryVideo -Force
+}
+foreach ($file in Get-ChildItem -LiteralPath $factoryStaged -Recurse -File) {
+    $relative = $file.FullName.Substring($bin.Length + 1)
+    $payload += $relative
+}
 $stage = Join-Path $output 'stage'
 New-RemakeSignedStage -Source $source -Bin $bin -Stage $stage -Payload $payload     -Context $context -Records $signingRecords -Output $output -MakeAppxPath $MakeAppxPath | Out-Host
 foreach ($archive in $localArchives) {

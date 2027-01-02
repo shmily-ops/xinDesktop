@@ -1,0 +1,13 @@
+{
+  "preferences": {
+    "allDisplays": true,
+    "applicationMenus": true,
+    "enabled": true,
+    "hideFullscreen": true,
+    "material": "frosted",
+    "reserveWorkArea": true,
+    "wallpaperShortcut": true,
+    "widgetShortcut": true
+  },
+  "version": 4
+}

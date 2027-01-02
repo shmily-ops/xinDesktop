@@ -6,6 +6,8 @@
 #include "core/wallpaper/visibility_policy.h"
 #include "core/wallpaper/favorites.h"
 #include "core/wallpaper/playback_preferences.h"
+#include "core/wallpaper/default_profile.h"
+#include "core/wallpaper/wallpaper_id_policy.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/mpv_process_controller.h"
@@ -651,6 +653,29 @@ struct WallpaperSession::Impl {
             return;
         }
         loadStatus = "loaded";
+    }
+    void ApplyPendingDefaultWallpaper() {
+        if (!writable) return;
+        const auto marker = fs::u8path(options.root) / lume::wallpaper::DefaultWallpaperPendingFile;
+        std::error_code ec;
+        if (!fs::is_regular_file(marker, ec)) return;
+        std::string bytes;
+        if (!files.ReadBounded(marker.u8string(), 4096, bytes)) { fs::remove(marker, ec); return; }
+        std::string id;
+        try {
+            const auto document = Json::parse(bytes);
+            if (document.is_object()) id = document.value("id", std::string{});
+        } catch (...) {}
+        fs::remove(marker, ec); // Consume the one-shot marker even if the package is stale.
+        if (!lume::wallpaper::IsSafeWallpaperId(id)) return;
+        if (!preferences.displays.empty()) return; // Never override saved playback choices.
+        const auto entry = library.Find(id);
+        if (!entry || !Present(*entry)) return;
+        lume::wallpaper::PlaybackPreferences next;
+        next.pauseFullscreen = preferences.pauseFullscreen;
+        for (const auto& display : displays)
+            next.displays.push_back({display.id, id, false, 0, true});
+        if (!next.displays.empty()) Save(next);
     }
     static LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM w,LPARAM l) {
         auto self=reinterpret_cast<Impl*>(GetWindowLongPtrW(window,GWLP_USERDATA));
@@ -2403,6 +2428,7 @@ struct WallpaperSession::Impl {
         // online catalog cache (megabytes of JSON) is for the manager page.
         displays=EnumerateMpvDisplays();desktopWaitUntil=GetTickCount64()+DesktopWaitMs;
         MigrateLegacyDisplayPreferences();
+        ApplyPendingDefaultWallpaper();
         for(const auto& pref:preferences.displays) {
             if(stopping)break;
             if(std::any_of(displays.begin(),displays.end(),[&](const auto& d){return d.id==pref.display;})) {

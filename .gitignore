@@ -1,5 +1,6 @@
 /build-artifacts/
 /native-rebuild/ui/assets/fonts/
+/native-rebuild/ui/assets/factory-profile/Wallpapers/media/
 *.pfx
 *.p12
 *.key

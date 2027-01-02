@@ -1,0 +1,40 @@
+{
+  "corners": {
+    "clock": 0.0
+  },
+  "profile": {
+    "blurEdge": true,
+    "blurRadius": 1.0,
+    "darkEdgeFactor": 30.0,
+    "darkEdgeFade": 67.0,
+    "darkEdgeLighting": 25.0,
+    "darkEdgeRange": 75.0,
+    "darkEdgeSoftness": 0.0,
+    "darkEdgeWidth": 1.0,
+    "fresnelFactor": 20.0,
+    "fresnelHardness": 20.0,
+    "fresnelRange": 30.0,
+    "frostBlur": 60.0,
+    "frostBrightness": 50.0,
+    "frostTint": 70.0,
+    "glareAngle": 0.0,
+    "glareConvergence": 50.0,
+    "glareFactor": 90.0,
+    "glareHardness": 20.0,
+    "glareOppositeFactor": 80.0,
+    "glareRange": 20.0,
+    "refDispersion": 7.0,
+    "refDistance": 0.05,
+    "refFactor": 1.4,
+    "refThickness": 20.0,
+    "shadowExpand": 25.0,
+    "shadowFactor": 15.0,
+    "shadowX": 0.0,
+    "shadowY": -10.0,
+    "tintAlpha": 0.0,
+    "tintBlue": 255.0,
+    "tintGreen": 255.0,
+    "tintRed": 255.0
+  },
+  "version": 1
+}

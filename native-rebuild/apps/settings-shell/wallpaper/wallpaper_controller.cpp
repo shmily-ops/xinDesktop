@@ -4,6 +4,7 @@
 #include "core/wallpaper/favorites.h"
 #include "core/wallpaper/playback_preferences.h"
 #include "core/wallpaper/weather_effect.h"
+#include "core/wallpaper/default_profile.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/text_util.h"
@@ -339,7 +340,8 @@ bool WallpaperController::Initialize(HINSTANCE instance, HWND owner, std::string
         // request. Only saved playback or unfinished desktop restoration needs it.
         const auto saved = wallpaper::PlaybackPreferencesStore(self.files).Load(
             (directory / "preferences.json").u8string());
-        if (!saved.value.displays.empty()) return self.Start();
+        if (!saved.value.displays.empty() ||
+            fs::exists(directory / lume::wallpaper::DefaultWallpaperPendingFile)) return self.Start();
         std::error_code ec;
         if (saved.status == "loaded" && fs::file_size(self.legacy.frameRoot / L"frames.json", ec) > 2 && !ec)
             return self.Start();
