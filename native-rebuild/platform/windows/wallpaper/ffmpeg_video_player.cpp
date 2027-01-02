@@ -241,6 +241,8 @@ bool UnloadFfmpegRuntime() {
 #define avio_alloc_context RuntimeApi().avio_alloc_context
 #define avio_context_free RuntimeApi().avio_context_free
 
+namespace {
+
 using Microsoft::WRL::ComPtr;
 
 struct PipeSource {
