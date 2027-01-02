@@ -23,8 +23,10 @@ add_library(lume-wallpaper-platform STATIC
   platform/windows/wallpaper/weather_effect_renderer.cpp
   platform/windows/wallpaper/download.cpp)
 target_compile_definitions(lume-wallpaper-platform PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-# FFmpeg shared development package (headers + import libraries + DLLs),
-# staged by CI at build-artifacts/native-rebuild/ffmpeg-dev.
+# FFmpeg shared development package (headers + DLLs), staged by CI at
+# build-artifacts/native-rebuild/ffmpeg-dev. The player binds FFmpeg exports
+# dynamically with LoadLibrary/GetProcAddress so IceShell does not import or
+# load any FFmpeg DLL until a video wallpaper starts.
 set(LUME_FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../build-artifacts/native-rebuild/ffmpeg-dev" CACHE PATH
   "FFmpeg shared development package root (include/, lib/, bin/)")
 if(NOT EXISTS "${LUME_FFMPEG_ROOT}/lib/avcodec.lib" OR NOT EXISTS "${LUME_FFMPEG_ROOT}/include/libavcodec/avcodec.h")
@@ -37,20 +39,7 @@ add_custom_target(lume-ffmpeg-runtime ALL
   COMMENT "Copying FFmpeg runtime DLLs beside IceShell")
 target_link_libraries(lume-wallpaper-platform PUBLIC lume-wallpaper-core lume-widget-platform lume-wallpaper-static-image
   PRIVATE user32 gdi32 ws2_32 bcrypt crypt32 winhttp dwmapi ole32 advapi32 uuid shell32
-          d3d11 dxgi dcomp d3dcompiler
-          "${LUME_FFMPEG_ROOT}/lib/avcodec.lib" "${LUME_FFMPEG_ROOT}/lib/avformat.lib"
-          "${LUME_FFMPEG_ROOT}/lib/avutil.lib" "${LUME_FFMPEG_ROOT}/lib/swscale.lib"
-          "${LUME_FFMPEG_ROOT}/lib/swresample.lib")
-if(MSVC)
-  # Keep FFmpeg out of the process while no video wallpaper is playing.
-  foreach(dll IN ITEMS avcodec-63.dll avformat-63.dll avutil-61.dll swscale-10.dll swresample-7.dll)
-    target_link_options(lume-wallpaper-platform INTERFACE "/DELAYLOAD:${dll}")
-  endforeach()
-  # /DELAY:UNLOAD lets the player unload the modules after the last video stops;
-  # /IGNORE:4199 avoids warnings for test binaries that do not import FFmpeg.
-  target_link_options(lume-wallpaper-platform INTERFACE "/DELAY:UNLOAD" "/IGNORE:4199")
-  target_link_libraries(lume-wallpaper-platform PUBLIC delayimp)
-endif()
+          d3d11 dxgi dcomp d3dcompiler)
 add_dependencies(lume-wallpaper-platform lume-ffmpeg-runtime)
 lume_enable_native_warnings(lume-wallpaper-platform)
 

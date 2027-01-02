@@ -26,17 +26,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(_MSC_VER)
-#include <delayimp.h>
-#pragma comment(linker, "/DELAYLOAD:avcodec-63.dll")
-#pragma comment(linker, "/DELAYLOAD:avformat-63.dll")
-#pragma comment(linker, "/DELAYLOAD:avutil-61.dll")
-#pragma comment(linker, "/DELAYLOAD:swscale-10.dll")
-#pragma comment(linker, "/DELAYLOAD:swresample-7.dll")
-#pragma comment(linker, "/DELAY:UNLOAD")
-#pragma comment(lib, "delayimp.lib")
-#endif
-
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -52,6 +41,205 @@ extern "C" {
 
 namespace lume::platform::windows::wallpaper {
 namespace {
+
+enum class FfmpegLibrary : int {
+    avutil = 0,
+    swresample,
+    swscale,
+    avcodec,
+    avformat,
+    count
+};
+
+constexpr const wchar_t* kFfmpegLibraryNames[] = {
+    L"avutil-61.dll", L"swresample-7.dll", L"swscale-10.dll", L"avcodec-63.dll", L"avformat-63.dll"
+};
+
+// FFmpeg's Windows headers do not mark functions dllimport, so its import
+// libraries emit data imports that /DELAYLOAD cannot defer. Bind the small set
+// of entry points we use explicitly and keep the DLLs out of the process until
+// a video wallpaper actually needs them.
+#define LUME_FFMPEG_FUNCTION_LIST(X) \
+    X(av_buffer_ref, avutil) \
+    X(av_buffer_unref, avutil) \
+    X(av_dict_free, avutil) \
+    X(av_dict_set, avutil) \
+    X(av_frame_alloc, avutil) \
+    X(av_frame_free, avutil) \
+    X(av_free, avutil) \
+    X(av_freep, avutil) \
+    X(av_hwdevice_ctx_alloc, avutil) \
+    X(av_hwdevice_ctx_init, avutil) \
+    X(av_log_set_level, avutil) \
+    X(av_malloc, avutil) \
+    X(av_strerror, avutil) \
+    X(avutil_version, avutil) \
+    X(swresample_version, swresample) \
+    X(sws_freeContext, swscale) \
+    X(sws_getContext, swscale) \
+    X(sws_scale, swscale) \
+    X(swscale_version, swscale) \
+    X(av_packet_alloc, avcodec) \
+    X(av_packet_free, avcodec) \
+    X(av_packet_unref, avcodec) \
+    X(avcodec_alloc_context3, avcodec) \
+    X(avcodec_flush_buffers, avcodec) \
+    X(avcodec_free_context, avcodec) \
+    X(avcodec_open2, avcodec) \
+    X(avcodec_parameters_to_context, avcodec) \
+    X(avcodec_receive_frame, avcodec) \
+    X(avcodec_send_packet, avcodec) \
+    X(avcodec_version, avcodec) \
+    X(av_find_best_stream, avformat) \
+    X(av_guess_frame_rate, avformat) \
+    X(av_read_frame, avformat) \
+    X(av_seek_frame, avformat) \
+    X(avformat_alloc_context, avformat) \
+    X(avformat_close_input, avformat) \
+    X(avformat_find_stream_info, avformat) \
+    X(avformat_open_input, avformat) \
+    X(avformat_seek_file, avformat) \
+    X(avformat_version, avformat) \
+    X(avio_alloc_context, avformat) \
+    X(avio_context_free, avformat)
+
+struct FfmpegApi {
+    HMODULE modules[static_cast<int>(FfmpegLibrary::count)]{};
+#define LUME_FFMPEG_DECLARE_FIELD(name, library) decltype(&::name) name = nullptr;
+    LUME_FFMPEG_FUNCTION_LIST(LUME_FFMPEG_DECLARE_FIELD)
+#undef LUME_FFMPEG_DECLARE_FIELD
+};
+
+FfmpegApi& RuntimeApi() {
+    static FfmpegApi api;
+    return api;
+}
+
+void ReleaseFfmpegModules(FfmpegApi& api) {
+    // Parents before dependencies so every import edge is released.
+    constexpr int kUnloadOrder[] = {
+        static_cast<int>(FfmpegLibrary::avformat),
+        static_cast<int>(FfmpegLibrary::avcodec),
+        static_cast<int>(FfmpegLibrary::swscale),
+        static_cast<int>(FfmpegLibrary::swresample),
+        static_cast<int>(FfmpegLibrary::avutil),
+    };
+    for (const int index : kUnloadOrder) {
+        if (api.modules[index]) {
+            FreeLibrary(api.modules[index]);
+            api.modules[index] = nullptr;
+        }
+    }
+#define LUME_FFMPEG_CLEAR_FIELD(name, library) api.name = nullptr;
+    LUME_FFMPEG_FUNCTION_LIST(LUME_FFMPEG_CLEAR_FIELD)
+#undef LUME_FFMPEG_CLEAR_FIELD
+}
+
+std::wstring RuntimeDirectory() {
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length == 0) return {};
+        if (length < path.size()) {
+            path.resize(length);
+            break;
+        }
+        path.resize(path.size() * 2);
+    }
+    const auto slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return {};
+    return path.substr(0, slash + 1);
+}
+
+}  // namespace
+
+bool FfmpegRuntimeLoaded() {
+    for (const auto* name : kFfmpegLibraryNames) {
+        if (GetModuleHandleW(name)) return true;
+    }
+    return false;
+}
+
+bool LoadFfmpegRuntime() {
+    FfmpegApi& api = RuntimeApi();
+    if (api.modules[static_cast<int>(FfmpegLibrary::avutil)]) return true;
+    const std::wstring directory = RuntimeDirectory();
+    if (directory.empty()) return false;
+    for (int index = 0; index < static_cast<int>(FfmpegLibrary::count); ++index) {
+        const std::wstring path = directory + kFfmpegLibraryNames[index];
+        api.modules[index] = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if (!api.modules[index]) {
+            ReleaseFfmpegModules(api);
+            return false;
+        }
+    }
+    bool ok = true;
+#define LUME_FFMPEG_RESOLVE_FIELD(name, library) \
+    api.name = reinterpret_cast<decltype(&::name)>(GetProcAddress( \
+        api.modules[static_cast<int>(FfmpegLibrary::library)], #name)); \
+    if (!api.name) ok = false;
+    LUME_FFMPEG_FUNCTION_LIST(LUME_FFMPEG_RESOLVE_FIELD)
+#undef LUME_FFMPEG_RESOLVE_FIELD
+    if (ok) {
+        ok = api.avutil_version() > 0 && api.avcodec_version() > 0 &&
+            api.avformat_version() > 0 && api.swscale_version() > 0 &&
+            api.swresample_version() > 0;
+    }
+    if (!ok) {
+        ReleaseFfmpegModules(api);
+        return false;
+    }
+    return true;
+}
+
+bool UnloadFfmpegRuntime() {
+    ReleaseFfmpegModules(RuntimeApi());
+    return !FfmpegRuntimeLoaded();
+}
+
+#undef LUME_FFMPEG_FUNCTION_LIST
+#define av_buffer_ref RuntimeApi().av_buffer_ref
+#define av_buffer_unref RuntimeApi().av_buffer_unref
+#define av_dict_free RuntimeApi().av_dict_free
+#define av_dict_set RuntimeApi().av_dict_set
+#define av_frame_alloc RuntimeApi().av_frame_alloc
+#define av_frame_free RuntimeApi().av_frame_free
+#define av_free RuntimeApi().av_free
+#define av_freep RuntimeApi().av_freep
+#define av_hwdevice_ctx_alloc RuntimeApi().av_hwdevice_ctx_alloc
+#define av_hwdevice_ctx_init RuntimeApi().av_hwdevice_ctx_init
+#define av_log_set_level RuntimeApi().av_log_set_level
+#define av_malloc RuntimeApi().av_malloc
+#define av_strerror RuntimeApi().av_strerror
+#define avutil_version RuntimeApi().avutil_version
+#define swresample_version RuntimeApi().swresample_version
+#define sws_freeContext RuntimeApi().sws_freeContext
+#define sws_getContext RuntimeApi().sws_getContext
+#define sws_scale RuntimeApi().sws_scale
+#define swscale_version RuntimeApi().swscale_version
+#define av_packet_alloc RuntimeApi().av_packet_alloc
+#define av_packet_free RuntimeApi().av_packet_free
+#define av_packet_unref RuntimeApi().av_packet_unref
+#define avcodec_alloc_context3 RuntimeApi().avcodec_alloc_context3
+#define avcodec_flush_buffers RuntimeApi().avcodec_flush_buffers
+#define avcodec_free_context RuntimeApi().avcodec_free_context
+#define avcodec_open2 RuntimeApi().avcodec_open2
+#define avcodec_parameters_to_context RuntimeApi().avcodec_parameters_to_context
+#define avcodec_receive_frame RuntimeApi().avcodec_receive_frame
+#define avcodec_send_packet RuntimeApi().avcodec_send_packet
+#define avcodec_version RuntimeApi().avcodec_version
+#define av_find_best_stream RuntimeApi().av_find_best_stream
+#define av_guess_frame_rate RuntimeApi().av_guess_frame_rate
+#define av_read_frame RuntimeApi().av_read_frame
+#define av_seek_frame RuntimeApi().av_seek_frame
+#define avformat_alloc_context RuntimeApi().avformat_alloc_context
+#define avformat_close_input RuntimeApi().avformat_close_input
+#define avformat_find_stream_info RuntimeApi().avformat_find_stream_info
+#define avformat_open_input RuntimeApi().avformat_open_input
+#define avformat_seek_file RuntimeApi().avformat_seek_file
+#define avformat_version RuntimeApi().avformat_version
+#define avio_alloc_context RuntimeApi().avio_alloc_context
+#define avio_context_free RuntimeApi().avio_context_free
 
 using Microsoft::WRL::ComPtr;
 
@@ -1139,6 +1327,10 @@ FfmpegVideoPlayer::~FfmpegVideoPlayer() { Stop(); }
 bool FfmpegVideoPlayer::Start(HWND host, const std::string& media, int width, int height, bool cover,
     bool paused, std::string& error) {
     Stop();
+    if (!LoadFfmpegRuntime()) {
+        error = "VIDEO_FFMPEG_UNAVAILABLE";
+        return false;
+    }
     impl_ = std::make_unique<Impl>();
     impl_->host = host;
     impl_->media = media;
@@ -1245,39 +1437,6 @@ std::string FfmpegVideoPlayer::Diagnostics() const {
     out << "ffmpeg hw=" << (impl_->hwDecode ? 1 : 0) << " flip=" << (impl_->swapFlip ? 1 : 0)
         << " frames=" << impl_->presentedFrames.load();
     return out.str();
-}
-
-namespace {
-constexpr const wchar_t* kFfmpegModules[] = {
-    L"avcodec-63.dll", L"avformat-63.dll", L"avutil-61.dll", L"swscale-10.dll", L"swresample-7.dll"
-};
-}
-
-bool FfmpegRuntimeLoaded() {
-    for (const auto* name : kFfmpegModules) {
-        if (GetModuleHandleW(name)) return true;
-    }
-    return false;
-}
-
-bool LoadFfmpegRuntime() {
-    return avutil_version() > 0 && avcodec_version() > 0 && avformat_version() > 0 &&
-        swscale_version() > 0 && swresample_version() > 0;
-}
-
-bool UnloadFfmpegRuntime() {
-#if defined(_MSC_VER)
-    // Parents before dependencies so the loader releases every import edge.
-    constexpr const char* kUnloadOrder[] = {
-        "avformat-63.dll", "avcodec-63.dll", "swscale-10.dll", "swresample-7.dll", "avutil-61.dll"
-    };
-    for (const auto* name : kUnloadOrder) {
-        wchar_t wide[64]{};
-        if (!MultiByteToWideChar(CP_ACP, 0, name, -1, wide, 64)) continue;
-        if (GetModuleHandleW(wide)) (void)__FUnloadDelayLoadedDLL2(name);
-    }
-#endif
-    return !FfmpegRuntimeLoaded();
 }
 
 }  // namespace lume::platform::windows::wallpaper
