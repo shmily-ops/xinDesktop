@@ -11,6 +11,7 @@
 #include "platform/windows/dock/dock_text.h"
 #include "platform/windows/dock/frame_clock.h"
 #include "platform/windows/thread_util.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "apps/settings-shell/island/island_page.h"
 #include "apps/settings-shell/island/island_todos.h"
 #include "apps/settings-shell/island/island_features_page.h"
@@ -281,6 +282,7 @@ public:
             left, top, width, height,
             nullptr, nullptr, instance_, this);
         if (!hwnd_) return 1;
+        lume::platform::windows::diag::StartHangWatch(hwnd_);
 
         tray_.Attach(hwnd_);
         if (!trayOnly && showCommand != SW_HIDE) {

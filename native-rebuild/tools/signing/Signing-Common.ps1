@@ -105,7 +105,7 @@ function Get-LumeOwnedSigningFiles {
     # binaries before CMake pins the signed payload hashes.
     $files = @('LumeLauncher.exe', 'IceShell.exe', 'LumeMusicHost.exe', 'IceIconHost.exe', 'IceGlass.dll',
         'IceMinimizeHost32.exe', 'IceMinimizeHost64.exe', 'IceMinimizeHook32.dll', 'IceMinimizeHook64.dll',
-        'IceSetupShutdown.exe', 'lume-mpv-stream.dll')
+        'IceSetupShutdown.exe')
     if ($WithoutMusicHost) { return @($files | Where-Object { $_ -ne 'LumeMusicHost.exe' }) }
     return $files
 }

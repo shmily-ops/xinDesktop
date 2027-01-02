@@ -49,7 +49,7 @@ build-artifacts\native-rebuild\settings-shell\
 .\Build.cmd -Installer "D:\Downloads\LumeSetup-1.2.0.exe"
 ```
 
-涉及 38 个任务栏运行时文件、mpv 播放器、字体，缺一个都会打包失败，第一次先跳过。
+涉及 38 个任务栏运行时文件、6 个时钟字体，缺一个都会打包失败，第一次先跳过。
 
 ## 三、编译完成后先跑测试
 
@@ -104,13 +104,12 @@ ctest --preset settings-shell -R "local|idle|visibility|wallpaper"
 |---|---|
 | `Missing cl.exe / cmake.exe / ninja.exe / pwsh` | Build.cmd 报的，回第一节补装 Build Tools 组件 |
 | IceGlass.dll 相关报错 | 确认 Windows SDK 含 C++/WinRT（勾了桌面 C++ 工作负载就有） |
-| IceShell.exe 启动缺 mpv/字体 | 正常，`Build.cmd` 纯编译不含外部运行时；核心 UI/Dock/灵动岛可先测 |
+| IceShell.exe 启动缺时钟字体/FFmpeg DLL | 正常，`Build.cmd` 纯编译不含外部字体和 FFmpeg 运行库；核心 UI/Dock/灵动岛可先测，视频壁纸需从完整安装包或手动补齐 5 个 FFmpeg DLL |
 | 路径过长报错 | 把源码放 `D:\src\lume-local` 这类短路径 |
-| 测试里 `lume-mpv-process-controller-test` 失败 | 壁纸播放类测试依赖运行时，先跑 `-R "local|visibility|idle"` 这批 |
 
 ## 六、这版源码相对原版的改动范围
 
 - 已移除：账号/会员/商城/在线更新/在线壁纸目录/在线歌词/网易云封面补全/顶部菜单栏/鼠标美化
 - 已恢复：桌面图标收纳（「图标美化」页的双击隐藏 / 完全隐藏 / 空闲自动隐藏）。默认不启用，需在该页打开「启用图标隐藏」才会安装全局输入钩子，避免影响全屏游戏的光标路径
 - 已优化：壁纸遮挡精确矩形判定、多屏共享一次窗口枚举、锁屏 2s 兜底轮询、壁纸页画刷复用、视频帧免重传、图标缓存去重、静止弹簧跳过
-- 已保留：全部玻璃 Shader、动画时钟、144Hz VBlank、MPV 硬解参数、最小化动画 —— **画质相关零改动**
+- 已保留：全部玻璃 Shader、动画时钟、144Hz VBlank、D3D11VA 硬解、最小化动画 —— **画质相关零改动**；视频壁纸已改为 Ice 内置 FFmpeg + D3D11 管线，不再启动 mpv 子进程

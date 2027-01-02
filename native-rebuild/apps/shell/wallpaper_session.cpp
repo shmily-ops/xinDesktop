@@ -1146,7 +1146,7 @@ struct WallpaperSession::Impl {
             releasedForFullscreen.insert(pref.display);
             if(!pref.paused)automaticPause.insert(pref.display);else automaticPause.erase(pref.display);
             errors.erase(pref.display);
-            diag::Log("wallpaper","display "+std::to_string(pref.display)+" waiting for fullscreen app before starting player");
+            diag::Log("wallpaper","display "+std::to_string(pref.display)+" waiting for other apps to stop covering the desktop before starting player");
             return true;
         }
         releasedForFullscreen.erase(pref.display);
@@ -2429,6 +2429,10 @@ struct WallpaperSession::Impl {
         displays=EnumerateMpvDisplays();desktopWaitUntil=GetTickCount64()+DesktopWaitMs;
         MigrateLegacyDisplayPreferences();
         ApplyPendingDefaultWallpaper();
+        diag::Log("wallpaper","restore: prefs="+std::to_string(preferences.displays.size())+
+            " displays="+std::to_string(displays.size())+" load="+loadStatus+
+            " fullscreenBehavior="+performanceSettings.fullscreenBehavior+
+            " algorithm="+performanceSettings.algorithm);
         for(const auto& pref:preferences.displays) {
             if(stopping)break;
             if(std::any_of(displays.begin(),displays.end(),[&](const auto& d){return d.id==pref.display;})) {
@@ -2441,6 +2445,9 @@ struct WallpaperSession::Impl {
                 }
                 StartPlayback(pref);
                 retryAfter[pref.display]=GetTickCount64()+(errors[pref.display]=="MPV_DESKTOP_NOT_READY"?DesktopRetryMs:5000);
+            } else {
+                diag::Log("wallpaper","restore skipped display "+std::to_string(pref.display)+
+                    ": not present in current display list");
             }
         }
         if(!options.nativeItems)LoadCatalog();

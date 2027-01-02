@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/wallpaper/mpv_controller.h"
-#include "platform/windows/mpv_process_controller.h"
+#include "platform/windows/wallpaper/display.h"
 #include "platform/windows/wallpaper/static_image.h"
 
 #ifndef NOMINMAX

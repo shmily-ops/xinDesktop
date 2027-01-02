@@ -1,11 +1,11 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Prepare the eight external files for a local Lume 1.2.0 build before running CMake.
+Prepare the six external font files for a local Lume 1.2.0 build before running CMake.
 .DESCRIPTION
 Use either the original 1.2.0 installer or an installed/extracted application
-directory (the directory containing wallpaper-runtime and ui). No installation,
-network access, or import of Lume executables, plugins or user data is needed.
+directory (the directory containing ui assets). No installation, network access,
+or import of Lume executables, plugins or user data is needed.
 Only use files you are entitled to use. These files are not part of the source
 license. Keep them out of source archives and review terms before redistribution.
 .EXAMPLE
@@ -27,8 +27,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $installerHash = 'F63086652577BCDF66497C3D02F87988A21E6A80CDE4020BD775ED3149B879CF'
 $files = [ordered]@{
-    'wallpaper-runtime\mpv.exe' = '3BA74E88277E76E830967BEA421E63492A43603F6950858B1217CC57C2D1A4E5'
-    'wallpaper-runtime\d3dcompiler_43.dll' = '4B074A3976399DC735484F5D43D04B519B7BDEE8AC719D9AB8ED6BD4E6BE0345'
     'ui\assets\fonts\Allura.otf' = '6010068F94A534FB57E95B7D8200E90694B8600BDFEAD400CB1E795C7DA680B7'
     'ui\assets\fonts\Anurati.otf' = '9B6C41CB089EA9F682F177D2A5DC21E1828C39E6F20B9A4C11D999DE912E00C3'
     'ui\assets\fonts\Futurist Fixed-width.ttf' = 'FA56B33C155DA968B982129F945A985637BBDE3C6A132930D1F2CA21857F902A'
@@ -77,7 +75,6 @@ if ($fromInstaller) {
 }
 
 $build = Get-OutputDirectory 'build-artifacts\native-rebuild'
-$player = Get-OutputDirectory 'build-artifacts\native-rebuild\wallpaper-runtime'
 $fonts = Get-OutputDirectory 'native-rebuild\ui\assets\fonts'
 $scratch = Join-Path $build ('runtime-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $scratch
@@ -96,7 +93,7 @@ try {
             [IO.File]::Copy((Join-Path $AppDir $relative), $staged, $false)
         }
         Assert-PinnedFile $staged $files[$relative]
-        $destDir = if ($relative.StartsWith('wallpaper-runtime\')) { $player } else { $fonts }
+        $destDir = $fonts
         $target = Join-Path $destDir $name
         if (Test-Path -LiteralPath $target) {
             Assert-PinnedFile $target $files[$relative]
@@ -104,10 +101,11 @@ try {
             $pending[$staged] = $target
         }
     }
-    # All eight inputs and every existing destination have passed verification.
+    # All inputs and every existing destination have passed verification.
     # Move does not replace a file that appeared during validation.
     foreach ($staged in $pending.Keys) { [IO.File]::Move($staged, $pending[$staged]) }
-    Write-Host "Verified 8 Lume 1.2.0 inputs; imported $($pending.Count), already present $(8 - $pending.Count)."
+    $total = @($files.Keys).Count
+    Write-Host "Verified $total Lume 1.2.0 inputs; imported $($pending.Count), already present $($total - $pending.Count)."
 } finally {
     # Delete only our flat, known temporary files. Never recurse or clean an input directory.
     if ([IO.Directory]::Exists($scratch) -and

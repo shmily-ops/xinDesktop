@@ -1,4 +1,6 @@
 #include "apps/settings-shell/settings_shell_impl.h"
+#include "platform/windows/diagnostics/runtime_log.h"
+#include <string>
 
 using namespace lume::remake::settings_shell_detail;
 
@@ -40,6 +42,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     int result = 1;
     if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
         privateSettings = PrivateSettingsDirectory();
+        if (!privateSettings.empty()) {
+            lume::platform::windows::diag::Initialize(privateSettings.parent_path() / L"logs");
+            lume::platform::windows::diag::InstallCrashHandler();
+            lume::platform::windows::diag::Log("shell", std::string("IceShell starting, trayOnly=") +
+                (trayOnly ? "true" : "false"));
+        }
         const auto program = ExecutableDirectory();
         legacyRoots = lume::platform::windows::GetLegacyProfileRoots(program.wstring());
         const auto originalLocation = [](bool wallpaper) -> std::optional<std::filesystem::path> {

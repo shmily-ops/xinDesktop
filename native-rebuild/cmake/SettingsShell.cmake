@@ -193,22 +193,6 @@ add_custom_target(lume-remake-dock-artwork
   VERBATIM)
 add_dependencies(LumeSettingsShell lume-remake-dock-artwork)
 
-# Local player binaries are optional when building from source. Package
-# creation always rechecks and stages the pinned validation runtime.
-set(wallpaper_runtime "${CMAKE_CURRENT_SOURCE_DIR}/../build-artifacts/native-rebuild/wallpaper-runtime")
-if(LUME_BUILD_SETTINGS_SHELL_ONLY AND EXISTS "${wallpaper_runtime}/mpv.exe"
-    AND EXISTS "${wallpaper_runtime}/d3dcompiler_43.dll")
-  set(stage_wallpaper "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/stage-remake-wallpaper.ps1")
-  set(staged_runtime "${CMAKE_BINARY_DIR}/wallpaper-runtime")
-  add_custom_command(OUTPUT "${staged_runtime}/VALIDATION-ONLY.txt"
-    BYPRODUCTS "${staged_runtime}/mpv.exe" "${staged_runtime}/d3dcompiler_43.dll" "${staged_runtime}/lume-mpv-stream.dll"
-    COMMAND "${LUME_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -File "${stage_wallpaper}" -Bin "${CMAKE_BINARY_DIR}"
-    DEPENDS lume-mpv-stream "${stage_wallpaper}" "${wallpaper_runtime}/mpv.exe" "${wallpaper_runtime}/d3dcompiler_43.dll"
-    VERBATIM)
-  add_custom_target(lume-remake-wallpaper-runtime DEPENDS "${staged_runtime}/VALIDATION-ONLY.txt")
-  add_dependencies(LumeSettingsShell lume-remake-wallpaper-runtime)
-endif()
-
 if(BUILD_TESTING)
   add_executable(lume-local-idle-test tests/unit/local_idle_test.cpp)
   target_link_libraries(lume-local-idle-test PRIVATE lume-file-shelf)

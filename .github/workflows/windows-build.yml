@@ -111,7 +111,7 @@ jobs:
               $_.Name -match '^(avcodec|avformat|avutil|swscale|swresample)-\d+\.dll$' }) {
             Copy-Item -LiteralPath $runtime.FullName -Destination client
           }
-          foreach ($folder in 'ui','taskbar-runtime','wallpaper-runtime') {
+          foreach ($folder in 'ui','taskbar-runtime') {
             if (Test-Path "$build/$folder") { Copy-Item "$build/$folder" client -Recurse }
           }
           $tokens = $null

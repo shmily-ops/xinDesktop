@@ -22,13 +22,6 @@ namespace {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 using Action = ui::WallpaperAction;
-std::wstring PlayerPath(HINSTANCE instance) {
-    std::wstring path(32768, L'\0');
-    const auto size = GetModuleFileNameW(instance, path.data(), static_cast<DWORD>(path.size()));
-    if (!size || size >= path.size()) return {};
-    path.resize(size);
-    return (fs::path(path).parent_path() / L"wallpaper-runtime" / L"mpv.exe").wstring();
-}
 
 WallpaperDisplay ReadDisplay(const Json& record) {
     WallpaperDisplay display;
@@ -208,7 +201,7 @@ struct WallpaperController::Impl {
             options.frameRoot = legacy.frameRoot;
             if (legacy.settingsUnavailable || !legacy.settings.empty() || !legacy.program.empty() || !legacy.localData.empty())
                 options.findLegacyLibrary = [paths = legacy, current = root] { return paths.Find(current); };
-            options.executable = PlayerPath(instance);
+            options.executable = {};
             options.performanceSettings = performance;
             options.verification = static_cast<bool>(fixture);
             options.verificationNativeCatalog = fixture;
