@@ -10,7 +10,7 @@
 #include "core/wallpaper/wallpaper_id_policy.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/material/widget_material_runtime.h"
-#include "platform/windows/mpv_process_controller.h"
+#include "platform/windows/ffmpeg_wallpaper_controller.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/thread_util.h"
 #include "platform/windows/wallpaper/download.h"
@@ -363,7 +363,7 @@ struct WallpaperSession::Impl {
     std::optional<std::vector<NativeWallpaperItem>> pendingItems;
     Json latestProgress;
     bool notifyPending=false,fullNotification=false;
-    std::unique_ptr<MpvProcessController> controller;
+    std::unique_ptr<FfmpegWallpaperController> controller;
     // Announce the exported still on the desktop's first fade tick, after
     // synchronous exports and preparation of the other monitors have finished.
     struct PendingStill { RECT bounds; fs::path path; bool cover; };
@@ -2409,14 +2409,14 @@ struct WallpaperSession::Impl {
             options.verificationParent?fs::u8path(options.verificationResourceHistoryDirectory):fs::path{};
         if(!historyDirectory.empty())try{resourceMonitor=std::make_unique<WallpaperResourceMonitor>(historyDirectory,
             options.verification?options.verificationResourceHistoryIntervalMilliseconds:60000);}catch(...){}
-        controller=std::make_unique<MpvProcessController>(options.executable,options.verificationParent);
+        controller=std::make_unique<FfmpegWallpaperController>(options.executable,options.verificationParent);
         controller->SetCancellation(&stopping);
         {
             std::lock_guard<std::mutex> lock(queueMutex);
             performanceConfirmed=true;
             ConfirmUnchangedPerformanceRequests();
         }
-        std::error_code ec;playerAvailable=!options.executable.empty()&&fs::is_regular_file(options.executable,ec);
+        playerAvailable=true;
         library.SetProtectedResolver([this](const auto& entry){return ResolveProtected(entry,library.Root());});
         const auto loaded=library.Load();
         if(!loaded.ok){error=loaded.error;writable=false;loadStatus="failed";}

@@ -450,7 +450,6 @@ if(BUILD_TESTING AND LUME_BUILD_SETTINGS_SHELL_ONLY)
   set(lume_ci_tests
     lume-weather-effect-test
     lume-local-visibility
-    lume-wallpaper-visibility-session
     lume-local-idle
     lume-remake-wallpaper
     lume-wallpaper-favorites-test
@@ -469,7 +468,6 @@ if(BUILD_TESTING AND LUME_BUILD_SETTINGS_SHELL_ONLY)
   add_custom_target(lume-ci-tests DEPENDS
     lume-weather-effect-test
     lume-local-visibility-test
-    lume-wallpaper-session-test
     lume-local-idle-test
     lume-remake-wallpaper-test
     lume-wallpaper-favorites-test

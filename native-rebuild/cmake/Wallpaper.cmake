@@ -24,15 +24,31 @@ target_compile_definitions(lume-mpv-stream PRIVATE UNICODE _UNICODE WIN32_LEAN_A
 
 add_library(lume-wallpaper-platform STATIC
   platform/windows/mpv_process_controller.cpp
+  platform/windows/ffmpeg_wallpaper_controller.cpp
+  platform/windows/wallpaper/ffmpeg_video_player.cpp
   platform/windows/wallpaper/media_server.cpp
   platform/windows/wallpaper/system_wallpaper.cpp
   platform/windows/wallpaper/weather_effect_renderer.cpp
   platform/windows/wallpaper/download.cpp)
 target_compile_definitions(lume-wallpaper-platform PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+# FFmpeg shared development package (headers + import libraries + DLLs),
+# staged by CI at build-artifacts/native-rebuild/ffmpeg-dev.
+set(LUME_FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../build-artifacts/native-rebuild/ffmpeg-dev" CACHE PATH
+  "FFmpeg shared development package root (include/, lib/, bin/)")
+if(NOT EXISTS "${LUME_FFMPEG_ROOT}/lib/avcodec.lib" OR NOT EXISTS "${LUME_FFMPEG_ROOT}/include/libavcodec/avcodec.h")
+  message(FATAL_ERROR "FFmpeg development package not found at ${LUME_FFMPEG_ROOT}; run the FFmpeg staging step first")
+endif()
+target_include_directories(lume-wallpaper-platform SYSTEM PRIVATE "${LUME_FFMPEG_ROOT}/include")
+file(GLOB LUME_FFMPEG_DLLS "${LUME_FFMPEG_ROOT}/bin/*.dll")
+add_custom_target(lume-ffmpeg-runtime ALL
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${LUME_FFMPEG_DLLS} "${CMAKE_BINARY_DIR}"
+  COMMENT "Copying FFmpeg runtime DLLs beside IceShell")
 target_link_libraries(lume-wallpaper-platform PUBLIC lume-wallpaper-core lume-widget-platform lume-wallpaper-static-image
   PRIVATE user32 gdi32 ws2_32 bcrypt crypt32 winhttp dwmapi ole32 advapi32 uuid shell32
-          d3d11 dxgi dcomp d3dcompiler)
-add_dependencies(lume-wallpaper-platform lume-mpv-stream)
+          d3d11 dxgi dcomp d3dcompiler
+          "${LUME_FFMPEG_ROOT}/lib/avcodec.lib" "${LUME_FFMPEG_ROOT}/lib/avformat.lib"
+          "${LUME_FFMPEG_ROOT}/lib/avutil.lib" "${LUME_FFMPEG_ROOT}/lib/swscale.lib")
+add_dependencies(lume-wallpaper-platform lume-mpv-stream lume-ffmpeg-runtime)
 lume_enable_native_warnings(lume-wallpaper-platform)
 
 add_library(lume-wallpaper-thumbnails STATIC platform/windows/wallpaper/thumbnail_loader.cpp)
