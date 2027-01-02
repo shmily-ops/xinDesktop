@@ -117,6 +117,16 @@ jobs:
                 Write-Host "::error::$message"
               }
           }
+          $ninja = 'build-artifacts/native-rebuild/settings-shell/build.ninja'
+          if (Test-Path -LiteralPath $ninja) {
+            Select-String -LiteralPath $ninja -Pattern 'DELAYLOAD|lume-ffmpeg-runtime-test.exe' |
+              Select-Object -First 8 | ForEach-Object {
+                $line = $_.Line.Trim()
+                if ($line.Length -gt 1200) { $line = $line.Substring(0, 1200) }
+                $message = ($line -replace '%', '%25')
+                Write-Host "::error::NINJA $message"
+              }
+          }
       - name: Stage client files (external runtimes not included)
         shell: pwsh
         run: |
