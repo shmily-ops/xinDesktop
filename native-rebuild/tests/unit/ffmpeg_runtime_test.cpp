@@ -12,33 +12,52 @@ void Check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
-constexpr const wchar_t* kModules[] = {
-    L"avcodec-63.dll", L"avformat-63.dll", L"avutil-61.dll", L"swscale-10.dll", L"swresample-7.dll"
+struct Module {
+    const wchar_t* wide;
+    const char* name;
+};
+
+constexpr Module kModules[] = {
+    {L"avcodec-63.dll", "avcodec-63.dll"},
+    {L"avformat-63.dll", "avformat-63.dll"},
+    {L"avutil-61.dll", "avutil-61.dll"},
+    {L"swscale-10.dll", "swscale-10.dll"},
+    {L"swresample-7.dll", "swresample-7.dll"},
 };
 
 void VerifyMapped(bool mapped) {
-    for (const auto* name : kModules) {
-        const bool loaded = GetModuleHandleW(name) != nullptr;
+    std::string mismatch;
+    for (const auto& module : kModules) {
+        const bool loaded = GetModuleHandleW(module.wide) != nullptr;
         if (loaded != mapped) {
-            throw std::runtime_error(mapped
-                ? "FFmpeg module was not loaded"
-                : "FFmpeg module was still loaded after unload");
+            if (!mismatch.empty()) mismatch += ", ";
+            mismatch += module.name;
         }
+    }
+    if (!mismatch.empty()) {
+        throw std::runtime_error(mapped
+            ? "FFmpeg module was not loaded: " + mismatch
+            : "FFmpeg module was still loaded after unload: " + mismatch);
     }
 }
 }
 
 int main() {
     try {
+        std::cout << "stage: initial\n";
         Check(!FfmpegRuntimeLoaded(), "FFmpeg should stay unloaded until video playback");
+        std::cout << "stage: load\n";
         Check(LoadFfmpegRuntime(), "FFmpeg libraries failed to load");
         VerifyMapped(true);
+        std::cout << "stage: unload\n";
         Check(UnloadFfmpegRuntime(), "FFmpeg libraries failed to unload");
         VerifyMapped(false);
 
         // A second playback session must be able to load the same modules again.
+        std::cout << "stage: reload\n";
         Check(LoadFfmpegRuntime(), "FFmpeg libraries failed to reload");
         VerifyMapped(true);
+        std::cout << "stage: unload again\n";
         Check(UnloadFfmpegRuntime(), "FFmpeg libraries failed to unload after reload");
         VerifyMapped(false);
     } catch (const std::exception& error) {

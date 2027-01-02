@@ -92,6 +92,18 @@ jobs:
           rem CI test list lives in cmake/SettingsShell.cmake: target lume-ci-tests, ctest label ci
           cmake --build --preset settings-shell --parallel 4 --target lume-ci-tests || exit /b 1
           ctest --preset settings-shell --no-tests=error --output-on-failure -L ci
+      - name: Report unit test failures as CI annotations
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = 'build-artifacts/native-rebuild/settings-shell/Testing/Temporary/LastTest.log'
+          if (Test-Path -LiteralPath $log) {
+            Select-String -LiteralPath $log -Pattern 'stage:|FFmpeg|module|Test #|Failed|Passed|Tests failed|Errors while|Test time' |
+              Select-Object -Last 30 | ForEach-Object {
+                $message = ($_.Line -replace "`r", '' -replace "`n", '' -replace '%', '%25')
+                Write-Host "::error::$message"
+              }
+          }
       - name: Stage client files (external runtimes not included)
         shell: pwsh
         run: |
