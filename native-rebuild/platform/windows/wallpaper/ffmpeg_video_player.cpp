@@ -5,7 +5,6 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <d3d10.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi1_2.h>
@@ -359,8 +358,6 @@ struct FfmpegVideoPlayer::Impl {
             Fail("VIDEO_D3D11_DEVICE");
             return false;
         }
-        ComPtr<ID3D10Multithread> multithread;
-        if (SUCCEEDED(context.As(&multithread)) && multithread) multithread->SetMultithreadProtected(TRUE);
         return true;
     }
 
