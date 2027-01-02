@@ -17,6 +17,36 @@ struct Module {
     const char* name;
 };
 
+void PrintImportTable(const char* label, DWORD rva, bool isDelay) {
+    const auto* base = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    if (!rva) {
+        std::cout << label << ": none\n";
+        return;
+    }
+    const auto* directory = reinterpret_cast<const IMAGE_DATA_DIRECTORY*>(base + rva);
+    if (!isDelay) {
+        for (const auto* entry = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(directory);
+             entry->Name != 0; ++entry) {
+            std::cout << label << ": " << reinterpret_cast<const char*>(base + entry->Name) << "\n";
+        }
+        return;
+    }
+    struct DelayDescriptor {
+        DWORD attributes;
+        DWORD nameRva;
+        DWORD module;
+        DWORD iat;
+        DWORD intTable;
+        DWORD boundIat;
+        DWORD unloadIat;
+        DWORD timestamp;
+    };
+    for (const auto* entry = reinterpret_cast<const DelayDescriptor*>(directory);
+         entry->nameRva != 0; ++entry) {
+        std::cout << label << ": " << reinterpret_cast<const char*>(base + entry->nameRva) << "\n";
+    }
+}
+
 constexpr Module kModules[] = {
     {L"avcodec-63.dll", "avcodec-63.dll"},
     {L"avformat-63.dll", "avformat-63.dll"},
@@ -45,6 +75,15 @@ void VerifyMapped(bool mapped) {
 int main() {
     try {
         std::cout << "stage: initial\n";
+        {
+            const auto* base = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+            PrintImportTable("static import",
+                nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress, false);
+            PrintImportTable("delay import",
+                nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress, true);
+        }
         Check(!FfmpegRuntimeLoaded(), "FFmpeg should stay unloaded until video playback");
         std::cout << "stage: load\n";
         Check(LoadFfmpegRuntime(), "FFmpeg libraries failed to load");
