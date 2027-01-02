@@ -83,10 +83,10 @@ Layout Arrange(float w, float h, int style = 1) {
         const float k=std::min(w/design,h/designHeight);
         const float ox=(w-design*k)/2,oy=(h-designHeight*k)/2;
         auto r=[&](float x,float y,float width,float height){return WidgetRect{ox+x*k,oy+y*k,width*k,height*k};};
-        if(style==2)return {r(34,33,122,122),r(17,158,156,18),r(17,176,156,12),
+        if(style==2)return {r(46,57,98,98),r(17,158,156,18),r(17,176,156,12),
             {},r(46,14,98,16),{},r(46,14,98,16),
             {r(50,82,30,30),r(80,82,30,30),r(110,82,30,30)},11*k,9*k,11*k,9*k};
-        return {r(16,23,148,148),r(184,40,198,25),r(184,67,198,20),r(184,94,198,20),
+        return {r(18,42,140,140),r(184,40,198,25),r(184,67,198,20),r(184,94,198,20),
             {},{}, {},
             {r(190,123,38,38),r(244,119,44,44),r(304,123,38,38)},16*k,11*k,10*k,11*k};
     }

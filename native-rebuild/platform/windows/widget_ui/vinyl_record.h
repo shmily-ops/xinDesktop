@@ -11,14 +11,15 @@ struct VinylRecord {
 };
 
 // Motion for the record-player card, shared by the desktop widget and the
-// island: spin-up / inertial spin-down, the tonearm drop (parked -> groove)
-// and lift (groove -> parked) swing, and the slow sway of the needle riding
-// the groove. Settled poses are deterministic, so static frames (hidden
-// window, previews, system animations off) do not depend on draw timing.
+// island: spin-up / inertial spin-down, the rigid NetEase-style tonearm swing
+// (parked -> groove on play, groove -> parked on pause, 300 ms ease-in-out),
+// and the slow sway of the needle riding the groove. Settled poses are
+// deterministic, so static frames (hidden window, previews, system animations
+// off) do not depend on draw timing.
 class VinylAnimator {
 public:
     // Desired seated state: true when a track is playing. A change starts the
-    // drop or lift swing from the current arm phase.
+    // rigid arm swing from the current arm phase.
     void SetSeated(bool seated);
     // Jump straight to the settled pose without animating (keeps the label angle).
     void Snap(bool seated);
@@ -34,9 +35,10 @@ public:
     float ArmPhase() const { return armPhase_; }
     float JitterDeg() const;
 private:
-    void StartArm(float to, float seconds, bool drop);
-    bool seated_=false, armAnim_=false, armDropping_=false, vibrating_=false;
+    void StartArm(float to, float seconds);
+    bool seated_=false, armAnim_=false, vibrating_=false;
     float armPhase_=0, armFrom_=0, armTo_=0, armTime_=0, armDuration_=1;
+    float armSeat_=0;   // 0 = sway suppressed, 1 = needle riding the groove
     float omega_=0, degrees_=0, clock_=0;
 };
 

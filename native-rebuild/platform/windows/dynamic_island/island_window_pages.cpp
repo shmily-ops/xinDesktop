@@ -681,7 +681,7 @@ void IslandWindow::Impl::VinylCard(WidgetRect card, float alpha) {
         const auto& media=view.media;
         const float k=card.height/190.f;
         const auto r=[&](float x,float y,float w,float h){return WidgetRect{card.x+x*k,card.y+y*k,w*k,h*k};};
-        const auto art=square?r(34,33,122,122):r(16,23,148,148);
+        const auto art=square?r(46,57,98,98):r(18,42,140,140);
         const auto position=pressed==SeekHit?seekPreview:std::max(0.,Position());
         const float progress=PositionKnown()&&media.duration>0?
             static_cast<float>(std::clamp(position/media.duration,0.,1.)):0.f;
