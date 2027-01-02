@@ -11,8 +11,8 @@ struct VinylRecord {
 };
 
 // Motion for the record-player card, shared by the desktop widget and the
-// island: spin-up / inertial spin-down, the rigid NetEase-style tonearm swing
-// (parked -> groove on play, groove -> parked on pause, 300 ms ease-in-out),
+// island: spin-up / inertial spin-down, the rigid right-side reference tonearm
+// swing (parked -> groove on play, groove -> parked on pause, 300 ms ease-in-out),
 // and the slow sway of the needle riding the groove. Settled poses are
 // deterministic, so static frames (hidden window, previews, system animations
 // off) do not depend on draw timing.

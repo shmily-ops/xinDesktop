@@ -250,11 +250,11 @@ void MusicPlayback(){
     prefs.style=3;prefs.width=400;prefs.height=190;
     Check(controls.Configure(prefs)&&controls.Show(),"show mini vinyl");
     controls.Update(sample,L"迷你播放器同步歌词");
-    click(209,142);
+    click(228,138);
     Check(commands.back()==ui::MusicAction::Previous,"mini previous button controls transport");
-    click(266,141);
+    click(285,138);
     Check(commands.back()==ui::MusicAction::Toggle,"mini play button controls transport");
-    click(323,142);
+    click(342,138);
     Check(commands.back()==ui::MusicAction::Next,"mini next button controls transport");
     controls.Hide();
     for(int style:{1,2,3}){

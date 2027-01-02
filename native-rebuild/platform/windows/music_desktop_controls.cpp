@@ -86,9 +86,9 @@ Layout Arrange(float w, float h, int style = 1) {
         if(style==2)return {r(46,57,98,98),r(17,158,156,18),r(17,176,156,12),
             {},r(46,14,98,16),{},r(46,14,98,16),
             {r(50,82,30,30),r(80,82,30,30),r(110,82,30,30)},11*k,9*k,11*k,9*k};
-        return {r(18,42,140,140),r(184,40,198,25),r(184,67,198,20),r(184,94,198,20),
+        return {r(24,25,140,140),r(188,37,194,25),r(188,64,194,20),r(188,91,194,20),
             {},{}, {},
-            {r(190,123,38,38),r(244,119,44,44),r(304,123,38,38)},16*k,11*k,10*k,11*k};
+            {r(209,119,38,38),r(263,116,44,44),r(323,119,38,38)},16*k,11*k,10*k,11*k};
     }
     const int tier = w >= 560 && h >= 280 ? 2 : w >= 400 && h >= 220 ? 1 : 0;
     const float px[] = {18, 26, 36}, py[] = {14, 22, 30}, pb[] = {10, 16, 24};
@@ -1268,18 +1268,18 @@ struct MusicDesktopControls::Impl {
         DrawVinylRecord(c,art,k,{cover,progress,vinyl.Degrees(),square,state.hasTrack,state.playing,
             vinyl.ArmPhase(),vinyl.JitterDeg()});
         Ellipsis(c,state.title.empty()?L"暂无播放":state.title,layout.title,layout.titleSize,1,false,
-            square?WidgetTextAlign::Center:WidgetTextAlign::Left);
+            WidgetTextAlign::Center);
         if(!square||state.lyric.empty())
             Ellipsis(c,state.hasTrack?(state.artist.empty()?state.album:state.artist):L"",layout.artist,
-                layout.artistSize,.72f,false,square?WidgetTextAlign::Center:WidgetTextAlign::Left);
+                layout.artistSize,.72f,false,WidgetTextAlign::Center);
         else if(state.hasTrack)
             DrawRollingLyric(c,layout.artist,layout.artistSize,.72f,WidgetTextAlign::Center);
         if(!square) {
             if(!state.hasTrack) {}
             else if(state.lyric.empty())
-                Ellipsis(c,L"暂无歌词",layout.lyric,layout.lyricSize,.83f,false);
+                Ellipsis(c,L"暂无歌词",layout.lyric,layout.lyricSize,.83f,false,WidgetTextAlign::Center);
             else
-                DrawRollingLyric(c,layout.lyric,layout.lyricSize,.83f,WidgetTextAlign::Left);
+                DrawRollingLyric(c,layout.lyric,layout.lyricSize,.83f,WidgetTextAlign::Center);
         }
         const auto labels=TimelineLabels(state.percentage,state.positionKnown,position,state.duration);
         const auto total=TimelineLabels(state.percentage,false,0,state.duration).remaining;
